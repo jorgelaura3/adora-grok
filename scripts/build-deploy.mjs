@@ -135,7 +135,7 @@ ${routesJson.trim()}
 
 The Pages project already has the \`VIDEOS\` R2 binding and environment variables. This Direct Upload does not need to resend those settings. \`R2_ACCESS_KEY_ID\` and \`R2_SECRET_ACCESS_KEY\` still have to be present on the project before real (non-mock) video jobs can presign URLs.
 
-Turnstile site key \`0x4AAAAAAG8L6pvCvNf87Ju5\` is public. \`GET /api/config\` returns \`TURNSTILE_SITE_KEY\` when that env var is set, and otherwise falls back to this key. The frontend uses the same fallback.
+Turnstile is optional and off by default. \`GET /api/config\` returns \`TURNSTILE_SITE_KEY\` only when \`TURNSTILE_ENABLED\` is \`1\` and both Turnstile keys are set; otherwise it returns an empty \`turnstileSiteKey\`, the page shows no widget, and \`POST /api/request\` does not require a token.
 
 ## Auth
 

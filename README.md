@@ -115,7 +115,7 @@ Or connect the Git repo in the Cloudflare dashboard (Pages → Create → Connec
 
 `wrangler.toml` already declares `pages_build_output_dir = "public"` and the `VIDEOS` R2 binding.
 
-The public Turnstile site key `0x4AAAAAAG8L6pvCvNf87Ju5` is the default when `TURNSTILE_SITE_KEY` is unset.
+Turnstile is optional and off by default. It is enforced only when `TURNSTILE_ENABLED` is `1` and both `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` are set. Otherwise `GET /api/config` returns an empty `turnstileSiteKey`, the page shows no widget, and `POST /api/request` does not require a token.
 
 ## HTTP API
 

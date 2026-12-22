@@ -1,4 +1,3 @@
-const DEFAULT_TURNSTILE_SITE_KEY = "0x4AAAAAAG8L6pvCvNf87Ju5";
 const HISTORY_KEY = "grokVideos.history";
 const HISTORY_LIMIT = 20;
 const POLL_MS = 5000;
@@ -235,7 +234,8 @@ function startJob(job) {
 
 async function submitPrompt(prompt) {
   const body = { prompt };
-  if (!state.mock) {
+  // A token is only required when the server advertises a Turnstile site key.
+  if (!state.mock && state.turnstileSiteKey) {
     if (!state.turnstileToken) {
       showStatus({
         title: "Complete the bot check first.",
@@ -521,10 +521,6 @@ async function init() {
     state.turnstileSiteKey = config.turnstileSiteKey || "";
   } catch {
     state.mock = false;
-  }
-
-  if (!state.mock && !state.turnstileSiteKey) {
-    state.turnstileSiteKey = DEFAULT_TURNSTILE_SITE_KEY;
   }
 
   if (state.mock) {

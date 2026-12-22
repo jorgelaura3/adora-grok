@@ -1,9 +1,9 @@
-------formdata-undici-037091447147
+------formdata-undici-051576711955
 Content-Disposition: form-data; name="metadata"
 
-{"main_module":"functionsWorker-0.007901216825099588.js"}
-------formdata-undici-037091447147
-Content-Disposition: form-data; name="functionsWorker-0.007901216825099588.js"; filename="functionsWorker-0.007901216825099588.js"
+{"main_module":"functionsWorker-0.18015490925338606.js"}
+------formdata-undici-051576711955
+Content-Disposition: form-data; name="functionsWorker-0.18015490925338606.js"; filename="functionsWorker-0.18015490925338606.js"
 Content-Type: application/javascript+module
 
 var __defProp = Object.defineProperty;
@@ -33,8 +33,32 @@ function publicVideoUrl(env, jobId) {
 }
 __name(publicVideoUrl, "publicVideoUrl");
 
+// _lib/turnstile.js
+var SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+async function verifyTurnstile(secret, token, remoteIp) {
+  if (!secret || typeof token !== "string" || token.trim() === "") {
+    return false;
+  }
+  const body = new URLSearchParams();
+  body.set("secret", secret);
+  body.set("response", token);
+  if (remoteIp) body.set("remoteip", remoteIp);
+  const response = await fetch(SITEVERIFY_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body
+  });
+  if (!response.ok) return false;
+  const result = await response.json();
+  return result?.success === true;
+}
+__name(verifyTurnstile, "verifyTurnstile");
+function isTurnstileEnabled(env) {
+  return String(env?.TURNSTILE_ENABLED ?? "").trim() === "1" && Boolean(env?.TURNSTILE_SECRET_KEY) && Boolean(env?.TURNSTILE_SITE_KEY);
+}
+__name(isTurnstileEnabled, "isTurnstileEnabled");
+
 // api/config.js
-var DEFAULT_TURNSTILE_SITE_KEY = "0x4AAAAAAG8L6pvCvNf87Ju5";
 async function onRequest(context) {
   const { request, env } = context;
   if (request.method !== "GET") {
@@ -43,7 +67,8 @@ async function onRequest(context) {
   const mock = isMockMode(env);
   return json({
     mock,
-    turnstileSiteKey: mock ? "" : env.TURNSTILE_SITE_KEY || DEFAULT_TURNSTILE_SITE_KEY
+    // Empty when Turnstile is disabled (TURNSTILE_ENABLED is not "1" or keys are missing).
+    turnstileSiteKey: mock || !isTurnstileEnabled(env) ? "" : env.TURNSTILE_SITE_KEY
   });
 }
 __name(onRequest, "onRequest");
@@ -544,27 +569,6 @@ async function signWebhookBody(secret, rawBody, timestamp = Math.floor(Date.now(
 }
 __name(signWebhookBody, "signWebhookBody");
 
-// _lib/turnstile.js
-var SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
-async function verifyTurnstile(secret, token, remoteIp) {
-  if (!secret || typeof token !== "string" || token.trim() === "") {
-    return false;
-  }
-  const body = new URLSearchParams();
-  body.set("secret", secret);
-  body.set("response", token);
-  if (remoteIp) body.set("remoteip", remoteIp);
-  const response = await fetch(SITEVERIFY_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body
-  });
-  if (!response.ok) return false;
-  const result = await response.json();
-  return result?.success === true;
-}
-__name(verifyTurnstile, "verifyTurnstile");
-
 // api/request.js
 var WEBHOOK_TIMEOUT_MS = 1e4;
 async function postWebhook(url, rawBody, signatureHeader) {
@@ -604,7 +608,7 @@ async function onRequest3(context) {
     return json({ error: promptCheck.error }, 400);
   }
   const mock = isMockMode(env);
-  if (!mock) {
+  if (!mock && isTurnstileEnabled(env)) {
     const token = payload.turnstileToken;
     const ip = request.headers.get("CF-Connecting-IP") || void 0;
     const ok = await verifyTurnstile(env.TURNSTILE_SECRET_KEY, token, ip);
@@ -725,7 +729,7 @@ async function onRequest5(context) {
 }
 __name(onRequest5, "onRequest");
 
-// ../.wrangler/tmp/pages-VVfWgj/functionsRoutes-0.28020937759112496.mjs
+// ../.wrangler/tmp/pages-E5IrsB/functionsRoutes-0.4423906788234555.mjs
 var routes = [
   {
     routePath: "/api/config",
@@ -1237,4 +1241,4 @@ aws4fetch/dist/aws4fetch.esm.mjs:
    *)
 */
 
-------formdata-undici-037091447147--
+------formdata-undici-051576711955--

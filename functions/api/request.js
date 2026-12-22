@@ -2,7 +2,7 @@ import { json, isMockMode } from "../_lib/http.js";
 import { completeMockJob } from "../_lib/mock.js";
 import { hasR2Credentials, presignPutUrl } from "../_lib/r2.js";
 import { signWebhookBody } from "../_lib/sign.js";
-import { verifyTurnstile } from "../_lib/turnstile.js";
+import { isTurnstileEnabled, verifyTurnstile } from "../_lib/turnstile.js";
 import { validatePrompt } from "../_lib/validate.js";
 
 const WEBHOOK_TIMEOUT_MS = 10_000;
@@ -50,7 +50,7 @@ export async function onRequest(context) {
 
   const mock = isMockMode(env);
 
-  if (!mock) {
+  if (!mock && isTurnstileEnabled(env)) {
     const token = payload.turnstileToken;
     const ip = request.headers.get("CF-Connecting-IP") || undefined;
     const ok = await verifyTurnstile(env.TURNSTILE_SECRET_KEY, token, ip);

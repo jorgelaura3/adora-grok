@@ -23,7 +23,7 @@ Current static assets:
 
 | URL path | Hash | Content-Type | Bytes |
 |---|---|---|---|
-| `/app.js` | `a2ad371fd8f831a01b431bcf4f15cf80` | `text/javascript` | 14950 |
+| `/app.js` | `57a80f1726463d6809c2ad16310a03f0` | `text/javascript` | 14882 |
 | `/index.html` | `0ea66604c6f23a253a0369001c6fc075` | `text/html` | 6148 |
 | `/sample.mp4` | `f6641d6ddaf944528c6e3f2b0a4d395f` | `video/mp4` | 50676 |
 | `/styles.css` | `d4607b99b6c16b82008f5a55f2e3348f` | `text/css` | 330 |
@@ -45,11 +45,11 @@ Current `_routes.json`:
 }
 ```
 
-`_worker.bundle` is 41680 bytes. It is itself a `multipart/form-data` body produced by `wrangler pages functions build --outfile`. Upload the file bytes unchanged.
+`_worker.bundle` is 41955 bytes. It is itself a `multipart/form-data` body produced by `wrangler pages functions build --outfile`. Upload the file bytes unchanged.
 
 The Pages project already has the `VIDEOS` R2 binding and environment variables. This Direct Upload does not need to resend those settings. `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` still have to be present on the project before real (non-mock) video jobs can presign URLs.
 
-Turnstile site key `0x4AAAAAAG8L6pvCvNf87Ju5` is public. `GET /api/config` returns `TURNSTILE_SITE_KEY` when that env var is set, and otherwise falls back to this key. The frontend uses the same fallback.
+Turnstile is optional and off by default. `GET /api/config` returns `TURNSTILE_SITE_KEY` only when `TURNSTILE_ENABLED` is `1` and both Turnstile keys are set; otherwise it returns an empty `turnstileSiteKey`, the page shows no widget, and `POST /api/request` does not require a token.
 
 ## Auth
 
@@ -142,7 +142,7 @@ Content-Type: application/json
 curl -sS "https://api.cloudflare.com/client/v4/pages/assets/check-missing" \
   -H "Authorization: Bearer $UPLOAD_JWT" \
   -H "Content-Type: application/json" \
-  -d '{"hashes":["a2ad371fd8f831a01b431bcf4f15cf80","0ea66604c6f23a253a0369001c6fc075","f6641d6ddaf944528c6e3f2b0a4d395f","d4607b99b6c16b82008f5a55f2e3348f"]}'
+  -d '{"hashes":["57a80f1726463d6809c2ad16310a03f0","0ea66604c6f23a253a0369001c6fc075","f6641d6ddaf944528c6e3f2b0a4d395f","d4607b99b6c16b82008f5a55f2e3348f"]}'
 ```
 
 ### 3. Upload missing assets
@@ -201,7 +201,7 @@ A successful response is `{ "success": true }` with no `result` field.
 curl -sS "https://api.cloudflare.com/client/v4/pages/assets/upsert-hashes" \
   -H "Authorization: Bearer $UPLOAD_JWT" \
   -H "Content-Type: application/json" \
-  -d '{"hashes":["a2ad371fd8f831a01b431bcf4f15cf80","0ea66604c6f23a253a0369001c6fc075","f6641d6ddaf944528c6e3f2b0a4d395f","d4607b99b6c16b82008f5a55f2e3348f"]}'
+  -d '{"hashes":["57a80f1726463d6809c2ad16310a03f0","0ea66604c6f23a253a0369001c6fc075","f6641d6ddaf944528c6e3f2b0a4d395f","d4607b99b6c16b82008f5a55f2e3348f"]}'
 ```
 
 ### 5. Create the deployment
@@ -225,7 +225,7 @@ Multipart fields:
 
 ```json
 {
-  "/app.js": "a2ad371fd8f831a01b431bcf4f15cf80",
+  "/app.js": "57a80f1726463d6809c2ad16310a03f0",
   "/index.html": "0ea66604c6f23a253a0369001c6fc075",
   "/sample.mp4": "f6641d6ddaf944528c6e3f2b0a4d395f",
   "/styles.css": "d4607b99b6c16b82008f5a55f2e3348f"
