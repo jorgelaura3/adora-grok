@@ -95,6 +95,14 @@ describe("aviso al webhook", () => {
     });
   });
 
+  it("manda el acento de la voz aparte del texto que se lee", async () => {
+    const m = await conWebhook();
+    await m.motor.start({ kind: "voice", prompt: "Hola, Lima", language: "es-MX", voice: "mujer", style: "acento peruano" });
+    expect((m.mensajes[0]!.body as { params: unknown }).params).toEqual({
+      speech: { text: "Hola, Lima", language: "es-MX", voice: "mujer", style: "acento peruano" },
+    });
+  });
+
   it("si el webhook responde mal se puede repetir, y el error no revela datos", async () => {
     const m = await conWebhook(503);
     const e = await m.motor.start(PEDIDOS.image).catch((x) => x);
