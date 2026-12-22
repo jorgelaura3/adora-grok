@@ -1,0 +1,297 @@
+import { execFile } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { afterAll, expect, it } from "vitest";
+import type { Ctx } from "../src/server/contracts.ts";
+import type { EscenaVisual, PedidoEscenas, ResultadoClipEscena, ResultadoImagenEscena } from "../src/server/scenes/tipos.ts";
+import type { PedidoImagen, PedidoMotor, PedidoVideo } from "../src/shared/engine.ts";
+import guion from "./fixtures/guion-licuamas.json" with { type: "json" };
+import { appDePrueba } from "./helpers.ts";
+
+const dirs: string[] = [];
+afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
+const carpeta = () => { const d = mkdtempSync(join(tmpdir(), "escenas-")); dirs.push(d); return d; };
+
+const DESCRIPCION = "Vaso cilíndrico verde con tapa roscada, sin asa ni pico, un botón frontal y puerto USB-C.";
+const FOTO = "foto-producto.png";
+const sinFotos = { nombre: "Licuamás", descripcion: DESCRIPCION, fotos: [] };
+const escenas: EscenaVisual[] = guion.escenas.map(({ numero, objetivo, queSeVe }) => ({ numero, objetivo, queSeVe, segundos: 3 }));
+const pedido = (extra: Partial<PedidoEscenas> = {}): PedidoEscenas => ({
+  groupId: "g", prefijo: "video-1", escenas, estiloVisual: "3D realista en corte", aspecto: "9:16",
+  producto: { ...sinFotos, fotos: [FOTO] }, motor: "espia", ...extra,
+});
+
+/** Motor simulado que anota lo que recibe; `antes` puede desviar el pedido. */
+interface Espia {
+  pedidos: PedidoMotor[];
+  imagenes(): PedidoImagen[]; clips(): PedidoVideo[];
+  de(numero: number, kind: "image" | "video"): PedidoMotor[];
+  antes?: (p: PedidoMotor) => string | undefined;
+}
+async function montar(dataDir?: string) {
+  const s = await appDePrueba({ ENGINE_POLL_MS: "5", JOBS_BACKOFF_MS: "5" }, dataDir);
+  const mock = s.ctx.engines.list().find((m) => m.id === "mock")!;
+  const espia: Espia = {
+    pedidos: [],
+    imagenes: () => espia.pedidos.filter((p) => p.kind === "image"),
+    clips: () => espia.pedidos.filter((p) => p.kind === "video"),
+    de: (n, kind) => espia.pedidos.filter((p) => p.kind === kind && p.prompt.includes(escenas.find((e) => e.numero === n)!.queSeVe)),
+  };
+  s.ctx.engines.register({
+    ...mock, id: "espia", nombre: "Espía",
+    async start(p) {
+      espia.pedidos.push(p);
+      const externalId = espia.antes?.(p);
+      return externalId ? { externalId } : mock.start(p);
+    },
+  });
+  return { ...s, mock, espia, q: s.ctx.queue, servicio: s.ctx.services.escenas };
+}
+const resultado = <T>(ctx: Ctx, id: string) => ctx.queue.get(id)!.result as T;
+const claveImagen = (ctx: Ctx, id: string) => resultado<ResultadoImagenEscena>(ctx, id).key;
+
+it("seis escenas producen seis imágenes y seis clips con la foto y la misma ficha de producto", async () => {
+  const { ctx, q, servicio, espia, start } = await montar();
+  start();
+  const { imagenes, clips } = servicio.encolar(pedido());
+  expect((await q.idle("g")).map((t) => t.status)).toEqual(Array(12).fill("listo"));
+  expect(new Set([...imagenes, ...clips]).size).toBe(12);
+  expect([espia.imagenes().length, espia.clips().length]).toEqual([6, 6]);
+
+  const ficha = /PRODUCTO:[^\n]*\n[^\n]*/;
+  expect(new Set(espia.pedidos.map((p) => ficha.exec(p.prompt)?.[0])).size).toBe(1);
+  for (const p of espia.pedidos) {
+    expect(p.prompt).toContain(DESCRIPCION);
+    expect(p.inputs).toContainEqual({ role: "product", key: FOTO });
+    expect(p).toMatchObject({ aspect: "9:16" });
+  }
+  for (const p of espia.imagenes()) expect(p.prompt).toContain("3D realista en corte");
+  escenas.forEach(({ numero }, i) => {
+    const key = claveImagen(ctx, imagenes[i]!);
+    expect(espia.de(numero, "video")[0]!.inputs![0]).toEqual({ role: "first_frame", key });
+    const clip = resultado<ResultadoClipEscena>(ctx, clips[i]!);
+    expect(clip).toMatchObject({ keyImagen: key, key: expect.stringMatching(/\.mp4$/) });
+    expect(clip.seconds).toBeCloseTo(3, 1);
+  });
+  // Encolar otra vez, p. ej. tras un reinicio, no crea nada.
+  expect(servicio.encolar(pedido())).toEqual({ imagenes, clips });
+  expect(q.group("g")).toHaveLength(12);
+});
+
+it("si falla la 4 se rehace solo la 4, y revive lo que esperaba por ella", async () => {
+  const { q, servicio, espia, start } = await montar();
+  espia.antes = (p) => (espia.de(4, "image").includes(p) ? "mock-fallo-definitivo-x" : undefined);
+  q.register("montaje", async () => "ok");
+  start();
+  const ids = servicio.encolar(pedido());
+  const montaje = q.enqueue({ type: "montaje", payload: {}, groupId: "g", dependsOn: ids.clips });
+  await q.idle("g");
+  const estados = () => servicio.vigentes("g").map((e) => `${e.imagen.status}/${e.clip.status}`);
+  expect(estados()).toEqual(["listo/listo", "listo/listo", "listo/listo", "fallido/cancelado", "listo/listo", "listo/listo"]);
+  expect(q.get(montaje.id)!.status).toBe("cancelado");
+
+  espia.antes = undefined;
+  espia.pedidos = [];
+  expect(servicio.repetir({ groupId: "g", numero: 4, que: "clip" })).toEqual({ imagen: ids.imagenes[3], clip: ids.clips[3] });
+  await q.idle("g");
+  expect(estados()).toEqual(Array(6).fill("listo/listo"));
+  expect(q.get(montaje.id)!.status).toBe("listo");
+  expect(espia.pedidos).toHaveLength(2);
+  expect([espia.de(4, "image").length, espia.de(4, "video").length]).toEqual([1, 1]);
+});
+
+it("repetir algo terminado crea trabajos nuevos solo para esa escena", async () => {
+  const { ctx, q, servicio, espia, start } = await montar();
+  const dos = pedido({ escenas: escenas.slice(0, 2) });
+  const v1 = servicio.encolar(dos);
+  start();
+  await q.idle("g");
+  espia.pedidos = [];
+
+  const clip2 = servicio.repetir({ groupId: "g", numero: 2, que: "clip" });
+  expect(clip2.imagen).toBe(v1.imagenes[1]);
+  expect(clip2.clip).not.toBe(v1.clips[1]);
+  // Pedirlo dos veces seguidas no gasta doble.
+  expect(servicio.repetir({ groupId: "g", numero: 2, que: "clip" })).toEqual(clip2);
+  await q.idle("g");
+  expect(espia.pedidos.map((p) => p.kind)).toEqual(["video"]);
+
+  const imagen2 = servicio.repetir({ groupId: "g", numero: 2, que: "imagen" });
+  await q.idle("g");
+  expect(espia.pedidos.map((p) => p.kind)).toEqual(["video", "image", "video"]);
+  const nueva = claveImagen(ctx, imagen2.imagen);
+  expect(nueva).not.toBe(claveImagen(ctx, v1.imagenes[1]!));
+  expect(resultado<ResultadoClipEscena>(ctx, imagen2.clip).keyImagen).toBe(nueva);
+  expect(servicio.vigentes("g").map((e) => [e.imagen.id, e.clip.id])).toEqual([[v1.imagenes[0], v1.clips[0]], [imagen2.imagen, imagen2.clip]]);
+  expect(() => servicio.repetir({ groupId: "g", numero: 9, que: "clip" })).toThrow("No existe la escena 9");
+});
+
+it("sin fotos, la primera escena con el producto es la referencia de las demás", async () => {
+  const { ctx, q, servicio, espia, start } = await montar();
+  // En el guion, la escena 3 es la primera que muestra el producto.
+  const { imagenes } = servicio.encolar(pedido({ producto: sinFotos }));
+  start();
+  await q.idle("g");
+  const key = claveImagen(ctx, imagenes[2]!);
+  expect(espia.pedidos[0]).toBe(espia.de(3, "image")[0]);
+  expect(espia.pedidos[0]!.inputs).toEqual([]);
+  expect(espia.imagenes()).toHaveLength(6);
+  for (const p of espia.imagenes().slice(1)) expect(p.inputs).toEqual([{ role: "product", key }]);
+  for (const n of [1, 2, 4, 5, 6]) expect(espia.de(n, "video")[0]!.inputs).toContainEqual({ role: "product", key });
+  expect(espia.de(3, "video")[0]!.inputs).toEqual([{ role: "first_frame", key }]);
+
+  // La nueva versión de la referencia sigue mostrando el producto que copiaron las otras.
+  espia.pedidos = [];
+  const { imagen, clip } = servicio.repetir({ groupId: "g", numero: 3, que: "imagen" });
+  await q.idle("g");
+  expect(espia.pedidos).toHaveLength(2);
+  expect(espia.imagenes()[0]!.inputs).toEqual([{ role: "product", key }]);
+  expect(q.get(clip)!.status).toBe("listo");
+  expect(claveImagen(ctx, imagen)).not.toBe(key);
+});
+
+it("si falla la referencia, repetir otra escena la reintenta primero", async () => {
+  const { q, servicio, espia, start } = await montar();
+  espia.antes = () => "mock-fallo-definitivo-x";
+  servicio.encolar(pedido({ producto: sinFotos }));
+  start();
+  await q.idle("g");
+  expect(espia.pedidos).toHaveLength(1);
+  espia.antes = undefined;
+  servicio.repetir({ groupId: "g", numero: 1, que: "imagen" });
+  expect((await q.idle("g")).map((t) => t.status)).toEqual(Array(12).fill("listo"));
+});
+
+it("el clip dura lo que la voz, hacia arriba y con mínimo de 3", async () => {
+  const { q, servicio, espia, start } = await montar();
+  q.register("voz", async (p) => ({ key: "v.mp3", seconds: p.seconds }));
+  const voz = (seconds: number) => q.enqueue({ type: "voz", payload: { seconds }, groupId: "g" }).id;
+  servicio.encolar(pedido({ escenas: [
+    { ...escenas[0]!, segundos: undefined, vozJobId: voz(4.03) },
+    { ...escenas[1]!, segundos: undefined, vozJobId: voz(1.2) },
+    { ...escenas[2]!, segundos: 4 },
+  ] }));
+  start();
+  await q.idle("g");
+  expect([1, 2, 3].map((n) => (espia.de(n, "video")[0] as PedidoVideo).seconds)).toEqual([5, 3, 4]);
+  expect(espia.clips().every((p) => p.audio === false && !p.speech)).toBe(true);
+});
+
+it("las personas llegan con su etiqueta y el habla pide audio", async () => {
+  const { q, servicio, espia, start } = await montar();
+  const speech = { text: "Hola, pruébala", language: "es", speaker: "B" };
+  servicio.encolar(pedido({
+    personas: [{ label: "A", descripcion: "Mujer de 30", keys: ["a.png"] }, { label: "B", descripcion: "Hombre con barba", keys: ["b1.png", "b2.png"] }],
+    escenas: [{ ...escenas[0]!, personas: ["B"], speech }],
+  }));
+  start();
+  expect((await q.idle("g")).map((t) => t.error)).toEqual([null, null]);
+  const [img] = espia.imagenes(), [clip] = espia.clips();
+  expect(img!.inputs!.filter((i) => i.role === "person")).toEqual([{ role: "person", key: "b1.png", label: "B" }, { role: "person", key: "b2.png", label: "B" }]);
+  expect(img!.prompt).toContain("Persona B: Hombre con barba");
+  expect(img!.prompt).not.toContain("Mujer de 30");
+  expect(clip).toMatchObject({ audio: true, speech });
+});
+
+it("un archivo equivocado se vuelve a pedir, sin retomar el malo", async () => {
+  const { ctx, q, servicio, espia, mock, start, dir } = await montar();
+  const mal = join(dir, "mal.mp4");
+  await promisify(execFile)("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=s=64x36:d=1", "-pix_fmt", "yuv420p", mal]);
+  await ctx.storage.put("horizontal.mp4", { path: mal }, "video/mp4");
+  await ctx.storage.put("roto.png", new TextEncoder().encode("no soy una imagen"), "image/png");
+  const vistos: unknown[] = [];
+  ctx.engines.register({
+    ...mock, id: "torpe", nombre: "Torpe",
+    async start(p) {
+      espia.pedidos.push(p);
+      const primero = espia.pedidos.filter((x) => x.kind === p.kind).length === 1;
+      return primero ? { externalId: `mal-${p.kind}` } : mock.start(p);
+    },
+    async poll(id, p) {
+      if (!id.startsWith("mal-")) return mock.poll(id, p);
+      vistos.push(id);
+      return { status: "done", result: { key: p.kind === "image" ? "roto.png" : "horizontal.mp4" } };
+    },
+  });
+  servicio.encolar(pedido({ escenas: [escenas[0]!], motor: "torpe" }));
+  start();
+  expect(await q.idle("g")).toMatchObject([{ status: "listo", attempts: 2 }, { status: "listo", attempts: 2 }]);
+  expect(espia.pedidos.map((p) => p.kind)).toEqual(["image", "image", "video", "video"]);
+  expect(vistos).toEqual(["mal-image", "mal-video"]);
+});
+
+it("el revisor hace corregir hasta 3 imágenes y se queda con la mejor", async () => {
+  const { ctx, q, servicio, espia, start } = await montar();
+  const notas = [4, 7, 2], vistas: string[] = [];
+  ctx.services.revisorImagen = async ({ key, producto }) => {
+    expect(producto.fotos).toEqual([FOTO]);
+    vistas.push(key);
+    return { aprobada: false, puntaje: notas[vistas.length - 1]!, motivo: `motivo ${vistas.length}` };
+  };
+  const { imagenes } = servicio.encolar(pedido({ escenas: [escenas[0]!] }));
+  start();
+  await q.idle("g");
+  expect(espia.imagenes()).toHaveLength(3);
+  expect(espia.imagenes()[0]!.prompt).not.toContain("CORRIGE");
+  expect(espia.imagenes()[2]!.prompt).toMatch(/motivo 1[\s\S]*motivo 2/);
+  expect(resultado(ctx, imagenes[0]!)).toEqual({ key: vistas[1], avisos: [expect.stringContaining("motivo 2")] });
+});
+
+it("una corrección o una revisión que fallan no pierden la imagen", async () => {
+  const { ctx, q, servicio, espia, start } = await montar();
+  let cae = false;
+  ctx.services.revisorImagen = async () => {
+    if (cae) throw new Error("revisor caído");
+    return { aprobada: false, puntaje: 5, motivo: "tapa distinta" };
+  };
+  espia.antes = () => (espia.imagenes().length === 2 ? "mock-fallo-definitivo-x" : undefined);
+  const a = servicio.encolar(pedido({ escenas: [escenas[0]!] }));
+  start();
+  await q.idle("g");
+  expect(q.get(a.imagenes[0]!)).toMatchObject({ status: "listo", attempts: 1, result: { avisos: [expect.stringContaining("no se pudo corregir"), expect.stringContaining("tapa distinta")] } });
+  cae = true;
+  espia.antes = undefined;
+  const b = servicio.encolar(pedido({ groupId: "h", prefijo: "video-2", escenas: [escenas[0]!] }));
+  await q.idle("h");
+  expect(q.get(b.imagenes[0]!)).toMatchObject({ status: "listo", attempts: 1, result: { avisos: [expect.stringContaining("revisor caído")] } });
+});
+
+it("tras reiniciar retoma la generación y no repite los intentos ya revisados", async () => {
+  const dir = carpeta();
+  const inicios: string[] = [];
+  let lista = true, revisiones = 0;
+  const lento = async () => {
+    const s = await montar(dir);
+    s.ctx.engines.register({
+      ...s.mock, id: "lento", nombre: "Lento",
+      start: async (p) => ({ externalId: `mock-lento-${inicios.push(p.kind)}` }),
+      poll: async (id, p) => (lista ? s.mock.poll(id, p) : { status: "running" }),
+    });
+    return s;
+  };
+  const a = await lento();
+  a.ctx.services.revisorImagen = async () => { revisiones++; lista = false; return { aprobada: false, puntaje: 3, motivo: "otra forma" }; };
+  const { imagenes: [id] } = a.servicio.encolar(pedido({ escenas: [escenas[0]!], motor: "lento" }));
+  a.start();
+  await expect.poll(() => a.q.get(id!)!.state).toMatchObject({ externalId: "mock-lento-2", intentos: [{ puntaje: 3 }] });
+  await a.cerrar();
+
+  lista = true;
+  const b = await lento();
+  b.ctx.services.revisorImagen = async () => { revisiones++; return { aprobada: true, puntaje: 9, motivo: "" }; };
+  b.start();
+  expect((await b.q.idle("g")).map((t) => t.status)).toEqual(["listo", "listo"]);
+  expect(inicios).toEqual(["image", "image", "video"]);
+  expect(revisiones).toBe(2);
+});
+
+it("rechaza pedidos incompletos sin dejar trabajos a medias", async () => {
+  const { q, servicio } = await montar();
+  const con = (e: Partial<EscenaVisual>) => () => servicio.encolar(pedido({ escenas: [{ ...escenas[0]!, ...e }] }));
+  expect(con({ segundos: undefined })).toThrow("necesita segundos o una voz");
+  expect(con({ personas: ["Z"] })).toThrow("persona Z");
+  expect(con({ vozJobId: "no-existe" })).toThrow("no-existe");
+  expect(q.group("g")).toEqual([]);
+});
