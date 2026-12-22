@@ -1,6 +1,9 @@
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
@@ -38,15 +41,22 @@ function adjunto(nombre: string) {
 export function rutasArchivos(app: Hono, storage: Almacen) {
   // El margen cubre las cabeceras del formulario; el límite exacto se revisa por tipo.
   app.post("/api/files", limite(LIMITES.video + MB), async (c) => {
-    const form = await c.req.formData().catch(() => null);
-    const file = form?.get("file");
-    if (!(file instanceof File)) return c.json({ error: "Falta el archivo (campo «file»)" }, 400);
-    const data = new Uint8Array(await file.arrayBuffer());
-    const tipo = detectarTipo(data);
-    if (!tipo) return c.json({ error: "Formato no admitido. Usa JPG, PNG, WebP, MP4, MOV, WebM, MP3, WAV o M4A" }, 415);
-    const max = LIMITES[tipo.familia];
-    if (data.length > max) return c.json({ error: `El archivo supera el máximo de ${max / MB} MB para ${tipo.familia}` }, 413);
-    return c.json(await storage.put(storage.nuevaClave(tipo.ext), data, tipo.contentType), 201);
+    const formulario = c.req.header("content-type")?.startsWith("multipart/form-data");
+    const file = formulario ? (await c.req.formData().catch(() => null))?.get("file") : undefined;
+    const cuerpo = file instanceof File ? file.stream() : formulario ? null : c.req.raw.body;
+    if (!cuerpo) return c.json({ error: "Falta el archivo (campo «file» o cuerpo de la petición)" }, 400);
+    // A disco primero: el archivo enviado como cuerpo no se acumula en memoria.
+    const dir = await mkdtemp(join(tmpdir(), "studio-subida-"));
+    const path = join(dir, "archivo");
+    try {
+      await pipeline(Readable.fromWeb(cuerpo as import("node:stream/web").ReadableStream), createWriteStream(path));
+      const data = await readFile(path);
+      const tipo = detectarTipo(data);
+      if (!tipo) return c.json({ error: "Formato no admitido. Usa JPG, PNG, WebP, MP4, MOV, WebM, MP3, WAV o M4A" }, 415);
+      const max = LIMITES[tipo.familia];
+      if (data.length > max) return c.json({ error: `El archivo supera el máximo de ${max / MB} MB para ${tipo.familia}` }, 413);
+      return c.json(await storage.put(storage.nuevaClave(tipo.ext), { path }, tipo.contentType), 201);
+    } finally { await rm(dir, { recursive: true, force: true }); }
   });
 
   // También atiende HEAD.
