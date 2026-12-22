@@ -1,6 +1,6 @@
 node_modules
-data
-dist
+/data
+/dist
 .env
 test-results
 playwright-report

@@ -1,0 +1,495 @@
+[
+  {
+    "id": "entrevista-callejera",
+    "nombre": "Entrevista en la calle",
+    "resumen": "Alguien con micrófono pregunta y una persona responde con total sinceridad.",
+    "grupo": "personas",
+    "voz": "personas",
+    "tipoEscena": "dialogo",
+    "duracionIdeal": [
+      22,
+      32
+    ],
+    "recomendada": true,
+    "idealPara": "Productos cotidianos y servicios locales",
+    "estructura": [
+      {
+        "objetivo": "gancho",
+        "instruccion": "El entrevistador hace una pregunta directa que incomoda un poco."
+      },
+      {
+        "objetivo": "problema",
+        "instruccion": "La persona admite el problema con un detalle de su día."
+      },
+      {
+        "objetivo": "problema",
+        "instruccion": "El entrevistador repregunta y aparece lo que ya intentó."
+      },
+      {
+        "objetivo": "producto",
+        "instruccion": "La persona cuenta qué usa ahora y muestra el producto."
+      },
+      {
+        "objetivo": "resultado",
+        "instruccion": "Explica qué cambió, sin cifras inventadas."
+      },
+      {
+        "objetivo": "oferta",
+        "instruccion": "Dice cómo conseguirlo y menciona la oferta."
+      }
+    ],
+    "estiloVisual": "Video realista de entrevista en una calle comercial latinoamericana, luz de día, micrófono de mano sin logotipos, cámara en mano"
+  },
+  {
+    "id": "gancho-fantastico",
+    "nombre": "Efecto imposible",
+    "resumen": "Un problema visible y un producto que provoca un efecto enorme e irreal.",
+    "grupo": "personas",
+    "voz": "personajes",
+    "tipoEscena": "dialogo",
+    "duracionIdeal": [
+      15,
+      22
+    ],
+    "recomendada": false,
+    "idealPara": "Productos que se notan al usarlos",
+    "estructura": [
+      {
+        "objetivo": "gancho",
+        "instruccion": "Tres personas notan un problema evidente y exagerado."
+      },
+      {
+        "objetivo": "producto",
+        "instruccion": "Una usa el producto."
+      },
+      {
+        "objetivo": "resultado",
+        "instruccion": "Ocurre un efecto visual imposible y claramente fantástico que sorprende a todos."
+      },
+      {
+        "objetivo": "oferta",
+        "instruccion": "Reacción final y oferta."
+      }
+    ],
+    "estiloVisual": "Video realista de comedia publicitaria con un efecto visual fantástico y evidente, colores vivos"
+  },
+  {
+    "id": "objeto-habla",
+    "nombre": "Objeto que habla",
+    "resumen": "El objeto que tu cliente usa hoy confiesa en qué le falla.",
+    "grupo": "animada",
+    "voz": "personajes",
+    "tipoEscena": "dialogo",
+    "duracionIdeal": [
+      22,
+      32
+    ],
+    "recomendada": false,
+    "idealPara": "Reemplazar una solución antigua",
+    "estructura": [
+      {
+        "objetivo": "gancho",
+        "instruccion": "El objeto viejo se presenta y confiesa algo."
+      },
+      {
+        "objetivo": "problema",
+        "instruccion": "Cuenta por qué ya no resuelve el problema."
+      },
+      {
+        "objetivo": "problema",
+        "instruccion": "Muestra una consecuencia cotidiana."
+      },
+      {
+        "objetivo": "producto",
+        "instruccion": "Presenta al producto como su reemplazo."
+      },
+      {
+        "objetivo": "resultado",
+        "instruccion": "Se ve la nueva rutina."
+      },
+      {
+        "objetivo": "oferta",
+        "instruccion": "El objeto se despide y anuncia la oferta."
+      }
+    ],
+    "estiloVisual": "Animación 3D de calidad cinematográfica, luz suave, colores cuidados, objetos cotidianos con ojos y boca expresivos"
+  },
+  {
+    "id": "esqueleto",
+    "nombre": "El costo de esperar",
+    "resumen": "Un esqueleto vive el primer día, la primera semana y el primer mes sin resolver el problema.",
+    "grupo": "animada",
+    "voz": "narrador",
+    "tipoEscena": "narrador",
+    "duracionIdeal": [
+      20,
+      30
+    ],
+    "recomendada": false,
+    "idealPara": "Problemas que empeoran con el tiempo",
+    "estructura": [
+      {
+        "objetivo": "gancho",
+        "instruccion": "Día 1: el esqueleto nota el problema y lo deja pasar."
+      },
+      {
+        "objetivo": "problema",
+        "instruccion": "Día 7: el problema ya estorba."
+      },
+      {
+        "objetivo": "problema",
+        "instruccion": "Día 30: la situación es absurda y graciosa."
+      },
+      {
+        "objetivo": "producto",
+        "instruccion": "Descubre el producto."
+      },
+      {
+        "objetivo": "resultado",
+        "instruccion": "Recupera su rutina."
+      },
+      {
+        "objetivo": "oferta",
+        "instruccion": "Invitación a no esperar y oferta."
+      }
+    ],
+    "estiloVisual": "Animación 3D de calidad cinematográfica, luz suave, colores cuidados, esqueleto simpático y nada tenebroso en escenarios cotidianos"
+  },
+  {
+    "id": "plastilina",
+    "nombre": "Mundo de plastilina",
+    "resumen": "Figuras modeladas a mano muestran qué hay detrás del problema.",
+    "grupo": "animada",
+    "voz": "narrador",
+    "tipoEscena": "narrador",
+    "duracionIdeal": [
+      22,
+      32
+    ],
+    "recomendada": false,
+    "idealPara": "Explicar una causa oculta con humor",
+    "estructura": [
+      {
+        "objetivo": "gancho",
+        "instruccion": "Una escena cotidiana de plastilina con algo fuera de lugar."
+      },
+      {
+        "objetivo": "problema",
+        "instruccion": "Aparece el causante del problema, convertido en personaje."
+      },
+      {
+        "objetivo": "problema",
+        "instruccion": "El causante hace de las suyas."
+      },
+      {
+        "objetivo": "producto",
+        "instruccion": "Llega el producto y lo enfrenta."
+      },
+      {
+        "objetivo": "resultado",
+        "instruccion": "Vuelve la calma."
+      },
+      {
+        "objetivo": "oferta",
+        "instruccion": "Cierre con la oferta."
+      }
+    ],
+    "estiloVisual": "Animación cuadro a cuadro de plastilina, huellas de dedos visibles, decorados en miniatura"
+  },
+  {
+    "id": "crochet",
+    "nombre": "Mundo tejido",
+    "resumen": "Un escenario de lana que cuenta el problema puntada a puntada.",
+    "grupo": "animada",
+    "voz": "narrador",
+    "tipoEscena": "narrador",
+    "duracionIdeal": [
+      22,
+      32
+    ],
+    "recomendada": true,
+    "idealPara": "Hogar, niños y cuidado personal",
+    "estructura": [
+      {
+        "objetivo": "gancho",
+        "instruccion": "Un mundo tejido encantador donde algo se deshilacha."
+      },
+      {
+        "objetivo": "problema",
+        "instruccion": "El problema tira del hilo y crece."
+      },
+      {
+        "objetivo": "problema",
+        "instruccion": "Un personaje tejido intenta arreglarlo."
+      },
+      {
+        "objetivo": "producto",
+        "instruccion": "El producto repara el tejido."
+      },
+      {
+        "objetivo": "resultado",
+        "instruccion": "El mundo queda más bonito."
+      },
+      {
+        "objetivo": "oferta",
+        "instruccion": "Cierre cálido con la oferta."
+      }
+    ],
+    "estiloVisual": "Diorama tejido a crochet, textura de lana visible, luz cálida, profundidad de campo corta"
+  },
+  {
+    "id": "documental-3d",
+    "nombre": "Minidocumental 3D",
+    "resumen": "Un narrador ágil recorre el problema, cómo funciona la solución y el resultado.",
+    "grupo": "animada",
+    "voz": "narrador",
+    "tipoEscena": "narrador",
+    "duracionIdeal": [
+      22,
+      32
+    ],
+    "recomendada": false,
+    "idealPara": "Productos con un funcionamiento que se puede mostrar",
+    "estructura": [
+      {
+        "objetivo": "gancho",
+        "instruccion": "Un dato visual o una pregunta que despierta curiosidad."
+      },
+      {
+        "objetivo": "problema",
+        "instruccion": "El problema visto de cerca."
+      },
+      {
+        "objetivo": "problema",
+        "instruccion": "Qué ocurre por dentro."
+      },
+      {
+        "objetivo": "producto",
+        "instruccion": "El producto entra en acción."
+      },
+      {
+        "objetivo": "resultado",
+        "instruccion": "El resultado, comparado con el inicio."
+      },
+      {
+        "objetivo": "oferta",
+        "instruccion": "Conclusión y oferta."
+      }
+    ],
+    "estiloVisual": "Animación 3D de calidad cinematográfica, luz suave, colores cuidados, recorridos de cámara por el interior de las cosas, estilo documental"
+  },
+  {
+    "id": "bloques",
+    "nombre": "Mundo de bloques",
+    "resumen": "Piezas y muñecos armables hacen visible una idea abstracta.",
+    "grupo": "animada",
+    "voz": "narrador",
+    "tipoEscena": "narrador",
+    "duracionIdeal": [
+      22,
+      35
+    ],
+    "recomendada": false,
+    "idealPara": "Software, servicios y cursos",
+    "estructura": [
+      {
+        "objetivo": "gancho",
+        "instruccion": "Una construcción se tambalea."
+      },
+      {
+        "objetivo": "problema",
+        "instruccion": "Falta una pieza: el problema."
+      },
+      {
+        "objetivo": "problema",
+        "instruccion": "Los muñecos improvisan y sale mal."
+      },
+      {
+        "objetivo": "producto",
+        "instruccion": "El producto es la pieza que encaja."
+      },
+      {
+        "objetivo": "resultado",
+        "instruccion": "Todo funciona."
+      },
+      {
+        "objetivo": "oferta",
+        "instruccion": "Invitación y oferta."
+      }
+    ],
+    "estiloVisual": "Animación 3D de piezas de construcción genéricas de plástico, sin marcas, muñecos articulados"
+  },
+  {
+    "id": "mecanismo-3d",
+    "nombre": "Mecanismo 3D realista",
+    "resumen": "Una pregunta curiosa que se responde mostrando qué pasa por dentro.",
+    "grupo": "animada",
+    "voz": "narrador",
+    "tipoEscena": "narrador",
+    "duracionIdeal": [
+      30,
+      45
+    ],
+    "recomendada": false,
+    "idealPara": "Productos con un «por qué funciona» que se puede ver",
+    "estructura": [
+      {
+        "objetivo": "gancho",
+        "instruccion": "Pregunta concreta sobre la vida del cliente."
+      },
+      {
+        "objetivo": "problema",
+        "instruccion": "La causa cotidiana del problema."
+      },
+      {
+        "objetivo": "producto",
+        "instruccion": "Corte del producto que muestra sus partes."
+      },
+      {
+        "objetivo": "producto",
+        "instruccion": "El mecanismo funcionando muy de cerca."
+      },
+      {
+        "objetivo": "resultado",
+        "instruccion": "El cliente aprovecha el resultado."
+      },
+      {
+        "objetivo": "oferta",
+        "instruccion": "El producto como protagonista y la oferta."
+      }
+    ],
+    "estiloVisual": "Render 3D fotorrealista, cortes transversales, planos macro, luz dramática de estudio, fondo oscuro"
+  },
+  {
+    "id": "microhistoria",
+    "nombre": "Historia animada corta",
+    "resumen": "Personajes que viven el problema, descubren algo y cambian.",
+    "grupo": "animada",
+    "voz": "personajes",
+    "tipoEscena": "dialogo",
+    "duracionIdeal": [
+      30,
+      45
+    ],
+    "recomendada": false,
+    "idealPara": "Conectar con una situación reconocible",
+    "estructura": [
+      {
+        "objetivo": "gancho",
+        "instruccion": "El personaje empieza su día con un contratiempo."
+      },
+      {
+        "objetivo": "problema",
+        "instruccion": "El contratiempo se complica."
+      },
+      {
+        "objetivo": "problema",
+        "instruccion": "Habla con alguien sobre lo que le pasa."
+      },
+      {
+        "objetivo": "producto",
+        "instruccion": "Descubre el producto."
+      },
+      {
+        "objetivo": "resultado",
+        "instruccion": "Lo usa y su día cambia."
+      },
+      {
+        "objetivo": "oferta",
+        "instruccion": "Comparte el hallazgo y la oferta."
+      }
+    ],
+    "estiloVisual": "Animación 3D de calidad cinematográfica, luz suave, colores cuidados, personajes expresivos con vestuario constante"
+  },
+  {
+    "id": "musical",
+    "nombre": "Anuncio con coro",
+    "resumen": "Una canción pegajosa que repite el beneficio principal.",
+    "grupo": "musical",
+    "voz": "cancion",
+    "tipoEscena": "cancion",
+    "duracionIdeal": [
+      30,
+      45
+    ],
+    "recomendada": false,
+    "idealPara": "Que recuerden la marca",
+    "estructura": [
+      {
+        "objetivo": "gancho",
+        "instruccion": "Primer verso con el deseo del cliente."
+      },
+      {
+        "objetivo": "problema",
+        "instruccion": "Verso breve sobre el problema."
+      },
+      {
+        "objetivo": "producto",
+        "instruccion": "Coro con el nombre de la marca."
+      },
+      {
+        "objetivo": "resultado",
+        "instruccion": "Verso sobre la nueva rutina."
+      },
+      {
+        "objetivo": "oferta",
+        "instruccion": "Coro final con la oferta."
+      }
+    ],
+    "estiloVisual": "Videoclip colorido y alegre, movimiento al ritmo, vestuario constante"
+  },
+  {
+    "id": "historia-musical",
+    "nombre": "Historia cantada",
+    "resumen": "Una canción que cuenta la historia verso a verso.",
+    "grupo": "musical",
+    "voz": "cancion",
+    "tipoEscena": "cancion",
+    "duracionIdeal": [
+      30,
+      60
+    ],
+    "recomendada": false,
+    "idealPara": "Marcas emotivas y volver a impactar a interesados",
+    "estructura": [
+      {
+        "objetivo": "gancho",
+        "instruccion": "Verso que presenta al personaje."
+      },
+      {
+        "objetivo": "problema",
+        "instruccion": "Verso con su dificultad."
+      },
+      {
+        "objetivo": "problema",
+        "instruccion": "Verso con el momento más difícil."
+      },
+      {
+        "objetivo": "producto",
+        "instruccion": "Verso en que aparece el producto."
+      },
+      {
+        "objetivo": "resultado",
+        "instruccion": "Coro que celebra el cambio."
+      },
+      {
+        "objetivo": "oferta",
+        "instruccion": "Despedida cantada con la oferta."
+      }
+    ],
+    "estiloVisual": "Videoclip narrativo cinematográfico, mismo personaje en todas las escenas, luz cálida"
+  },
+  {
+    "id": "clonar",
+    "nombre": "Inspirado en un anuncio",
+    "resumen": "Sube un anuncio que te guste y usamos su estructura con tu producto.",
+    "grupo": "referencia",
+    "voz": "referencia",
+    "tipoEscena": "narrador",
+    "duracionIdeal": null,
+    "recomendada": false,
+    "idealPara": "Aprovechar un formato que ya funciona",
+    "estructura": [],
+    "estiloVisual": ""
+  }
+]
