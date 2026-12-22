@@ -54,14 +54,17 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
     proximo: db.prepare("SELECT MIN(run_at) AS at FROM trabajos WHERE status = 'pendiente' AND run_at > ?"),
     empezar: db.prepare("UPDATE trabajos SET status = 'corriendo', attempts = attempts + 1, updated_at = ? WHERE id = ?"),
     terminar: db.prepare(`UPDATE trabajos SET status = 'listo', progress = 1, result = ?, error = NULL, updated_at = ? WHERE id = ?`),
-    repetir: db.prepare(`UPDATE trabajos SET status = 'pendiente', run_at = ?, error = ?, state = NULL,
+    repetir: db.prepare(`UPDATE trabajos SET status = 'pendiente', run_at = ?, error = ?,
       progress = 0, stage = '', updated_at = ? WHERE id = ?`),
     fallar: db.prepare("UPDATE trabajos SET status = 'fallido', error = ?, state = NULL, updated_at = ? WHERE id = ?"),
     cancelar: db.prepare("UPDATE trabajos SET status = 'cancelado', error = ?, por_dependencia = ?, updated_at = ? WHERE id = ?"),
     reiniciar: db.prepare(`UPDATE trabajos SET status = 'pendiente', attempts = 0, run_at = 0, error = NULL,
       por_dependencia = 0, progress = 0, stage = '', updated_at = ? WHERE id = ?`),
-    recuperar: db.prepare(`UPDATE trabajos SET status = 'pendiente', attempts = MAX(attempts - 1, 0), run_at = 0,
-      updated_at = ? WHERE status = 'corriendo'`),
+    // Una caída sí gasta intento: un trabajo que tumba el proceso no debe repetirse sin fin.
+    agotados: db.prepare("SELECT id FROM trabajos WHERE status = 'corriendo' AND attempts >= max_attempts"),
+    recuperar: db.prepare("UPDATE trabajos SET status = 'pendiente', run_at = 0, updated_at = ? WHERE status = 'corriendo'"),
+    pausar: db.prepare(`UPDATE trabajos SET status = 'pendiente', attempts = MAX(attempts - 1, 0), run_at = 0,
+      updated_at = ? WHERE id = ? AND status = 'corriendo'`),
     progreso: db.prepare("UPDATE trabajos SET progress = ?, stage = COALESCE(?, stage), updated_at = ? WHERE id = ?"),
     guardar: db.prepare("UPDATE trabajos SET state = ?, updated_at = ? WHERE id = ?"),
   };
@@ -112,6 +115,8 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
   function repartir() {
     inmediato = undefined;
     clearTimeout(reloj);
+    // Una sola hora para ambas consultas: si no, un reintento que vence entre medias se pierde.
+    const t = Date.now();
     for (const { type } of q.tiposPendientes.all() as { type: string }[]) {
       const m = manejadores.get(type);
       if (!m) {
@@ -121,12 +126,12 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
       let ocupados = 0;
       for (const e of activas.values()) if (e.type === type) ocupados++;
       if (ocupados >= m.concurrency) continue;
-      for (const { id } of q.ejecutables.all(type, Date.now(), m.concurrency - ocupados))
+      for (const { id } of q.ejecutables.all(type, t, m.concurrency - ocupados))
         // Cancelado y reintentado mientras su ejecución anterior aún se cierra: espera a que salga.
         if (!activas.has(id as string)) ejecutar(id as string, m.handler);
     }
     avisar();
-    const at = q.proximo.get(Date.now())!.at as number | null;
+    const at = q.proximo.get(t)!.at as number | null;
     if (at !== null) reloj = setTimeout(despertar, Math.max(1, at - Date.now()));
   }
 
@@ -153,7 +158,7 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
       if (!vigente()) return;
       if (!ej.cancelada) {
         if (ok) q.terminar.run(resultado, ahora(), id);
-        // Al parar queda en `corriendo`; start() lo recupera con su `state`.
+        // Al parar, stop() lo deja pendiente con su `state`.
         else if (!control.signal.aborted) {
           if (error instanceof ErrorDefinitivo || job.attempts >= job.maxAttempts) fallar(id, mensaje(error));
           else {
@@ -238,6 +243,7 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
     start() {
       if (encendida) return;
       encendida = true;
+      for (const { id } of q.agotados.all()) fallar(id as string, "El servidor se cerró de golpe durante este paso");
       q.recuperar.run(ahora());
       despertar();
     },
@@ -248,6 +254,7 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
       clearTimeout(reloj);
       for (const e of [...esperas]) e.rechazar(new Error("La cola se detuvo"));
       const pendientes = [...activas.values()];
+      const ids = [...activas.keys()];
       for (const e of pendientes) e.control.abort();
       if (!pendientes.length) return;
       let limite: NodeJS.Timeout | undefined;
@@ -258,6 +265,7 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
       clearTimeout(limite);
       // Lo que no salió a tiempo ya no puede escribir: la base puede cerrarse.
       activas.clear();
+      for (const id of ids) q.pausar.run(ahora(), id);
     },
   };
   return cola;
