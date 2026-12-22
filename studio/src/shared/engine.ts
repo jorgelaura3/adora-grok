@@ -15,7 +15,8 @@ export interface PedidoVideo extends Comun {
   audio: boolean;
   speech?: { text: string; language: string; voice?: string; /** `label` de quien habla. */ speaker?: string };
 }
-export interface PedidoVoz extends Comun { kind: "voice"; language: string; voice: string }
+/** `prompt` es solo el texto que se lee en voz alta; `style` dice cómo leerlo (tono, acento, pausas) y no se pronuncia. */
+export interface PedidoVoz extends Comun { kind: "voice"; language: string; voice: string; style?: string }
 export interface PedidoMusica extends Comun { kind: "music"; seconds: number; lyrics?: string; language?: string }
 export type PedidoMotor = PedidoTexto | PedidoImagen | PedidoVideo | PedidoVoz | PedidoMusica;
 export type TipoMotor = PedidoMotor["kind"];
