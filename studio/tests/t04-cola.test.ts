@@ -28,14 +28,14 @@ it("guarda resultado, etapa y progreso", async () => {
   expect(await q.idle("g")).toMatchObject([{ id: j.id, status: "listo", result: { n: 2 }, progress: 1, stage: "sumando", attempts: 1 }]);
 });
 
-it("reintenta hasta el máximo, sin el state del intento fallido, y luego falla", async () => {
+it("reintenta hasta el máximo, con el state guardado para retomar, y luego falla", async () => {
   const { q } = await montar();
   const vistos: unknown[] = [];
   q.register("mal", async (_p, ctx) => { vistos.push([ctx.job.attempts, ctx.job.state]); ctx.save({ id: "ext" }); throw new Error("se cayó"); });
   q.start();
   q.enqueue(t("mal", { maxAttempts: 3 }));
   expect(await q.idle("g")).toMatchObject([{ status: "fallido", attempts: 3, error: "se cayó", state: null }]);
-  expect(vistos).toEqual([[1, null], [2, null], [3, null]]);
+  expect(vistos).toEqual([[1, null], [2, { id: "ext" }], [3, { id: "ext" }]]);
 });
 
 it("ErrorDefinitivo no se reintenta", async () => {
@@ -201,7 +201,36 @@ it("recupera lo que quedó corriendo tras una caída del proceso", async () => {
   const b = await montar(dir);
   b.q.register("video", async (_p, ctx) => ctx.job.state);
   b.q.start();
-  expect(await b.q.idle("g")).toMatchObject([{ status: "listo", attempts: 1, result: "ext" }]);
+  expect(await b.q.idle("g")).toMatchObject([{ status: "listo", attempts: 2, result: "ext" }]);
+});
+
+it("un trabajo que tumba el proceso no se repite sin fin", async () => {
+  const dir = carpeta();
+  const a = await montar(dir);
+  const j = a.q.enqueue(t("video", { maxAttempts: 1 }));
+  a.db.prepare("UPDATE trabajos SET status = 'corriendo', attempts = 1 WHERE id = ?").run(j.id);
+  await a.cerrar();
+  const b = await montar(dir);
+  let veces = 0;
+  b.q.register("video", async () => { veces++; });
+  b.q.start();
+  expect(await b.q.idle("g")).toMatchObject([{ status: "fallido" }]);
+  expect(veces).toBe(0);
+});
+
+it("un reintento que vence mientras se reparte no se queda parado", async () => {
+  const { q } = await montar();
+  let n = 0;
+  q.register("a", async () => { if (++n === 1) throw new Error("otra vez"); });
+  q.start();
+  // Reloj que avanza 1 ms en cada lectura: el vencimiento cae entre dos lecturas seguidas.
+  const real = Date.now;
+  let paso = 0;
+  Date.now = () => real() + paso++;
+  try {
+    q.enqueue(t("a"));
+    expect(await q.idle("g", 5000)).toMatchObject([{ status: "listo", attempts: 2 }]);
+  } finally { Date.now = real; }
 });
 
 it("idle vence con un error si el grupo no termina", async () => {
