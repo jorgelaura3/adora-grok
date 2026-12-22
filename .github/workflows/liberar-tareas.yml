@@ -1,0 +1,17 @@
+# Al cerrar un issue, marca como `lista` cada tarea que ya no tenga dependencias abiertas.
+name: Liberar tareas
+on:
+  issues: { types: [closed] }
+  workflow_dispatch:
+permissions: { issues: write }
+concurrency: liberar-tareas
+jobs:
+  liberar:
+    runs-on: ubuntu-latest
+    env: { GH_TOKEN: "${{ github.token }}", R: "${{ github.repository }}" }
+    steps:
+      - run: |
+          for n in $(gh issue list -R "$R" --label bloqueada --state open --limit 200 --json number --jq '.[].number'); do
+            abiertas=$(gh api "repos/$R/issues/$n/dependencies/blocked_by?per_page=100" --jq '[.[]|select(.state=="open")]|length')
+            if [ "$abiertas" = 0 ]; then gh issue edit "$n" -R "$R" --remove-label bloqueada --add-label lista; fi
+          done

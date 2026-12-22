@@ -1,0 +1,114 @@
+// Contrato de datos de toda la plataforma. Los nombres siguen docs/patio-creativo.
+import { z } from "zod";
+
+export const PAISES = ["PE", "MX", "CO", "EC", "BO", "CL", "AR", "ES", "LA"] as const;
+export const DESTINOS = ["whatsapp", "mensaje", "web", "boton"] as const;
+export const VOCES = ["energico", "cercano", "calida", "alegre"] as const;
+export const CALIDADES = ["normal", "economica"] as const;
+export const OBJETIVOS = ["gancho", "problema", "producto", "resultado", "oferta"] as const;
+export const TIPOS_ESCENA = ["narrador", "dialogo", "cancion", "mudo"] as const;
+
+/** Clave de un archivo guardado, p. ej. "9f…c2.png". */
+export const AssetKey = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/);
+
+export const Brief = z.object({
+  marca: z.string().trim().min(1).max(100),
+  queVende: z.string().trim().min(1).max(500),
+  publico: z.string().trim().max(200).default(""),
+  dolor: z.string().trim().max(800).default(""),
+  oferta: z.string().trim().max(300).default(""),
+  comoFunciona: z.string().trim().max(1200).default(""),
+  beneficios: z.array(z.string().trim().min(1).max(120)).max(6).default([]),
+  pais: z.enum(PAISES).default("LA"),
+  destino: z.enum(DESTINOS).default("whatsapp"),
+  mostrarPrecio: z.boolean().default(false),
+  precio: z.string().trim().max(100).default(""),
+  prohibido: z.string().trim().max(800).default(""),
+  indicaciones: z.string().trim().max(1500).default(""),
+  fotosProducto: z.array(AssetKey).max(4).default([]),
+});
+export type Brief = z.infer<typeof Brief>;
+
+export const Escena = z.object({
+  numero: z.number().int().min(1),
+  objetivo: z.enum(OBJETIVOS),
+  tipo: z.enum(TIPOS_ESCENA),
+  hablante: z.string().default("Narrador"),
+  voz: z.string(),
+  queSeVe: z.string().min(1),
+  /** Segundos previstos; la duración real sale del audio. */
+  inicio: z.number().min(0).optional(),
+  fin: z.number().min(0).optional(),
+});
+export type Escena = z.infer<typeof Escena>;
+
+export const Cierre = z.object({
+  titular: z.string().min(1),
+  oferta: z.string().default(""),
+  detalle: z.string().default(""),
+  llamado: z.string().min(1),
+  voz: z.string().default(""),
+  inicio: z.number().optional(),
+  fin: z.number().optional(),
+});
+export type Cierre = z.infer<typeof Cierre>;
+
+export const CopyAnuncio = z.object({
+  titulo: z.string(),
+  textoPrincipal: z.string(),
+  mensajePrecargado: z.string().default(""),
+});
+
+export const Guion = z.object({
+  titulo: z.string().min(1),
+  angulo: z.string().default(""),
+  escenas: z.array(Escena).min(1).max(15),
+  cierre: Cierre,
+  copy: CopyAnuncio,
+});
+export type Guion = z.infer<typeof Guion>;
+
+export const Angulo = z.object({
+  nombre: z.string().min(1),
+  motivacion: z.string().default(""),
+  gancho: z.string().min(1),
+  situacion: z.string().default(""),
+});
+export type Angulo = z.infer<typeof Angulo>;
+
+export const ItemCarrito = z.object({
+  tematica: z.string().min(1),
+  cantidad: z.number().int().min(1).max(10).default(1),
+  /** Si hay ángulos, cada uno es un video y reemplaza a `cantidad`. */
+  angulos: z.array(Angulo).max(10).default([]),
+  clips: z.number().int().min(3).max(15).default(6),
+  voz: z.enum(VOCES).default("cercano"),
+  indicaciones: z.string().max(1500).default(""),
+  guionPropio: z.string().max(2500).default(""),
+  /** Clave del análisis del anuncio, solo para `clonar`. */
+  referencia: z.string().optional(),
+});
+export type ItemCarrito = z.infer<typeof ItemCarrito>;
+
+export const PedidoV1 = z.object({
+  brief: Brief,
+  carrito: z.array(ItemCarrito).min(1).max(20),
+  calidad: z.enum(CALIDADES).default("economica"),
+  /** Motor elegido; vacío = el de por defecto. */
+  motor: z.string().optional(),
+}).superRefine((p, ctx) => {
+  // Con guion propio, público, dolor y oferta dejan de ser obligatorios.
+  if (p.carrito.every((i) => i.guionPropio)) return;
+  for (const k of ["publico", "dolor", "oferta"] as const)
+    if (!p.brief[k]) ctx.addIssue({ code: "custom", path: ["brief", k], message: "Campo obligatorio" });
+});
+export type PedidoV1 = z.infer<typeof PedidoV1>;
+
+export const ESTADOS_VIDEO = ["en_cola", "dirigiendo", "produciendo", "completado", "fallido", "cancelado"] as const;
+export type EstadoVideo = (typeof ESTADOS_VIDEO)[number];
+export const ETAPAS = ["guion", "voz", "imagenes", "clips", "montaje"] as const;
+export type Etapa = (typeof ETAPAS)[number];
+
+/** Una palabra y cuándo suena, en segundos desde el inicio de su audio. */
+export const Palabra = z.object({ text: z.string(), start: z.number(), end: z.number() });
+export type Palabra = z.infer<typeof Palabra>;
