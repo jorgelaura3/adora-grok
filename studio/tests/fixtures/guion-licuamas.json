@@ -1,0 +1,80 @@
+{
+  "titulo": "Licuamás: El mecanismo de tu batido",
+  "angulo": "Explicar en 3D realista por qué la falta de tiempo en la mañana te deja sin desayunar y cómo el mecanismo portátil de Licuamás resuelve la mezcla en cualquier lugar.",
+  "escenas": [
+    {
+      "numero": 1,
+      "objetivo": "gancho",
+      "inicio": 0,
+      "fin": 2.8,
+      "tipo": "narrador",
+      "hablante": "Narrador",
+      "voz": "Si trabajas fuera de casa en Lima, ¿por qué siempre sales sin desayunar?",
+      "queSeVe": "Un corte 3D cinematográfico de un reloj de escritorio corriendo junto a unas llaves y una mochila cerrada, sin persona visible."
+    },
+    {
+      "numero": 2,
+      "objetivo": "problema",
+      "inicio": 2.8,
+      "fin": 6,
+      "tipo": "narrador",
+      "hablante": "Narrador",
+      "voz": "Porque en la mañana no hay tiempo de sacar la licuadora grande, así que terminas comprando cualquier cosa en la calle.",
+      "queSeVe": "Una licuadora grande tradicional guardada y desconectada en una cocina oscura, mientras la silueta de una mano se aleja apurada."
+    },
+    {
+      "numero": 3,
+      "objetivo": "producto",
+      "inicio": 6,
+      "fin": 9.2,
+      "tipo": "narrador",
+      "hablante": "Narrador",
+      "voz": "Con Licuamás el truco está adentro: echas fruta y agua, cierras la tapa y un botón enciende su motor.",
+      "queSeVe": "Corte transversal 3D de la licuadora portátil Licuamás: caen trozos de fresa y agua, se enrosca la tapa y una mano presiona el botón frontal."
+    },
+    {
+      "numero": 4,
+      "objetivo": "producto",
+      "inicio": 9.2,
+      "fin": 12,
+      "tipo": "narrador",
+      "hablante": "Narrador",
+      "voz": "Las cuchillas de acero giran y mezclan todo en el mismo vaso, como un remolino de bolsillo.",
+      "queSeVe": "Primer plano macro del interior del vaso: las cuchillas de acero inoxidable giran rápido creando un remolino vibrante de fruta y líquido."
+    },
+    {
+      "numero": 5,
+      "objetivo": "resultado",
+      "inicio": 12,
+      "fin": 14.8,
+      "tipo": "narrador",
+      "hablante": "Narrador",
+      "voz": "Así que no es que te falte tiempo, es que te faltaba llevar tu batido listo contigo.",
+      "queSeVe": "Una mano sostiene el vaso Licuamás lleno de batido fresco caminando con calma por una calle urbana iluminada al amanecer."
+    },
+    {
+      "numero": 6,
+      "objetivo": "oferta",
+      "inicio": 14.8,
+      "fin": 17,
+      "tipo": "narrador",
+      "hablante": "Narrador",
+      "voz": "Y hoy tienes envío gratis en Lima para que lo pruebes desde ya.",
+      "queSeVe": "El vaso Licuamás se posa sobre una caja minimalista limpia junto a un cable USB-C y gotas frescas de agua flotando en luz dramática."
+    }
+  ],
+  "cierre": {
+    "voz": "Licuamás es portátil, se carga por USB-C y es súper fácil de lavar. Escríbenos por WhatsApp y pide la tuya.",
+    "titular": "Licuamás",
+    "oferta": "Envío gratis en Lima",
+    "detalle": "Para quienes trabajan fuera de casa",
+    "llamado": "Escríbenos por WhatsApp",
+    "inicio": 17,
+    "fin": 22
+  },
+  "copy": {
+    "textoPrincipal": "¿Trabajas fuera de casa en Lima y sales siempre sin desayunar? ⏰\nCon Licuamás preparas tu batido en el mismo vaso y lo llevas a donde vayas.\n✅ Portátil (400 ml)\n✅ Se carga por USB-C\n✅ Fácil de lavar\n\n🎁 Envío gratis en Lima\nIdeal para quienes trabajan fuera de casa.\n👉 Escríbenos por WhatsApp y pide la tuya hoy.",
+    "titulo": "Envío gratis en Lima · Licuamás",
+    "mensajePrecargado": "Hola, quiero información de la licuadora portátil Licuamás con envío gratis en Lima. (VD546)"
+  }
+}

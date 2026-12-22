@@ -1,0 +1,119 @@
+{
+  "voces": [
+    {
+      "id": "energico",
+      "nombre": "Enérgica",
+      "descripcion": "",
+      "prompt": "Voz con energía y ritmo."
+    },
+    {
+      "id": "cercano",
+      "nombre": "Cercana",
+      "descripcion": "",
+      "prompt": "Voz natural, como de un amigo."
+    },
+    {
+      "id": "calida",
+      "nombre": "Cálida",
+      "descripcion": "",
+      "prompt": "Voz suave y tranquila."
+    },
+    {
+      "id": "alegre",
+      "nombre": "Alegre",
+      "descripcion": "",
+      "prompt": "Voz sonriente y ligera."
+    }
+  ],
+  "destinos": [
+    {
+      "id": "whatsapp",
+      "nombre": "WhatsApp",
+      "descripcion": "Escríbenos por WhatsApp",
+      "prompt": ""
+    },
+    {
+      "id": "mensaje",
+      "nombre": "Mensaje directo",
+      "descripcion": "Mándanos un mensaje",
+      "prompt": ""
+    },
+    {
+      "id": "web",
+      "nombre": "Tienda web",
+      "descripcion": "Compra en nuestra web",
+      "prompt": ""
+    },
+    {
+      "id": "boton",
+      "nombre": "Botón de compra",
+      "descripcion": "Pide el tuyo ahora",
+      "prompt": ""
+    }
+  ],
+  "paises": [
+    {
+      "id": "PE",
+      "nombre": "Perú",
+      "idioma": "es-MX",
+      "habla": "peruano, tuteo",
+      "moneda": "S/"
+    },
+    {
+      "id": "MX",
+      "nombre": "México",
+      "idioma": "es-MX",
+      "habla": "mexicano, tuteo",
+      "moneda": "$"
+    },
+    {
+      "id": "CO",
+      "nombre": "Colombia",
+      "idioma": "es-MX",
+      "habla": "colombiano, tuteo",
+      "moneda": "$"
+    },
+    {
+      "id": "EC",
+      "nombre": "Ecuador",
+      "idioma": "es-MX",
+      "habla": "ecuatoriano, tuteo",
+      "moneda": "$"
+    },
+    {
+      "id": "BO",
+      "nombre": "Bolivia",
+      "idioma": "es-MX",
+      "habla": "boliviano, tuteo",
+      "moneda": "Bs"
+    },
+    {
+      "id": "CL",
+      "nombre": "Chile",
+      "idioma": "es-MX",
+      "habla": "chileno, tuteo",
+      "moneda": "$"
+    },
+    {
+      "id": "AR",
+      "nombre": "Argentina",
+      "idioma": "es-MX",
+      "habla": "rioplatense, voseo",
+      "moneda": "$"
+    },
+    {
+      "id": "ES",
+      "nombre": "España",
+      "idioma": "es-ES",
+      "habla": "de España, tuteo",
+      "moneda": "€"
+    },
+    {
+      "id": "LA",
+      "nombre": "Latinoamérica",
+      "idioma": "es-MX",
+      "habla": "latino neutro, tuteo",
+      "moneda": "$"
+    }
+  ]
+}

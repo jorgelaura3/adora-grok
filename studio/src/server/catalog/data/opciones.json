@@ -1,0 +1,270 @@
+{
+  "estilo": [
+    {
+      "id": "casa",
+      "nombre": "Impacto",
+      "descripcion": "Palabras clave muy grandes con acento amarillo.",
+      "prompt": ""
+    },
+    {
+      "id": "apple",
+      "nombre": "Limpio",
+      "descripcion": "Texto discreto y tarjetas translúcidas.",
+      "prompt": ""
+    },
+    {
+      "id": "metal",
+      "nombre": "Contraste",
+      "descripcion": "Mayúsculas inclinadas: rojo para el problema, azul para la solución.",
+      "prompt": ""
+    },
+    {
+      "id": "rotulador",
+      "nombre": "A mano",
+      "descripcion": "Letra manuscrita y palabras rodeadas.",
+      "prompt": ""
+    },
+    {
+      "id": "minusculas",
+      "nombre": "Minúsculas",
+      "descripcion": "Palabra gigante en minúsculas y cierre sereno.",
+      "prompt": ""
+    },
+    {
+      "id": "collado2",
+      "nombre": "Bloques",
+      "descripcion": "Palabra amarilla enorme y placas de color liso.",
+      "prompt": ""
+    }
+  ],
+  "tipoAnuncio": [
+    {
+      "id": "resena",
+      "nombre": "Opinión",
+      "descripcion": "Presenta el producto como una experiencia actuada.",
+      "prompt": "Experiencia contada por un personaje; no afirmar que es un cliente real."
+    },
+    {
+      "id": "demostracion",
+      "nombre": "Demostración",
+      "descripcion": "Enseña cómo se usa.",
+      "prompt": "Mostrar el uso paso a paso."
+    },
+    {
+      "id": "unboxing",
+      "nombre": "Abrir el paquete",
+      "descripcion": "Del paquete al primer uso.",
+      "prompt": "Abrir el paquete y descubrir cada parte."
+    },
+    {
+      "id": "antes-despues",
+      "nombre": "Antes y después",
+      "descripcion": "Compara la rutina sin y con el producto.",
+      "prompt": "Comparar la situación, sin prometer resultados no indicados."
+    },
+    {
+      "id": "comparacion",
+      "nombre": "Comparación",
+      "descripcion": "Tu solución frente a la habitual.",
+      "prompt": "Comparar con la alternativa genérica, sin nombrar marcas."
+    },
+    {
+      "id": "mito",
+      "nombre": "Mito",
+      "descripcion": "Desmonta una creencia común.",
+      "prompt": "Partir de una creencia común y aclararla con lo que dice la ficha."
+    }
+  ],
+  "gancho": [
+    {
+      "id": "curiosidad",
+      "nombre": "Curiosidad",
+      "descripcion": "",
+      "prompt": "Abrir con algo inesperado que quede sin explicar unos segundos."
+    },
+    {
+      "id": "controversia",
+      "nombre": "Opinión polémica",
+      "descripcion": "",
+      "prompt": "Abrir con una opinión que divida, sin ofender."
+    },
+    {
+      "id": "urgencia",
+      "nombre": "Urgencia",
+      "descripcion": "",
+      "prompt": "Abrir con un motivo real para actuar hoy."
+    },
+    {
+      "id": "transformacion",
+      "nombre": "Transformación",
+      "descripcion": "",
+      "prompt": "Abrir con el contraste entre dos momentos."
+    },
+    {
+      "id": "identificacion",
+      "nombre": "Me pasa a mí",
+      "descripcion": "",
+      "prompt": "Abrir con una situación muy reconocible."
+    },
+    {
+      "id": "lista",
+      "nombre": "Lista",
+      "descripcion": "",
+      "prompt": "Abrir anunciando un número de razones o pasos."
+    },
+    {
+      "id": "autoridad",
+      "nombre": "Conocimiento",
+      "descripcion": "",
+      "prompt": "Abrir con una explicación experta, sin inventar títulos."
+    },
+    {
+      "id": "comparacion",
+      "nombre": "Comparación",
+      "descripcion": "",
+      "prompt": "Abrir enfrentando dos opciones."
+    },
+    {
+      "id": "historia",
+      "nombre": "Historia",
+      "descripcion": "",
+      "prompt": "Abrir a mitad de una anécdota."
+    },
+    {
+      "id": "shock",
+      "nombre": "Sorpresa",
+      "descripcion": "",
+      "prompt": "Abrir con una imagen impactante y apta para todo público."
+    },
+    {
+      "id": "reto",
+      "nombre": "Reto",
+      "descripcion": "",
+      "prompt": "Abrir desafiando al espectador a probar algo."
+    }
+  ],
+  "grabacion": [
+    {
+      "id": "automatico",
+      "nombre": "Automática",
+      "descripcion": "Elegimos según el guion.",
+      "prompt": ""
+    },
+    {
+      "id": "un-lugar",
+      "nombre": "Un solo lugar",
+      "descripcion": "",
+      "prompt": "Todas las escenas en el mismo lugar, con planos distintos."
+    },
+    {
+      "id": "recorrido",
+      "nombre": "Recorrido",
+      "descripcion": "",
+      "prompt": "La persona avanza por varios espacios conectados."
+    },
+    {
+      "id": "dinamico",
+      "nombre": "Dinámica",
+      "descripcion": "",
+      "prompt": "Cambios rápidos de lugar y de plano."
+    },
+    {
+      "id": "calle",
+      "nombre": "En la calle",
+      "descripcion": "",
+      "prompt": "Exteriores urbanos con gente alrededor."
+    }
+  ],
+  "acabado": [
+    {
+      "id": "perfecta",
+      "nombre": "Cuidado",
+      "descripcion": "Imagen pulida.",
+      "prompt": "Imagen nítida, luz cuidada."
+    },
+    {
+      "id": "natural",
+      "nombre": "Natural",
+      "descripcion": "Como grabado con un celular.",
+      "prompt": "Aspecto de video de celular, luz ambiente, pequeñas imperfecciones."
+    }
+  ],
+  "estiloAnimacion": [
+    {
+      "id": "pixar",
+      "nombre": "Animación 3D familiar",
+      "descripcion": "",
+      "prompt": "Animación 3D familiar, formas redondeadas y personajes expresivos."
+    },
+    {
+      "id": "claymation",
+      "nombre": "Plastilina",
+      "descripcion": "",
+      "prompt": "Animación cuadro a cuadro de plastilina."
+    },
+    {
+      "id": "wes-anderson",
+      "nombre": "Simétrico y pastel",
+      "descripcion": "",
+      "prompt": "Composición simétrica, paleta pastel, decorados de maqueta."
+    },
+    {
+      "id": "apple",
+      "nombre": "Realista y limpio",
+      "descripcion": "",
+      "prompt": "Render realista, fondo limpio y luz de estudio."
+    },
+    {
+      "id": "scifi",
+      "nombre": "Ciencia ficción",
+      "descripcion": "",
+      "prompt": "Ambiente futurista, luces de neón y hologramas."
+    }
+  ],
+  "estiloGrafico": [
+    {
+      "id": "personajes",
+      "nombre": "Personajes",
+      "descripcion": "Muñecos articulados.",
+      "prompt": ""
+    },
+    {
+      "id": "plano",
+      "nombre": "Plano",
+      "descripcion": "Colores vivos y formas simples.",
+      "prompt": ""
+    },
+    {
+      "id": "neon",
+      "nombre": "Neón",
+      "descripcion": "Azul noche y líneas brillantes.",
+      "prompt": ""
+    },
+    {
+      "id": "tarjetas",
+      "nombre": "Tarjetas",
+      "descripcion": "Ventanas y fichas, ideal para apps.",
+      "prompt": ""
+    }
+  ],
+  "modoVoz": [
+    {
+      "id": "original",
+      "nombre": "Voz del clip",
+      "descripcion": "La voz que crea el motor de video.",
+      "prompt": ""
+    },
+    {
+      "id": "fija",
+      "nombre": "Voz elegida",
+      "descripcion": "También entrega una versión con una sola voz.",
+      "prompt": ""
+    },
+    {
+      "id": "clonada",
+      "nombre": "Tu voz",
+      "descripcion": "Necesita tu audio y tu consentimiento.",
+      "prompt": ""
+    }
+  ]
+}

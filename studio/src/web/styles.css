@@ -1,0 +1,27 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f7f6f2, #14161a); --panel: light-dark(#fff, #1d2026); --text: light-dark(#1c1e22, #f0efeb);
+  --muted: light-dark(#5d616a, #a4a8b1); --line: light-dark(#dedcd4, #343841); --accent: light-dark(#0b6b57, #52c9ab);
+  --on-accent: light-dark(#fff, #0c1f1a); --danger: light-dark(#a8321f, #ff9a86); --radius: 12px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+.top { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.top nav { display: flex; flex-wrap: wrap; gap: 4px; }
+.top a { padding: 6px 12px; border-radius: 8px; color: var(--muted); text-decoration: none; }
+.top a.active { color: var(--text); background: var(--bg); }
+main { max-width: 1080px; margin: 0 auto; padding: 28px 20px 80px; }
+h1 { font-size: 1.75rem; line-height: 1.2; margin: 0 0 8px; text-wrap: balance; }
+.hero p, .muted { color: var(--muted); max-width: 60ch; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+.grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+button, .btn { font: inherit; padding: 9px 16px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; text-decoration: none; display: inline-block; }
+button.primary, .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+label { display: grid; gap: 4px; font-weight: 550; }
+input:not([type=checkbox], [type=radio]), select, textarea { font: inherit; width: 100%; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.error { color: var(--danger); }
+progress { width: 100%; accent-color: var(--accent); }
