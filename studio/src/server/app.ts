@@ -26,6 +26,7 @@ export async function crearApp(config: Config = leerConfig()) {
   app.onError((err, c) => {
     if (err instanceof ZodError)
       return c.json({ error: "Datos no válidos", detalles: err.issues.map((i) => ({ campo: i.path.join("."), mensaje: i.message })) }, 400);
+    if (err instanceof SyntaxError) return c.json({ error: "El cuerpo debe ser JSON válido" }, 400);
     if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
     console.error(err);
     return c.json({ error: "Error interno" }, 500);
