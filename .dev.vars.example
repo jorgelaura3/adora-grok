@@ -1,0 +1,20 @@
+# Copy to .dev.vars for local `wrangler pages dev`. Never commit real values.
+
+# Set to 1 to skip Turnstile and the real Grok Bot webhook.
+# Local mock jobs complete by writing fixtures/sample.mp4 into the R2 binding.
+MOCK_WEBHOOK=1
+
+# Grok Bot routine
+GROK_BOT_WEBHOOK_URL=
+GROK_BOT_SIGNING_SECRET=
+
+# Cloudflare R2 S3 API (presigning only; status checks use the VIDEOS binding)
+R2_ACCOUNT_ID=
+R2_ACCESS_KEY_ID=
+R2_SECRET_ACCESS_KEY=
+R2_BUCKET_NAME=grok-videos
+R2_PUBLIC_URL=
+
+# Cloudflare Turnstile
+TURNSTILE_SECRET_KEY=
+TURNSTILE_SITE_KEY=

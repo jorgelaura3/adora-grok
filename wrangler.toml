@@ -1,0 +1,10 @@
+name = "grok-video-generator"
+pages_build_output_dir = "public"
+compatibility_date = "2025-12-01"
+
+# Local `wrangler pages dev` reads secrets from `.dev.vars`.
+# Production values belong in the Cloudflare Pages dashboard (encrypted).
+
+[[r2_buckets]]
+binding = "VIDEOS"
+bucket_name = "grok-videos"
