@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Grok Video Generator</title>
+    <meta
+      name="description"
+      content="Describe a short clip and Grok generates the video. No account required."
+    />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ["IBM Plex Sans", "ui-sans-serif", "system-ui", "sans-serif"],
+              display: ["Fraunces", "ui-serif", "Georgia", "serif"],
+            },
+            colors: {
+              ink: {
+                950: "#07080c",
+                900: "#0d1018",
+                800: "#151a26",
+                700: "#1e2536",
+              },
+              ember: {
+                400: "#f0b45a",
+                500: "#e3942d",
+              },
+            },
+          },
+        },
+      };
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body class="min-h-screen bg-ink-950 text-slate-100 antialiased">
+    <div class="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
+      <div class="absolute -left-24 top-[-8rem] h-80 w-80 rounded-full bg-ember-500/15 blur-3xl"></div>
+      <div class="absolute right-[-6rem] top-40 h-96 w-96 rounded-full bg-sky-500/10 blur-3xl"></div>
+    </div>
+
+    <header class="relative mx-auto flex w-full max-w-5xl items-center justify-between px-5 py-6">
+      <div>
+        <p class="text-xs font-medium uppercase tracking-[0.22em] text-ember-400">Grok</p>
+        <h1 class="font-display text-3xl text-white sm:text-4xl">Video Generator</h1>
+      </div>
+      <p id="mode-pill" class="hidden rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs text-slate-300"></p>
+    </header>
+
+    <main class="relative mx-auto grid w-full max-w-5xl gap-8 px-5 pb-16 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+      <section class="rounded-3xl border border-white/10 bg-ink-900/80 p-5 shadow-2xl shadow-black/30 sm:p-7">
+        <form id="generate-form" class="space-y-4">
+          <div>
+            <div class="mb-2 flex items-end justify-between gap-3">
+              <label for="prompt" class="text-sm font-medium text-slate-200">Describe the video</label>
+              <span id="char-count" class="text-xs tabular-nums text-slate-400">0 / 500</span>
+            </div>
+            <textarea
+              id="prompt"
+              name="prompt"
+              maxlength="500"
+              rows="5"
+              required
+              placeholder="A paper boat drifting down a rain-soaked city street at dusk, cinematic lighting"
+              class="w-full resize-y rounded-2xl border border-white/10 bg-ink-950 px-4 py-3 text-base text-white outline-none ring-ember-400/0 transition focus:border-ember-400/60 focus:ring-4 focus:ring-ember-400/15"
+            ></textarea>
+          </div>
+
+          <div id="turnstile-wrap" class="hidden">
+            <div id="turnstile" aria-label="Bot protection challenge"></div>
+          </div>
+
+          <button
+            id="generate-btn"
+            type="submit"
+            class="inline-flex w-full items-center justify-center rounded-2xl bg-ember-500 px-4 py-3 text-sm font-semibold text-ink-950 transition hover:bg-ember-400 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+          >
+            Generate Video
+          </button>
+        </form>
+
+        <div id="status-card" class="mt-6 hidden rounded-2xl border border-white/10 bg-ink-950/70 p-4" aria-live="polite">
+          <div class="flex items-start gap-3">
+            <div id="status-spinner" class="mt-1 hidden h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-ember-400/30 border-t-ember-400"></div>
+            <div class="min-w-0 flex-1">
+              <p id="status-title" class="font-medium text-white"></p>
+              <p id="status-detail" class="mt-1 text-sm text-slate-400"></p>
+              <p id="status-elapsed" class="mt-2 hidden text-xs tabular-nums text-slate-500"></p>
+            </div>
+          </div>
+          <button
+            id="retry-btn"
+            type="button"
+            class="mt-4 hidden rounded-xl border border-white/15 px-3 py-2 text-sm text-slate-200 hover:bg-white/5"
+          >
+            Retry
+          </button>
+        </div>
+
+        <div id="result-card" class="mt-6 hidden">
+          <video
+            id="result-video"
+            class="aspect-video w-full rounded-2xl bg-black"
+            controls
+            autoplay
+            muted
+            loop
+            playsinline
+          ></video>
+          <div class="mt-3 flex flex-wrap items-center gap-3">
+            <a
+              id="download-btn"
+              class="inline-flex items-center rounded-xl bg-white px-3 py-2 text-sm font-semibold text-ink-950 hover:bg-slate-200"
+              href="#"
+            >
+              Download MP4
+            </a>
+            <p id="result-prompt" class="text-sm text-slate-400"></p>
+          </div>
+        </div>
+      </section>
+
+      <aside class="rounded-3xl border border-white/10 bg-ink-900/70 p-5 sm:p-6">
+        <div class="mb-4 flex items-center justify-between">
+          <h2 class="font-display text-2xl text-white">Recent videos</h2>
+          <span class="text-xs text-slate-500">Saved on this device</span>
+        </div>
+        <div id="history-empty" class="rounded-2xl border border-dashed border-white/10 px-4 py-10 text-center text-sm text-slate-500">
+          Your last 20 clips will show up here.
+        </div>
+        <ul id="history-list" class="grid gap-3"></ul>
+      </aside>
+    </main>
+
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

@@ -1,0 +1,1240 @@
+------formdata-undici-037091447147
+Content-Disposition: form-data; name="metadata"
+
+{"main_module":"functionsWorker-0.007901216825099588.js"}
+------formdata-undici-037091447147
+Content-Disposition: form-data; name="functionsWorker-0.007901216825099588.js"; filename="functionsWorker-0.007901216825099588.js"
+Content-Type: application/javascript+module
+
+var __defProp = Object.defineProperty;
+var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
+
+// _lib/http.js
+function json(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      ...extraHeaders
+    }
+  });
+}
+__name(json, "json");
+function isMockMode(env) {
+  const value = String(env?.MOCK_WEBHOOK ?? "").trim().toLowerCase();
+  return value === "1" || value === "true" || value === "yes";
+}
+__name(isMockMode, "isMockMode");
+function publicVideoUrl(env, jobId) {
+  const base = String(env?.R2_PUBLIC_URL ?? "").replace(/\/$/, "");
+  if (base) return `${base}/${jobId}.mp4`;
+  return `/api/video?job_id=${encodeURIComponent(jobId)}`;
+}
+__name(publicVideoUrl, "publicVideoUrl");
+
+// api/config.js
+var DEFAULT_TURNSTILE_SITE_KEY = "0x4AAAAAAG8L6pvCvNf87Ju5";
+async function onRequest(context) {
+  const { request, env } = context;
+  if (request.method !== "GET") {
+    return json({ error: "Method not allowed." }, 405);
+  }
+  const mock = isMockMode(env);
+  return json({
+    mock,
+    turnstileSiteKey: mock ? "" : env.TURNSTILE_SITE_KEY || DEFAULT_TURNSTILE_SITE_KEY
+  });
+}
+__name(onRequest, "onRequest");
+
+// ../node_modules/aws4fetch/dist/aws4fetch.esm.mjs
+var encoder = new TextEncoder();
+var HOST_SERVICES = {
+  appstream2: "appstream",
+  cloudhsmv2: "cloudhsm",
+  email: "ses",
+  marketplace: "aws-marketplace",
+  mobile: "AWSMobileHubService",
+  pinpoint: "mobiletargeting",
+  queue: "sqs",
+  "git-codecommit": "codecommit",
+  "mturk-requester-sandbox": "mturk-requester",
+  "personalize-runtime": "personalize"
+};
+var UNSIGNABLE_HEADERS = /* @__PURE__ */ new Set([
+  "authorization",
+  "content-type",
+  "content-length",
+  "user-agent",
+  "presigned-expires",
+  "expect",
+  "x-amzn-trace-id",
+  "range",
+  "connection"
+]);
+var AwsClient = class {
+  static {
+    __name(this, "AwsClient");
+  }
+  constructor({ accessKeyId, secretAccessKey, sessionToken, service, region, cache, retries, initRetryMs }) {
+    if (accessKeyId == null) throw new TypeError("accessKeyId is a required option");
+    if (secretAccessKey == null) throw new TypeError("secretAccessKey is a required option");
+    this.accessKeyId = accessKeyId;
+    this.secretAccessKey = secretAccessKey;
+    this.sessionToken = sessionToken;
+    this.service = service;
+    this.region = region;
+    this.cache = cache || /* @__PURE__ */ new Map();
+    this.retries = retries != null ? retries : 10;
+    this.initRetryMs = initRetryMs || 50;
+  }
+  async sign(input, init) {
+    if (input instanceof Request) {
+      const { method, url, headers, body } = input;
+      init = Object.assign({ method, url, headers }, init);
+      if (init.body == null && headers.has("Content-Type")) {
+        init.body = body != null && headers.has("X-Amz-Content-Sha256") ? body : await input.clone().arrayBuffer();
+      }
+      input = url;
+    }
+    const signer = new AwsV4Signer(Object.assign({ url: input.toString() }, init, this, init && init.aws));
+    const signed = Object.assign({}, init, await signer.sign());
+    delete signed.aws;
+    try {
+      return new Request(signed.url.toString(), signed);
+    } catch (e) {
+      if (e instanceof TypeError) {
+        return new Request(signed.url.toString(), Object.assign({ duplex: "half" }, signed));
+      }
+      throw e;
+    }
+  }
+  async fetch(input, init) {
+    for (let i = 0; i <= this.retries; i++) {
+      const fetched = fetch(await this.sign(input, init));
+      if (i === this.retries) {
+        return fetched;
+      }
+      const res = await fetched;
+      if (res.status < 500 && res.status !== 429) {
+        return res;
+      }
+      await new Promise((resolve) => setTimeout(resolve, Math.random() * this.initRetryMs * Math.pow(2, i)));
+    }
+    throw new Error("An unknown error occurred, ensure retries is not negative");
+  }
+};
+var AwsV4Signer = class {
+  static {
+    __name(this, "AwsV4Signer");
+  }
+  constructor({ method, url, headers, body, accessKeyId, secretAccessKey, sessionToken, service, region, cache, datetime, signQuery, appendSessionToken, allHeaders, singleEncode }) {
+    if (url == null) throw new TypeError("url is a required option");
+    if (accessKeyId == null) throw new TypeError("accessKeyId is a required option");
+    if (secretAccessKey == null) throw new TypeError("secretAccessKey is a required option");
+    this.method = method || (body ? "POST" : "GET");
+    this.url = new URL(url);
+    this.headers = new Headers(headers || {});
+    this.body = body;
+    this.accessKeyId = accessKeyId;
+    this.secretAccessKey = secretAccessKey;
+    this.sessionToken = sessionToken;
+    let guessedService, guessedRegion;
+    if (!service || !region) {
+      [guessedService, guessedRegion] = guessServiceRegion(this.url, this.headers);
+    }
+    this.service = service || guessedService || "";
+    this.region = region || guessedRegion || "us-east-1";
+    this.cache = cache || /* @__PURE__ */ new Map();
+    this.datetime = datetime || (/* @__PURE__ */ new Date()).toISOString().replace(/[:-]|\.\d{3}/g, "");
+    this.signQuery = signQuery;
+    this.appendSessionToken = appendSessionToken || this.service === "iotdevicegateway";
+    this.headers.delete("Host");
+    if (this.service === "s3" && !this.signQuery && !this.headers.has("X-Amz-Content-Sha256")) {
+      this.headers.set("X-Amz-Content-Sha256", "UNSIGNED-PAYLOAD");
+    }
+    const params = this.signQuery ? this.url.searchParams : this.headers;
+    params.set("X-Amz-Date", this.datetime);
+    if (this.sessionToken && !this.appendSessionToken) {
+      params.set("X-Amz-Security-Token", this.sessionToken);
+    }
+    this.signableHeaders = ["host", ...this.headers.keys()].filter((header) => allHeaders || !UNSIGNABLE_HEADERS.has(header)).sort();
+    this.signedHeaders = this.signableHeaders.join(";");
+    this.canonicalHeaders = this.signableHeaders.map((header) => header + ":" + (header === "host" ? this.url.host : (this.headers.get(header) || "").replace(/\s+/g, " "))).join("\n");
+    this.credentialString = [this.datetime.slice(0, 8), this.region, this.service, "aws4_request"].join("/");
+    if (this.signQuery) {
+      if (this.service === "s3" && !params.has("X-Amz-Expires")) {
+        params.set("X-Amz-Expires", "86400");
+      }
+      params.set("X-Amz-Algorithm", "AWS4-HMAC-SHA256");
+      params.set("X-Amz-Credential", this.accessKeyId + "/" + this.credentialString);
+      params.set("X-Amz-SignedHeaders", this.signedHeaders);
+    }
+    if (this.service === "s3") {
+      try {
+        this.encodedPath = decodeURIComponent(this.url.pathname.replace(/\+/g, " "));
+      } catch (e) {
+        this.encodedPath = this.url.pathname;
+      }
+    } else {
+      this.encodedPath = this.url.pathname.replace(/\/+/g, "/");
+    }
+    if (!singleEncode) {
+      this.encodedPath = encodeURIComponent(this.encodedPath).replace(/%2F/g, "/");
+    }
+    this.encodedPath = encodeRfc3986(this.encodedPath);
+    const seenKeys = /* @__PURE__ */ new Set();
+    this.encodedSearch = [...this.url.searchParams].filter(([k]) => {
+      if (!k) return false;
+      if (this.service === "s3") {
+        if (seenKeys.has(k)) return false;
+        seenKeys.add(k);
+      }
+      return true;
+    }).map((pair) => pair.map((p) => encodeRfc3986(encodeURIComponent(p)))).sort(([k1, v1], [k2, v2]) => k1 < k2 ? -1 : k1 > k2 ? 1 : v1 < v2 ? -1 : v1 > v2 ? 1 : 0).map((pair) => pair.join("=")).join("&");
+  }
+  async sign() {
+    if (this.signQuery) {
+      this.url.searchParams.set("X-Amz-Signature", await this.signature());
+      if (this.sessionToken && this.appendSessionToken) {
+        this.url.searchParams.set("X-Amz-Security-Token", this.sessionToken);
+      }
+    } else {
+      this.headers.set("Authorization", await this.authHeader());
+    }
+    return {
+      method: this.method,
+      url: this.url,
+      headers: this.headers,
+      body: this.body
+    };
+  }
+  async authHeader() {
+    return [
+      "AWS4-HMAC-SHA256 Credential=" + this.accessKeyId + "/" + this.credentialString,
+      "SignedHeaders=" + this.signedHeaders,
+      "Signature=" + await this.signature()
+    ].join(", ");
+  }
+  async signature() {
+    const date = this.datetime.slice(0, 8);
+    const cacheKey = [this.secretAccessKey, date, this.region, this.service].join();
+    let kCredentials = this.cache.get(cacheKey);
+    if (!kCredentials) {
+      const kDate = await hmac("AWS4" + this.secretAccessKey, date);
+      const kRegion = await hmac(kDate, this.region);
+      const kService = await hmac(kRegion, this.service);
+      kCredentials = await hmac(kService, "aws4_request");
+      this.cache.set(cacheKey, kCredentials);
+    }
+    return buf2hex(await hmac(kCredentials, await this.stringToSign()));
+  }
+  async stringToSign() {
+    return [
+      "AWS4-HMAC-SHA256",
+      this.datetime,
+      this.credentialString,
+      buf2hex(await hash(await this.canonicalString()))
+    ].join("\n");
+  }
+  async canonicalString() {
+    return [
+      this.method.toUpperCase(),
+      this.encodedPath,
+      this.encodedSearch,
+      this.canonicalHeaders + "\n",
+      this.signedHeaders,
+      await this.hexBodyHash()
+    ].join("\n");
+  }
+  async hexBodyHash() {
+    let hashHeader = this.headers.get("X-Amz-Content-Sha256") || (this.service === "s3" && this.signQuery ? "UNSIGNED-PAYLOAD" : null);
+    if (hashHeader == null) {
+      if (this.body && typeof this.body !== "string" && !("byteLength" in this.body)) {
+        throw new Error("body must be a string, ArrayBuffer or ArrayBufferView, unless you include the X-Amz-Content-Sha256 header");
+      }
+      hashHeader = buf2hex(await hash(this.body || ""));
+    }
+    return hashHeader;
+  }
+};
+async function hmac(key, string) {
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw",
+    typeof key === "string" ? encoder.encode(key) : key,
+    { name: "HMAC", hash: { name: "SHA-256" } },
+    false,
+    ["sign"]
+  );
+  return crypto.subtle.sign("HMAC", cryptoKey, encoder.encode(string));
+}
+__name(hmac, "hmac");
+async function hash(content) {
+  return crypto.subtle.digest("SHA-256", typeof content === "string" ? encoder.encode(content) : content);
+}
+__name(hash, "hash");
+var HEX_CHARS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
+function buf2hex(arrayBuffer) {
+  const buffer = new Uint8Array(arrayBuffer);
+  let out = "";
+  for (let idx = 0; idx < buffer.length; idx++) {
+    const n = buffer[idx];
+    out += HEX_CHARS[n >>> 4 & 15];
+    out += HEX_CHARS[n & 15];
+  }
+  return out;
+}
+__name(buf2hex, "buf2hex");
+function encodeRfc3986(urlEncodedStr) {
+  return urlEncodedStr.replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+}
+__name(encodeRfc3986, "encodeRfc3986");
+function guessServiceRegion(url, headers) {
+  const { hostname, pathname } = url;
+  if (hostname.endsWith(".on.aws")) {
+    const match3 = hostname.match(/^[^.]{1,63}\.lambda-url\.([^.]{1,63})\.on\.aws$/);
+    return match3 != null ? ["lambda", match3[1] || ""] : ["", ""];
+  }
+  if (hostname.endsWith(".r2.cloudflarestorage.com")) {
+    return ["s3", "auto"];
+  }
+  if (hostname.endsWith(".backblazeb2.com")) {
+    const match3 = hostname.match(/^(?:[^.]{1,63}\.)?s3\.([^.]{1,63})\.backblazeb2\.com$/);
+    return match3 != null ? ["s3", match3[1] || ""] : ["", ""];
+  }
+  const match2 = hostname.replace("dualstack.", "").match(/([^.]{1,63})\.(?:([^.]{0,63})\.)?amazonaws\.com(?:\.cn)?$/);
+  let service = match2 && match2[1] || "";
+  let region = match2 && match2[2];
+  if (region === "us-gov") {
+    region = "us-gov-west-1";
+  } else if (region === "s3" || region === "s3-accelerate") {
+    region = "us-east-1";
+    service = "s3";
+  } else if (service === "iot") {
+    if (hostname.startsWith("iot.")) {
+      service = "execute-api";
+    } else if (hostname.startsWith("data.jobs.iot.")) {
+      service = "iot-jobs-data";
+    } else {
+      service = pathname === "/mqtt" ? "iotdevicegateway" : "iotdata";
+    }
+  } else if (service === "autoscaling") {
+    const targetPrefix = (headers.get("X-Amz-Target") || "").split(".")[0];
+    if (targetPrefix === "AnyScaleFrontendService") {
+      service = "application-autoscaling";
+    } else if (targetPrefix === "AnyScaleScalingPlannerFrontendService") {
+      service = "autoscaling-plans";
+    }
+  } else if (region == null && service.startsWith("s3-")) {
+    region = service.slice(3).replace(/^fips-|^external-1/, "");
+    service = "s3";
+  } else if (service.endsWith("-fips")) {
+    service = service.slice(0, -5);
+  } else if (region && /-\d$/.test(service) && !/-\d$/.test(region)) {
+    [service, region] = [region, service];
+  }
+  return [HOST_SERVICES[service] || service, region || ""];
+}
+__name(guessServiceRegion, "guessServiceRegion");
+
+// _lib/r2.js
+var PUT_EXPIRES_SEC = 3600;
+var GET_EXPIRES_SEC = 300;
+function r2Endpoint(accountId) {
+  return `https://${accountId}.r2.cloudflarestorage.com`;
+}
+__name(r2Endpoint, "r2Endpoint");
+function r2ObjectUrl(accountId, bucket, key) {
+  return `${r2Endpoint(accountId)}/${bucket}/${key}`;
+}
+__name(r2ObjectUrl, "r2ObjectUrl");
+function createR2Client({ accessKeyId, secretAccessKey }) {
+  return new AwsClient({
+    accessKeyId,
+    secretAccessKey,
+    service: "s3",
+    region: "auto"
+  });
+}
+__name(createR2Client, "createR2Client");
+function hasR2Credentials(env) {
+  return Boolean(
+    env?.R2_ACCOUNT_ID && env?.R2_ACCESS_KEY_ID && env?.R2_SECRET_ACCESS_KEY && env?.R2_BUCKET_NAME
+  );
+}
+__name(hasR2Credentials, "hasR2Credentials");
+async function presignPutUrl(env, key, contentType, expiresSec = PUT_EXPIRES_SEC) {
+  const client = createR2Client({
+    accessKeyId: env.R2_ACCESS_KEY_ID,
+    secretAccessKey: env.R2_SECRET_ACCESS_KEY
+  });
+  const url = new URL(r2ObjectUrl(env.R2_ACCOUNT_ID, env.R2_BUCKET_NAME, key));
+  url.searchParams.set("X-Amz-Expires", String(expiresSec));
+  const signed = await client.sign(
+    new Request(url, {
+      method: "PUT",
+      headers: { "Content-Type": contentType }
+    }),
+    { aws: { signQuery: true, allHeaders: true } }
+  );
+  return signed.url.toString();
+}
+__name(presignPutUrl, "presignPutUrl");
+async function presignGetUrl(env, key, { expiresSec = GET_EXPIRES_SEC, downloadFilename: downloadFilename2 } = {}) {
+  const client = createR2Client({
+    accessKeyId: env.R2_ACCESS_KEY_ID,
+    secretAccessKey: env.R2_SECRET_ACCESS_KEY
+  });
+  const url = new URL(r2ObjectUrl(env.R2_ACCOUNT_ID, env.R2_BUCKET_NAME, key));
+  url.searchParams.set("X-Amz-Expires", String(expiresSec));
+  if (downloadFilename2) {
+    url.searchParams.set(
+      "response-content-disposition",
+      `attachment; filename="${downloadFilename2}"`
+    );
+  }
+  const signed = await client.sign(new Request(url, { method: "GET" }), {
+    aws: { signQuery: true }
+  });
+  return signed.url.toString();
+}
+__name(presignGetUrl, "presignGetUrl");
+function downloadFilename(jobId) {
+  return `grok-video-${jobId.slice(0, 8)}.mp4`;
+}
+__name(downloadFilename, "downloadFilename");
+
+// _lib/validate.js
+var UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+var PROMPT_MIN = 1;
+var PROMPT_MAX = 500;
+var CONTROL_CHARS_RE = /[\u0000-\u001F\u007F-\u009F]/g;
+function isUuidV4(value) {
+  return typeof value === "string" && UUID_V4_RE.test(value);
+}
+__name(isUuidV4, "isUuidV4");
+function sanitizePrompt(raw) {
+  if (typeof raw !== "string") return "";
+  return raw.replace(CONTROL_CHARS_RE, "").trim();
+}
+__name(sanitizePrompt, "sanitizePrompt");
+function validatePrompt(raw) {
+  if (typeof raw !== "string") {
+    return { ok: false, error: "Prompt is required." };
+  }
+  const prompt = sanitizePrompt(raw);
+  if (prompt.length < PROMPT_MIN) {
+    return { ok: false, error: "Prompt must be between 1 and 500 characters." };
+  }
+  if (prompt.length > PROMPT_MAX) {
+    return { ok: false, error: "Prompt must be between 1 and 500 characters." };
+  }
+  return { ok: true, prompt };
+}
+__name(validatePrompt, "validatePrompt");
+
+// api/download.js
+async function onRequest2(context) {
+  const { request, env } = context;
+  if (request.method !== "GET") {
+    return json({ error: "Method not allowed." }, 405);
+  }
+  const jobId = new URL(request.url).searchParams.get("job_id") || "";
+  if (!isUuidV4(jobId)) {
+    return json({ error: "Invalid job_id." }, 400);
+  }
+  const filename = downloadFilename(jobId);
+  if (hasR2Credentials(env) && !isMockMode(env)) {
+    try {
+      const signed = await presignGetUrl(env, `${jobId}.mp4`, {
+        downloadFilename: filename
+      });
+      return Response.redirect(signed, 302);
+    } catch {
+      return json({ error: "Could not create a download link." }, 502);
+    }
+  }
+  const object = await env.VIDEOS.get(`${jobId}.mp4`);
+  if (!object) {
+    return json({ error: "Video not found." }, 404);
+  }
+  return new Response(object.body, {
+    status: 200,
+    headers: {
+      "Content-Type": "video/mp4",
+      "Content-Disposition": `attachment; filename="${filename}"`,
+      "Cache-Control": "no-store"
+    }
+  });
+}
+__name(onRequest2, "onRequest");
+
+// _lib/mock.js
+var MOCK_DELAY_MS = 2500;
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+__name(sleep, "sleep");
+function wantsFailure(prompt) {
+  return /\bfail\b/i.test(prompt);
+}
+__name(wantsFailure, "wantsFailure");
+async function completeMockJob(env, request, jobId, prompt) {
+  await sleep(MOCK_DELAY_MS);
+  if (wantsFailure(prompt)) {
+    const body = JSON.stringify({
+      error: "Mock bot refused this prompt (include the word fail to test the error path)."
+    });
+    await env.VIDEOS.put(`${jobId}.error.json`, body, {
+      httpMetadata: { contentType: "application/json" }
+    });
+    return;
+  }
+  const sampleUrl = new URL("/sample.mp4", request.url);
+  const sample = await fetch(sampleUrl);
+  if (!sample.ok) {
+    await env.VIDEOS.put(
+      `${jobId}.error.json`,
+      JSON.stringify({ error: "Mock sample video is missing." }),
+      { httpMetadata: { contentType: "application/json" } }
+    );
+    return;
+  }
+  await env.VIDEOS.put(`${jobId}.mp4`, await sample.arrayBuffer(), {
+    httpMetadata: { contentType: "video/mp4" }
+  });
+}
+__name(completeMockJob, "completeMockJob");
+
+// _lib/sign.js
+var encoder2 = new TextEncoder();
+function bytesToHex(bytes) {
+  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+__name(bytesToHex, "bytesToHex");
+async function hmacSha256(secret, message) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder2.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, encoder2.encode(message));
+  return new Uint8Array(signature);
+}
+__name(hmacSha256, "hmacSha256");
+function signedPayload(timestamp, rawBody) {
+  return `${timestamp}.${rawBody}`;
+}
+__name(signedPayload, "signedPayload");
+async function hmacSha256Hex(secret, message) {
+  return bytesToHex(await hmacSha256(secret, message));
+}
+__name(hmacSha256Hex, "hmacSha256Hex");
+async function signWebhookBody(secret, rawBody, timestamp = Math.floor(Date.now() / 1e3)) {
+  const t = String(timestamp);
+  const v1 = await hmacSha256Hex(secret, signedPayload(t, rawBody));
+  return {
+    timestamp: t,
+    signature: v1,
+    header: `t=${t},v1=${v1}`
+  };
+}
+__name(signWebhookBody, "signWebhookBody");
+
+// _lib/turnstile.js
+var SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+async function verifyTurnstile(secret, token, remoteIp) {
+  if (!secret || typeof token !== "string" || token.trim() === "") {
+    return false;
+  }
+  const body = new URLSearchParams();
+  body.set("secret", secret);
+  body.set("response", token);
+  if (remoteIp) body.set("remoteip", remoteIp);
+  const response = await fetch(SITEVERIFY_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body
+  });
+  if (!response.ok) return false;
+  const result = await response.json();
+  return result?.success === true;
+}
+__name(verifyTurnstile, "verifyTurnstile");
+
+// api/request.js
+var WEBHOOK_TIMEOUT_MS = 1e4;
+async function postWebhook(url, rawBody, signatureHeader) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), WEBHOOK_TIMEOUT_MS);
+  try {
+    return await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Signature": signatureHeader
+      },
+      body: rawBody,
+      signal: controller.signal
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+__name(postWebhook, "postWebhook");
+async function onRequest3(context) {
+  const { request, env } = context;
+  if (request.method !== "POST") {
+    return json({ error: "Method not allowed." }, 405);
+  }
+  let payload;
+  try {
+    payload = await request.json();
+  } catch {
+    return json({ error: "Request body must be JSON." }, 400);
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return json({ error: "Request body must be JSON." }, 400);
+  }
+  const promptCheck = validatePrompt(payload.prompt);
+  if (!promptCheck.ok) {
+    return json({ error: promptCheck.error }, 400);
+  }
+  const mock = isMockMode(env);
+  if (!mock) {
+    const token = payload.turnstileToken;
+    const ip = request.headers.get("CF-Connecting-IP") || void 0;
+    const ok = await verifyTurnstile(env.TURNSTILE_SECRET_KEY, token, ip);
+    if (!ok) {
+      return json({ error: "Turnstile verification failed." }, 403);
+    }
+  }
+  const jobId = crypto.randomUUID();
+  const createdAt = (/* @__PURE__ */ new Date()).toISOString();
+  if (mock) {
+    context.waitUntil(completeMockJob(env, request, jobId, promptCheck.prompt));
+    return json({ job_id: jobId, status: "processing" }, 202);
+  }
+  if (!hasR2Credentials(env)) {
+    return json({ error: "Video service unavailable, try again" }, 502);
+  }
+  if (!env.GROK_BOT_WEBHOOK_URL || !env.GROK_BOT_SIGNING_SECRET) {
+    return json({ error: "Video service unavailable, try again" }, 502);
+  }
+  let uploadUrl;
+  let errorUrl;
+  try {
+    uploadUrl = await presignPutUrl(env, `${jobId}.mp4`, "video/mp4");
+    errorUrl = await presignPutUrl(env, `${jobId}.error.json`, "application/json");
+  } catch {
+    return json({ error: "Video service unavailable, try again" }, 502);
+  }
+  const webhookBody = JSON.stringify({
+    job_id: jobId,
+    prompt: promptCheck.prompt,
+    upload_url: uploadUrl,
+    error_url: errorUrl,
+    created_at: createdAt
+  });
+  const signed = await signWebhookBody(env.GROK_BOT_SIGNING_SECRET, webhookBody);
+  let webhookResponse;
+  try {
+    webhookResponse = await postWebhook(
+      env.GROK_BOT_WEBHOOK_URL,
+      webhookBody,
+      signed.header
+    );
+  } catch {
+    return json({ error: "Video service unavailable, try again" }, 502);
+  }
+  if (!webhookResponse.ok) {
+    return json({ error: "Video service unavailable, try again" }, 502);
+  }
+  return json({ job_id: jobId, status: "processing" }, 202);
+}
+__name(onRequest3, "onRequest");
+
+// api/status.js
+async function readErrorMessage(object) {
+  try {
+    const data = await object.json();
+    if (data && typeof data.error === "string" && data.error.trim()) {
+      return data.error.trim();
+    }
+  } catch {
+  }
+  return "Video generation failed.";
+}
+__name(readErrorMessage, "readErrorMessage");
+async function onRequest4(context) {
+  const { request, env } = context;
+  if (request.method !== "GET") {
+    return json({ error: "Method not allowed." }, 405);
+  }
+  const jobId = new URL(request.url).searchParams.get("job_id") || "";
+  if (!isUuidV4(jobId)) {
+    return json({ error: "Invalid job_id." }, 400);
+  }
+  const video = await env.VIDEOS.head(`${jobId}.mp4`);
+  if (video) {
+    return json({
+      status: "completed",
+      video_url: publicVideoUrl(env, jobId),
+      download_url: `/api/download?job_id=${jobId}`
+    });
+  }
+  const errorHead = await env.VIDEOS.head(`${jobId}.error.json`);
+  if (errorHead) {
+    const errorObject = await env.VIDEOS.get(`${jobId}.error.json`);
+    const error = errorObject ? await readErrorMessage(errorObject) : "Video generation failed.";
+    return json({ status: "failed", error });
+  }
+  return json({ status: "processing" });
+}
+__name(onRequest4, "onRequest");
+
+// api/video.js
+async function onRequest5(context) {
+  const { request, env } = context;
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return json({ error: "Method not allowed." }, 405);
+  }
+  const jobId = new URL(request.url).searchParams.get("job_id") || "";
+  if (!isUuidV4(jobId)) {
+    return json({ error: "Invalid job_id." }, 400);
+  }
+  const object = await env.VIDEOS.get(`${jobId}.mp4`);
+  if (!object) {
+    return json({ error: "Video not found." }, 404);
+  }
+  const headers = {
+    "Content-Type": object.httpMetadata?.contentType || "video/mp4",
+    "Cache-Control": "private, max-age=60",
+    "Accept-Ranges": "bytes"
+  };
+  if (object.size != null) {
+    headers["Content-Length"] = String(object.size);
+  }
+  if (request.method === "HEAD") {
+    return new Response(null, { status: 200, headers });
+  }
+  return new Response(object.body, { status: 200, headers });
+}
+__name(onRequest5, "onRequest");
+
+// ../.wrangler/tmp/pages-VVfWgj/functionsRoutes-0.28020937759112496.mjs
+var routes = [
+  {
+    routePath: "/api/config",
+    mountPath: "/api",
+    method: "",
+    middlewares: [],
+    modules: [onRequest]
+  },
+  {
+    routePath: "/api/download",
+    mountPath: "/api",
+    method: "",
+    middlewares: [],
+    modules: [onRequest2]
+  },
+  {
+    routePath: "/api/request",
+    mountPath: "/api",
+    method: "",
+    middlewares: [],
+    modules: [onRequest3]
+  },
+  {
+    routePath: "/api/status",
+    mountPath: "/api",
+    method: "",
+    middlewares: [],
+    modules: [onRequest4]
+  },
+  {
+    routePath: "/api/video",
+    mountPath: "/api",
+    method: "",
+    middlewares: [],
+    modules: [onRequest5]
+  }
+];
+
+// ../node_modules/path-to-regexp/dist.es2015/index.js
+function lexer(str) {
+  var tokens = [];
+  var i = 0;
+  while (i < str.length) {
+    var char = str[i];
+    if (char === "*" || char === "+" || char === "?") {
+      tokens.push({ type: "MODIFIER", index: i, value: str[i++] });
+      continue;
+    }
+    if (char === "\\") {
+      tokens.push({ type: "ESCAPED_CHAR", index: i++, value: str[i++] });
+      continue;
+    }
+    if (char === "{") {
+      tokens.push({ type: "OPEN", index: i, value: str[i++] });
+      continue;
+    }
+    if (char === "}") {
+      tokens.push({ type: "CLOSE", index: i, value: str[i++] });
+      continue;
+    }
+    if (char === ":") {
+      var name = "";
+      var j = i + 1;
+      while (j < str.length) {
+        var code = str.charCodeAt(j);
+        if (
+          // `0-9`
+          code >= 48 && code <= 57 || // `A-Z`
+          code >= 65 && code <= 90 || // `a-z`
+          code >= 97 && code <= 122 || // `_`
+          code === 95
+        ) {
+          name += str[j++];
+          continue;
+        }
+        break;
+      }
+      if (!name)
+        throw new TypeError("Missing parameter name at ".concat(i));
+      tokens.push({ type: "NAME", index: i, value: name });
+      i = j;
+      continue;
+    }
+    if (char === "(") {
+      var count = 1;
+      var pattern = "";
+      var j = i + 1;
+      if (str[j] === "?") {
+        throw new TypeError('Pattern cannot start with "?" at '.concat(j));
+      }
+      while (j < str.length) {
+        if (str[j] === "\\") {
+          pattern += str[j++] + str[j++];
+          continue;
+        }
+        if (str[j] === ")") {
+          count--;
+          if (count === 0) {
+            j++;
+            break;
+          }
+        } else if (str[j] === "(") {
+          count++;
+          if (str[j + 1] !== "?") {
+            throw new TypeError("Capturing groups are not allowed at ".concat(j));
+          }
+        }
+        pattern += str[j++];
+      }
+      if (count)
+        throw new TypeError("Unbalanced pattern at ".concat(i));
+      if (!pattern)
+        throw new TypeError("Missing pattern at ".concat(i));
+      tokens.push({ type: "PATTERN", index: i, value: pattern });
+      i = j;
+      continue;
+    }
+    tokens.push({ type: "CHAR", index: i, value: str[i++] });
+  }
+  tokens.push({ type: "END", index: i, value: "" });
+  return tokens;
+}
+__name(lexer, "lexer");
+function parse(str, options) {
+  if (options === void 0) {
+    options = {};
+  }
+  var tokens = lexer(str);
+  var _a = options.prefixes, prefixes = _a === void 0 ? "./" : _a, _b = options.delimiter, delimiter = _b === void 0 ? "/#?" : _b;
+  var result = [];
+  var key = 0;
+  var i = 0;
+  var path = "";
+  var tryConsume = /* @__PURE__ */ __name(function(type) {
+    if (i < tokens.length && tokens[i].type === type)
+      return tokens[i++].value;
+  }, "tryConsume");
+  var mustConsume = /* @__PURE__ */ __name(function(type) {
+    var value2 = tryConsume(type);
+    if (value2 !== void 0)
+      return value2;
+    var _a2 = tokens[i], nextType = _a2.type, index = _a2.index;
+    throw new TypeError("Unexpected ".concat(nextType, " at ").concat(index, ", expected ").concat(type));
+  }, "mustConsume");
+  var consumeText = /* @__PURE__ */ __name(function() {
+    var result2 = "";
+    var value2;
+    while (value2 = tryConsume("CHAR") || tryConsume("ESCAPED_CHAR")) {
+      result2 += value2;
+    }
+    return result2;
+  }, "consumeText");
+  var isSafe = /* @__PURE__ */ __name(function(value2) {
+    for (var _i = 0, delimiter_1 = delimiter; _i < delimiter_1.length; _i++) {
+      var char2 = delimiter_1[_i];
+      if (value2.indexOf(char2) > -1)
+        return true;
+    }
+    return false;
+  }, "isSafe");
+  var safePattern = /* @__PURE__ */ __name(function(prefix2) {
+    var prev = result[result.length - 1];
+    var prevText = prefix2 || (prev && typeof prev === "string" ? prev : "");
+    if (prev && !prevText) {
+      throw new TypeError('Must have text between two parameters, missing text after "'.concat(prev.name, '"'));
+    }
+    if (!prevText || isSafe(prevText))
+      return "[^".concat(escapeString(delimiter), "]+?");
+    return "(?:(?!".concat(escapeString(prevText), ")[^").concat(escapeString(delimiter), "])+?");
+  }, "safePattern");
+  while (i < tokens.length) {
+    var char = tryConsume("CHAR");
+    var name = tryConsume("NAME");
+    var pattern = tryConsume("PATTERN");
+    if (name || pattern) {
+      var prefix = char || "";
+      if (prefixes.indexOf(prefix) === -1) {
+        path += prefix;
+        prefix = "";
+      }
+      if (path) {
+        result.push(path);
+        path = "";
+      }
+      result.push({
+        name: name || key++,
+        prefix,
+        suffix: "",
+        pattern: pattern || safePattern(prefix),
+        modifier: tryConsume("MODIFIER") || ""
+      });
+      continue;
+    }
+    var value = char || tryConsume("ESCAPED_CHAR");
+    if (value) {
+      path += value;
+      continue;
+    }
+    if (path) {
+      result.push(path);
+      path = "";
+    }
+    var open = tryConsume("OPEN");
+    if (open) {
+      var prefix = consumeText();
+      var name_1 = tryConsume("NAME") || "";
+      var pattern_1 = tryConsume("PATTERN") || "";
+      var suffix = consumeText();
+      mustConsume("CLOSE");
+      result.push({
+        name: name_1 || (pattern_1 ? key++ : ""),
+        pattern: name_1 && !pattern_1 ? safePattern(prefix) : pattern_1,
+        prefix,
+        suffix,
+        modifier: tryConsume("MODIFIER") || ""
+      });
+      continue;
+    }
+    mustConsume("END");
+  }
+  return result;
+}
+__name(parse, "parse");
+function match(str, options) {
+  var keys = [];
+  var re = pathToRegexp(str, keys, options);
+  return regexpToFunction(re, keys, options);
+}
+__name(match, "match");
+function regexpToFunction(re, keys, options) {
+  if (options === void 0) {
+    options = {};
+  }
+  var _a = options.decode, decode = _a === void 0 ? function(x) {
+    return x;
+  } : _a;
+  return function(pathname) {
+    var m = re.exec(pathname);
+    if (!m)
+      return false;
+    var path = m[0], index = m.index;
+    var params = /* @__PURE__ */ Object.create(null);
+    var _loop_1 = /* @__PURE__ */ __name(function(i2) {
+      if (m[i2] === void 0)
+        return "continue";
+      var key = keys[i2 - 1];
+      if (key.modifier === "*" || key.modifier === "+") {
+        params[key.name] = m[i2].split(key.prefix + key.suffix).map(function(value) {
+          return decode(value, key);
+        });
+      } else {
+        params[key.name] = decode(m[i2], key);
+      }
+    }, "_loop_1");
+    for (var i = 1; i < m.length; i++) {
+      _loop_1(i);
+    }
+    return { path, index, params };
+  };
+}
+__name(regexpToFunction, "regexpToFunction");
+function escapeString(str) {
+  return str.replace(/([.+*?=^!:${}()[\]|/\\])/g, "\\$1");
+}
+__name(escapeString, "escapeString");
+function flags(options) {
+  return options && options.sensitive ? "" : "i";
+}
+__name(flags, "flags");
+function regexpToRegexp(path, keys) {
+  if (!keys)
+    return path;
+  var groupsRegex = /\((?:\?<(.*?)>)?(?!\?)/g;
+  var index = 0;
+  var execResult = groupsRegex.exec(path.source);
+  while (execResult) {
+    keys.push({
+      // Use parenthesized substring match if available, index otherwise
+      name: execResult[1] || index++,
+      prefix: "",
+      suffix: "",
+      modifier: "",
+      pattern: ""
+    });
+    execResult = groupsRegex.exec(path.source);
+  }
+  return path;
+}
+__name(regexpToRegexp, "regexpToRegexp");
+function arrayToRegexp(paths, keys, options) {
+  var parts = paths.map(function(path) {
+    return pathToRegexp(path, keys, options).source;
+  });
+  return new RegExp("(?:".concat(parts.join("|"), ")"), flags(options));
+}
+__name(arrayToRegexp, "arrayToRegexp");
+function stringToRegexp(path, keys, options) {
+  return tokensToRegexp(parse(path, options), keys, options);
+}
+__name(stringToRegexp, "stringToRegexp");
+function tokensToRegexp(tokens, keys, options) {
+  if (options === void 0) {
+    options = {};
+  }
+  var _a = options.strict, strict = _a === void 0 ? false : _a, _b = options.start, start = _b === void 0 ? true : _b, _c = options.end, end = _c === void 0 ? true : _c, _d = options.encode, encode = _d === void 0 ? function(x) {
+    return x;
+  } : _d, _e = options.delimiter, delimiter = _e === void 0 ? "/#?" : _e, _f = options.endsWith, endsWith = _f === void 0 ? "" : _f;
+  var endsWithRe = "[".concat(escapeString(endsWith), "]|$");
+  var delimiterRe = "[".concat(escapeString(delimiter), "]");
+  var route = start ? "^" : "";
+  for (var _i = 0, tokens_1 = tokens; _i < tokens_1.length; _i++) {
+    var token = tokens_1[_i];
+    if (typeof token === "string") {
+      route += escapeString(encode(token));
+    } else {
+      var prefix = escapeString(encode(token.prefix));
+      var suffix = escapeString(encode(token.suffix));
+      if (token.pattern) {
+        if (keys)
+          keys.push(token);
+        if (prefix || suffix) {
+          if (token.modifier === "+" || token.modifier === "*") {
+            var mod = token.modifier === "*" ? "?" : "";
+            route += "(?:".concat(prefix, "((?:").concat(token.pattern, ")(?:").concat(suffix).concat(prefix, "(?:").concat(token.pattern, "))*)").concat(suffix, ")").concat(mod);
+          } else {
+            route += "(?:".concat(prefix, "(").concat(token.pattern, ")").concat(suffix, ")").concat(token.modifier);
+          }
+        } else {
+          if (token.modifier === "+" || token.modifier === "*") {
+            throw new TypeError('Can not repeat "'.concat(token.name, '" without a prefix and suffix'));
+          }
+          route += "(".concat(token.pattern, ")").concat(token.modifier);
+        }
+      } else {
+        route += "(?:".concat(prefix).concat(suffix, ")").concat(token.modifier);
+      }
+    }
+  }
+  if (end) {
+    if (!strict)
+      route += "".concat(delimiterRe, "?");
+    route += !options.endsWith ? "$" : "(?=".concat(endsWithRe, ")");
+  } else {
+    var endToken = tokens[tokens.length - 1];
+    var isEndDelimited = typeof endToken === "string" ? delimiterRe.indexOf(endToken[endToken.length - 1]) > -1 : endToken === void 0;
+    if (!strict) {
+      route += "(?:".concat(delimiterRe, "(?=").concat(endsWithRe, "))?");
+    }
+    if (!isEndDelimited) {
+      route += "(?=".concat(delimiterRe, "|").concat(endsWithRe, ")");
+    }
+  }
+  return new RegExp(route, flags(options));
+}
+__name(tokensToRegexp, "tokensToRegexp");
+function pathToRegexp(path, keys, options) {
+  if (path instanceof RegExp)
+    return regexpToRegexp(path, keys);
+  if (Array.isArray(path))
+    return arrayToRegexp(path, keys, options);
+  return stringToRegexp(path, keys, options);
+}
+__name(pathToRegexp, "pathToRegexp");
+
+// ../node_modules/wrangler/templates/pages-template-worker.ts
+var escapeRegex = /[.+?^${}()|[\]\\]/g;
+function getOriginalPathPrefix(requestPath, normalizedPrefix) {
+  let end = 0;
+  for (let index = 0; index < normalizedPrefix.length; index++) {
+    end++;
+    if (normalizedPrefix[index] === "/") {
+      while (requestPath[end] === "/") {
+        end++;
+      }
+    }
+  }
+  return requestPath.slice(0, end);
+}
+__name(getOriginalPathPrefix, "getOriginalPathPrefix");
+function* executeRequest(request) {
+  const requestPath = new URL(request.url).pathname;
+  const normalizedRequestPath = requestPath.replace(/\/+/g, "/");
+  for (const route of [...routes].reverse()) {
+    if (route.method && route.method !== request.method) {
+      continue;
+    }
+    const routeMatcher = match(route.routePath.replace(escapeRegex, "\\$&"), {
+      end: false
+    });
+    const mountMatcher = match(route.mountPath.replace(escapeRegex, "\\$&"), {
+      end: false
+    });
+    const matchResult = routeMatcher(requestPath) || routeMatcher(normalizedRequestPath);
+    const originalMountMatch = mountMatcher(requestPath);
+    const mountMatchResult = originalMountMatch || mountMatcher(normalizedRequestPath);
+    if (matchResult && mountMatchResult) {
+      const path = originalMountMatch ? originalMountMatch.path : getOriginalPathPrefix(requestPath, mountMatchResult.path);
+      for (const handler of route.middlewares.flat()) {
+        yield {
+          handler,
+          params: matchResult.params,
+          path
+        };
+      }
+    }
+  }
+  for (const route of routes) {
+    if (route.method && route.method !== request.method) {
+      continue;
+    }
+    const routeMatcher = match(route.routePath.replace(escapeRegex, "\\$&"), {
+      end: true
+    });
+    const mountMatcher = match(route.mountPath.replace(escapeRegex, "\\$&"), {
+      end: false
+    });
+    const matchResult = routeMatcher(requestPath);
+    const mountMatchResult = mountMatcher(requestPath);
+    if (matchResult && mountMatchResult && route.modules.length) {
+      for (const handler of route.modules.flat()) {
+        yield {
+          handler,
+          params: matchResult.params,
+          path: matchResult.path
+        };
+      }
+      break;
+    }
+  }
+}
+__name(executeRequest, "executeRequest");
+var pages_template_worker_default = {
+  async fetch(originalRequest, env, workerContext) {
+    let request = originalRequest;
+    const handlerIterator = executeRequest(request);
+    let data = {};
+    let isFailOpen = false;
+    const next = /* @__PURE__ */ __name(async (input, init) => {
+      if (input !== void 0) {
+        let url = input;
+        if (typeof input === "string") {
+          url = new URL(input, request.url).toString();
+        }
+        request = new Request(url, init);
+      }
+      const result = handlerIterator.next();
+      if (result.done === false) {
+        const { handler, params, path } = result.value;
+        const context = {
+          request: new Request(request.clone()),
+          functionPath: path,
+          next,
+          params,
+          get data() {
+            return data;
+          },
+          set data(value) {
+            if (typeof value !== "object" || value === null) {
+              throw new Error("context.data must be an object");
+            }
+            data = value;
+          },
+          env,
+          waitUntil: workerContext.waitUntil.bind(workerContext),
+          passThroughOnException: /* @__PURE__ */ __name(() => {
+            isFailOpen = true;
+          }, "passThroughOnException")
+        };
+        const response = await handler(context);
+        if (!(response instanceof Response)) {
+          throw new Error("Your Pages function should return a Response");
+        }
+        return cloneResponse(response);
+      } else if ("ASSETS") {
+        const response = await env["ASSETS"].fetch(request);
+        return cloneResponse(response);
+      } else {
+        const response = await fetch(request);
+        return cloneResponse(response);
+      }
+    }, "next");
+    try {
+      return await next();
+    } catch (error) {
+      if (isFailOpen) {
+        const response = await env["ASSETS"].fetch(request);
+        return cloneResponse(response);
+      }
+      throw error;
+    }
+  }
+};
+var cloneResponse = /* @__PURE__ */ __name((response) => (
+  // https://fetch.spec.whatwg.org/#null-body-status
+  new Response(
+    [101, 204, 205, 304].includes(response.status) ? null : response.body,
+    response
+  )
+), "cloneResponse");
+export {
+  pages_template_worker_default as default
+};
+/*! Bundled license information:
+
+aws4fetch/dist/aws4fetch.esm.mjs:
+  (**
+   * @license MIT <https://opensource.org/licenses/MIT>
+   * @copyright Michael Hart 2024
+   *)
+*/
+
+------formdata-undici-037091447147--

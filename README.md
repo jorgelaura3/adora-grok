@@ -95,6 +95,17 @@ CORS on the bucket is not required: playback is a media GET, and the bot PUTs fr
 
 ## Deploy
 
+Direct Upload bundle (no Wrangler login required to *build* it):
+
+```bash
+npm install
+npm run build:deploy
+```
+
+That writes `deploy-bundle/` with the static assets, compiled `_worker.bundle`, `_routes.json`, and `MANIFEST.md`. Follow `deploy-bundle/MANIFEST.md` to upload through the Cloudflare Pages API.
+
+Wrangler deploy, if you have credentials:
+
 ```bash
 npx wrangler login
 npx wrangler pages deploy
@@ -103,6 +114,8 @@ npx wrangler pages deploy
 Or connect the Git repo in the Cloudflare dashboard (Pages → Create → Connect to Git). Build output directory: `public`. No build command is required.
 
 `wrangler.toml` already declares `pages_build_output_dir = "public"` and the `VIDEOS` R2 binding.
+
+The public Turnstile site key `0x4AAAAAAG8L6pvCvNf87Ju5` is the default when `TURNSTILE_SITE_KEY` is unset.
 
 ## HTTP API
 

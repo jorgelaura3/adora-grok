@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "wrangler pages dev",
     "deploy": "wrangler pages deploy",
+    "build:deploy": "node scripts/build-deploy.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },
@@ -13,6 +14,7 @@
     "aws4fetch": "^1.0.20"
   },
   "devDependencies": {
+    "hash-wasm": "^4.13.0",
     "vitest": "^3.2.4",
     "wrangler": "^4.54.0"
   }
