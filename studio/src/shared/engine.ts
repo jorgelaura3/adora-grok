@@ -41,7 +41,8 @@ export interface Motor {
   kinds: readonly TipoMotor[];
   /** null si está listo; si no, qué falta configurar (sin valores secretos). */
   falta(): string | null;
-  start(pedido: PedidoMotor): Promise<{ externalId: string }>;
+  /** `signal` avisa que ya no se espera el pedido: no lo envíes si aún no salió. */
+  start(pedido: PedidoMotor, signal?: AbortSignal): Promise<{ externalId: string }>;
   poll(externalId: string, pedido: PedidoMotor): Promise<EstadoMotor>;
   cancel?(externalId: string): Promise<void>;
   /** Costo estimado en USD, o null si no se conoce o no aplica. */

@@ -52,9 +52,11 @@ export function crearMotores(config: Pick<Config, "env">): Motores {
     const anular = async (id: string) => { try { await motor.cancel?.(id); } catch { /* anular es solo un intento */ } };
 
     const iniciar = async () => {
-      const inicio = motor.start(pedido);
+      const inicio = motor.start(pedido, signal);
       try {
         const { externalId } = await conSenal(inicio, signal);
+        // La espera por cupo no debe restar tiempo a la generación.
+        alarma.refresh();
         opts.onStart?.(externalId);
         return externalId;
       } catch (e) {
