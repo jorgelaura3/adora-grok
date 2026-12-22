@@ -1,0 +1,442 @@
+[
+  {
+    "id": "ugc-con-producto",
+    "nombre": "Persona con tu producto",
+    "resumen": "Alguien muestra y recomienda tu producto a cámara.",
+    "personas": 1,
+    "archivo": {
+      "tipo": "imagen",
+      "min": 1,
+      "max": 4,
+      "etiqueta": "Fotos del producto"
+    },
+    "duracion": [
+      30,
+      35
+    ],
+    "segundosPorEscena": [
+      2,
+      4
+    ],
+    "calidadEconomica": true,
+    "musica": true,
+    "usaMotorVideo": true,
+    "avatar": true,
+    "opciones": [
+      "estilo",
+      "tipoAnuncio",
+      "gancho",
+      "grabacion",
+      "acabado",
+      "modoVoz"
+    ],
+    "direccion": "Una persona habla a cámara con el producto en la mano. Cada escena cambia de lugar, plano y movimiento."
+  },
+  {
+    "id": "ugc-sin-producto",
+    "nombre": "Persona a cámara",
+    "resumen": "Para servicios, cursos o productos digitales.",
+    "personas": 1,
+    "archivo": null,
+    "duracion": [
+      30,
+      35
+    ],
+    "segundosPorEscena": [
+      2,
+      4
+    ],
+    "calidadEconomica": true,
+    "musica": true,
+    "usaMotorVideo": true,
+    "avatar": true,
+    "opciones": [
+      "estilo",
+      "tipoAnuncio",
+      "gancho",
+      "grabacion",
+      "acabado",
+      "modoVoz"
+    ],
+    "direccion": "Una persona habla a cámara sobre el servicio, en lugares distintos y con acciones cotidianas."
+  },
+  {
+    "id": "pantalla-dividida",
+    "nombre": "Pantalla dividida",
+    "resumen": "La persona habla mientras otra imagen demuestra.",
+    "personas": 1,
+    "archivo": {
+      "tipo": "imagen",
+      "min": 0,
+      "max": 1,
+      "etiqueta": "Foto del producto (opcional)"
+    },
+    "duracion": [
+      25,
+      35
+    ],
+    "segundosPorEscena": [
+      3,
+      4
+    ],
+    "calidadEconomica": true,
+    "musica": true,
+    "usaMotorVideo": true,
+    "avatar": true,
+    "opciones": [
+      "estilo",
+      "tipoAnuncio",
+      "gancho",
+      "grabacion",
+      "acabado",
+      "modoVoz"
+    ],
+    "direccion": "Mitad superior con la demostración, mitad inferior con la persona hablando."
+  },
+  {
+    "id": "moda",
+    "nombre": "Moda",
+    "resumen": "Una persona luce tus prendas en distintos ambientes.",
+    "personas": 1,
+    "archivo": {
+      "tipo": "imagen",
+      "min": 1,
+      "max": 4,
+      "etiqueta": "Fotos de las prendas"
+    },
+    "duracion": [
+      30,
+      35
+    ],
+    "segundosPorEscena": [
+      2,
+      4
+    ],
+    "calidadEconomica": true,
+    "musica": true,
+    "usaMotorVideo": true,
+    "avatar": true,
+    "opciones": [
+      "estilo",
+      "tipoAnuncio",
+      "gancho",
+      "grabacion",
+      "acabado",
+      "modoVoz"
+    ],
+    "direccion": "La persona viste las prendas exactas de las fotos, con planos completos y de detalle."
+  },
+  {
+    "id": "app",
+    "nombre": "App o sistema",
+    "resumen": "Muestra tu app dentro de un celular dibujado.",
+    "personas": 1,
+    "archivo": {
+      "tipo": "video",
+      "min": 1,
+      "max": 1,
+      "etiqueta": "Grabación de pantalla"
+    },
+    "duracion": [
+      30,
+      35
+    ],
+    "segundosPorEscena": [
+      2,
+      4
+    ],
+    "calidadEconomica": true,
+    "musica": true,
+    "usaMotorVideo": true,
+    "avatar": true,
+    "opciones": [
+      "estilo",
+      "tipoAnuncio",
+      "gancho",
+      "grabacion",
+      "acabado",
+      "modoVoz"
+    ],
+    "direccion": "Alterna a la persona hablando con la grabación dentro de un celular dibujado con código. Nunca filmar pantallas."
+  },
+  {
+    "id": "voz-en-off",
+    "nombre": "Voz en off",
+    "resumen": "Escenas de una persona con narración encima.",
+    "personas": 1,
+    "archivo": {
+      "tipo": "imagen",
+      "min": 0,
+      "max": 1,
+      "etiqueta": "Foto del producto (opcional)"
+    },
+    "duracion": [
+      25,
+      30
+    ],
+    "segundosPorEscena": [
+      3,
+      5
+    ],
+    "calidadEconomica": true,
+    "musica": true,
+    "usaMotorVideo": true,
+    "avatar": true,
+    "opciones": [
+      "estilo",
+      "tipoAnuncio",
+      "gancho",
+      "grabacion",
+      "acabado",
+      "modoVoz"
+    ],
+    "direccion": "La persona actúa sin hablar mientras una voz narra."
+  },
+  {
+    "id": "podcast",
+    "nombre": "Pódcast",
+    "resumen": "Dos personas conversan en un estudio.",
+    "personas": 2,
+    "archivo": {
+      "tipo": "imagen",
+      "min": 0,
+      "max": 1,
+      "etiqueta": "Foto del producto (opcional)"
+    },
+    "duracion": [
+      25,
+      35
+    ],
+    "segundosPorEscena": [
+      4,
+      5
+    ],
+    "calidadEconomica": true,
+    "musica": false,
+    "usaMotorVideo": true,
+    "avatar": true,
+    "opciones": [
+      "estilo",
+      "tipoAnuncio",
+      "gancho",
+      "grabacion",
+      "acabado",
+      "modoVoz"
+    ],
+    "direccion": "Conversación natural entre dos personas con micrófonos de estudio, alternando planos."
+  },
+  {
+    "id": "dualcast",
+    "nombre": "Conversación a dos",
+    "resumen": "Dos personas hablan a cámara desde lugares distintos.",
+    "personas": 2,
+    "archivo": {
+      "tipo": "imagen",
+      "min": 0,
+      "max": 1,
+      "etiqueta": "Foto del producto (opcional)"
+    },
+    "duracion": [
+      25,
+      35
+    ],
+    "segundosPorEscena": [
+      4,
+      5
+    ],
+    "calidadEconomica": true,
+    "musica": false,
+    "usaMotorVideo": true,
+    "avatar": true,
+    "opciones": [
+      "estilo",
+      "tipoAnuncio",
+      "gancho",
+      "grabacion",
+      "acabado",
+      "modoVoz"
+    ],
+    "direccion": "Dos personas en ambientes diferentes se responden, alternando o a pantalla dividida."
+  },
+  {
+    "id": "sketch",
+    "nombre": "Escena de humor",
+    "resumen": "Dos personajes actúan una situación con tu producto.",
+    "personas": 2,
+    "archivo": {
+      "tipo": "imagen",
+      "min": 0,
+      "max": 1,
+      "etiqueta": "Foto del producto (opcional)"
+    },
+    "duracion": [
+      25,
+      35
+    ],
+    "segundosPorEscena": [
+      3,
+      5
+    ],
+    "calidadEconomica": true,
+    "musica": true,
+    "usaMotorVideo": true,
+    "avatar": true,
+    "opciones": [
+      "estilo",
+      "tipoAnuncio",
+      "gancho",
+      "grabacion",
+      "acabado",
+      "modoVoz"
+    ],
+    "direccion": "Comedia breve entre dos personas: malentendido, giro y solución con el producto."
+  },
+  {
+    "id": "producto-solo",
+    "nombre": "Solo el producto",
+    "resumen": "Planos de estudio de tu producto, sin personas.",
+    "personas": 0,
+    "archivo": {
+      "tipo": "imagen",
+      "min": 1,
+      "max": 3,
+      "etiqueta": "Fotos del producto"
+    },
+    "duracion": [
+      20,
+      30
+    ],
+    "segundosPorEscena": [
+      3,
+      5
+    ],
+    "calidadEconomica": false,
+    "musica": true,
+    "usaMotorVideo": true,
+    "avatar": false,
+    "opciones": [
+      "estilo",
+      "gancho"
+    ],
+    "direccion": "Planos publicitarios del producto exacto, con luz de estudio y movimiento de cámara."
+  },
+  {
+    "id": "historia-simple",
+    "nombre": "Historia dibujada",
+    "resumen": "Dibujos sencillos que cuentan el antes y el después.",
+    "personas": 0,
+    "archivo": {
+      "tipo": "imagen",
+      "min": 0,
+      "max": 1,
+      "etiqueta": "Foto del producto (opcional)"
+    },
+    "duracion": [
+      20,
+      30
+    ],
+    "segundosPorEscena": [
+      4,
+      6
+    ],
+    "calidadEconomica": false,
+    "musica": true,
+    "usaMotorVideo": false,
+    "avatar": false,
+    "opciones": [
+      "gancho"
+    ],
+    "direccion": "Ilustraciones simples hechas con código: situación, problema, cambio y resultado."
+  },
+  {
+    "id": "explicado",
+    "nombre": "Explicación gráfica",
+    "resumen": "Gráficos en movimiento que explican tu propuesta.",
+    "personas": 0,
+    "archivo": {
+      "tipo": "imagen",
+      "min": 0,
+      "max": 4,
+      "etiqueta": "Foto y capturas (opcional)"
+    },
+    "duracion": [
+      20,
+      35
+    ],
+    "segundosPorEscena": [
+      4,
+      6
+    ],
+    "calidadEconomica": false,
+    "musica": true,
+    "usaMotorVideo": false,
+    "avatar": false,
+    "opciones": [
+      "estiloGrafico",
+      "gancho"
+    ],
+    "direccion": "Gráficos en movimiento hechos con código: una idea por escena, texto corto."
+  },
+  {
+    "id": "animados",
+    "nombre": "Animado",
+    "resumen": "Una historia animada con una idea central.",
+    "personas": 0,
+    "archivo": {
+      "tipo": "imagen",
+      "min": 0,
+      "max": 1,
+      "etiqueta": "Foto del producto (opcional)"
+    },
+    "duracion": [
+      25,
+      40
+    ],
+    "segundosPorEscena": [
+      3,
+      5
+    ],
+    "calidadEconomica": false,
+    "musica": true,
+    "usaMotorVideo": true,
+    "avatar": false,
+    "opciones": [
+      "estiloAnimacion",
+      "gancho"
+    ],
+    "direccion": "Animación con una metáfora visual que se mantiene de principio a fin."
+  },
+  {
+    "id": "trend",
+    "nombre": "Seguir una tendencia",
+    "resumen": "Adapta la estructura de un video de moda.",
+    "personas": 1,
+    "archivo": {
+      "tipo": "video",
+      "min": 1,
+      "max": 1,
+      "etiqueta": "Video de la tendencia"
+    },
+    "duracion": [
+      10,
+      30
+    ],
+    "segundosPorEscena": [
+      2,
+      5
+    ],
+    "calidadEconomica": true,
+    "musica": true,
+    "usaMotorVideo": true,
+    "avatar": true,
+    "opciones": [
+      "estilo",
+      "tipoAnuncio",
+      "gancho",
+      "grabacion",
+      "acabado",
+      "modoVoz"
+    ],
+    "direccion": "Reproduce la estructura y el ritmo de la tendencia con una persona y mensaje propios."
+  }
+]
