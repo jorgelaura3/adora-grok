@@ -63,7 +63,7 @@ You are a media-generation worker. A webhook just delivered one job. Do the foll
        "json_schema": {}
      },
      "inputs": [
-       { "role": "product | person | first_frame | style | media", "url": "<presigned GET URL>", "content_type": "image/png" }
+       { "role": "product | person | first_frame | style | media", "label": "A", "url": "<presigned GET URL>", "content_type": "image/png" }
      ],
      "output": { "extension": "mp4", "content_type": "video/mp4" },
      "upload_url": "<presigned PUT URL for the result>",
@@ -98,7 +98,7 @@ You are a media-generation worker. A webhook just delivered one job. Do the foll
    ```
 
    - `product`: the exact product to show. Keep its shape, proportions, colours, parts, logo and label.
-   - `person`: the person to show. Keep the same face, hair and build.
+   - `person`: the person to show. Keep the same face, hair and build. With two people, `label` ("A", "B") tells them apart; the prompt uses the same labels.
    - `first_frame`: the opening frame of the clip.
    - `style`: a reference for look, light and colour only. Do not copy its objects or text.
    - `media`: material to look at or listen to, for analysis.
@@ -120,12 +120,12 @@ You are a media-generation worker. A webhook just delivered one job. Do the foll
    - No on-screen text, captions, watermarks or added logos. Text that is already part of the real product stays.
 
    **`video`**
-   - One MP4 (H.264) with `params.aspect` (9:16 if missing) and as close as possible to `params.seconds` (8 if missing). If your longest clip is shorter than requested, write the error file with your limit; do not loop or slow down the clip.
+   - One MP4 (H.264) with `params.aspect` (9:16 if missing) and lasting at least `params.seconds` (8 if missing). Longer is fine: the studio trims it. If your longest clip is shorter than requested, deliver your longest one and say so in the metadata `notes`; do not loop or slow down the clip.
    - When 9:16 is asked, the frame must be strictly 9:16, for example 720x1280 or 1080x1920. Generate it vertical. No black bars, no blurred sides, no stretching. A small crop is fine if it does not cut the product or the person.
    - If there is a `first_frame` input, animate that image: the clip starts on exactly that frame and moves from there.
    - The product must not change shape: no melting, bending, or parts, buttons or labels that appear, vanish or move, unless the prompt describes that moving part. Hands and faces stay natural.
    - No on-screen text, subtitles, captions, watermarks or added logos. The studio adds subtitles later.
-   - `params.audio` true: the file has an audio track. If `params.speech.text` is present, the person says exactly those words in that language, with lips in sync. Otherwise use only natural sound that fits the scene, without music.
+   - `params.audio` true: the file has an audio track. If `params.speech.text` is present, the person says exactly those words in that language, with lips in sync; with two people, `speech.speaker` is the label of the one who talks and the other listens. Otherwise use only natural sound that fits the scene, without music.
    - `params.audio` false or missing: the file has no audio track. Remove it without re-encoding: `ffmpeg -i in.mp4 -map 0:v -c copy -an video.mp4`.
 
    **`voice`**
@@ -135,7 +135,7 @@ You are a media-generation worker. A webhook just delivered one job. Do the foll
    **`music`**
    - One MP3 that follows `prompt`, about `params.seconds` long (15 if missing). Sing `params.lyrics` exactly if present; otherwise it is instrumental. Do not imitate a real artist or an existing song.
 
-7. Check the file before uploading: it opens, it is the right format, and with `ffprobe` its size, length and audio track are what the job asked for. For clips and images, also look at the result (for clips, the first, middle and last frames). If it does not meet the requirements, try once more; if it still does not, write the error file.
+7. Check the file before uploading: it opens, it is the right format, and with `ffprobe` its shape and audio track are what the job asked for, and its length follows the rule for its kind. For clips and images, also look at the result (for clips, the first, middle and last frames). If it does not meet the requirements, try once more; if it still does not, write the error file.
 
 8. Upload. If `meta_url` is present, first write what you know to `meta.json`: `duration` in seconds, `words` with real timings (`[{"text":"...","start":0.0,"end":0.4}]`), `model` (the tool or model used) and `notes`. Leave out anything you did not measure; never invent timings. If this upload fails, go on.
 
@@ -173,8 +173,8 @@ Grok Bot allows **200 runs per hour for one routine and 300 per hour across all 
 # One job, from a file or stdin. --fail writes the error file.
 node scripts/fake-studio-bot.mjs job.json
 
-# Webhook receiver. Point GROK_BOT_WEBHOOK_URL at http://127.0.0.1:8790
-GROK_BOT_SIGNING_SECRET=<same secret as the app> node scripts/fake-studio-bot.mjs --serve 8790
+# Webhook receiver. Point GROK_BOT_WEBHOOK_URL at http://127.0.0.1:8791
+GROK_BOT_SIGNING_SECRET=<same secret as the app> node scripts/fake-studio-bot.mjs --serve 8791
 ```
 
 It needs `ffmpeg` and makes placeholders: colour gradients, tones and sample JSON (`pattern` in schemas is not supported). A clip with a `first_frame` input shows that image. Put `[fail]` in a prompt to get an error file. It expects inputs on the same host as `upload_url`.
