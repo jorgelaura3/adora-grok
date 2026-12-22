@@ -1,0 +1,48 @@
+// Interfaz común de los motores de IA (Grok Bot, fal.ai, Replicate, simulado).
+import type { Palabra } from "./schemas.ts";
+
+export type Aspecto = "9:16" | "1:1" | "4:5" | "16:9";
+export type RolEntrada = "product" | "person" | "first_frame" | "style" | "media";
+export interface Entrada { role: RolEntrada; key: string }
+
+interface Comun { prompt: string; inputs?: Entrada[]; model?: string }
+export interface PedidoTexto extends Comun { kind: "text"; jsonSchema: Record<string, unknown> }
+export interface PedidoImagen extends Comun { kind: "image"; aspect: Aspecto }
+export interface PedidoVideo extends Comun {
+  kind: "video"; aspect: Aspecto; seconds: number;
+  /** true = el clip trae su propio sonido (personas que hablan). */
+  audio: boolean;
+  speech?: { text: string; language: string; voice?: string };
+}
+export interface PedidoVoz extends Comun { kind: "voice"; language: string; voice: string }
+export interface PedidoMusica extends Comun { kind: "music"; seconds: number; lyrics?: string; language?: string }
+export type PedidoMotor = PedidoTexto | PedidoImagen | PedidoVideo | PedidoVoz | PedidoMusica;
+export type TipoMotor = PedidoMotor["kind"];
+
+export interface ResultadoMotor {
+  /** Archivo creado (todo menos texto). */
+  key?: string;
+  /** Respuesta de `text`, ya convertida desde JSON. */
+  json?: unknown;
+  duration?: number;
+  words?: Palabra[];
+  model?: string;
+}
+export type EstadoMotor =
+  | { status: "running" }
+  | { status: "done"; result: ResultadoMotor }
+  | { status: "failed"; error: string; /** false = repetir no sirve */ retryable?: boolean };
+
+export interface Motor {
+  id: string;
+  nombre: string;
+  /** Tipos de pedido que admite. */
+  kinds: readonly TipoMotor[];
+  /** null si está listo; si no, qué falta configurar (sin valores secretos). */
+  falta(): string | null;
+  start(pedido: PedidoMotor): Promise<{ externalId: string }>;
+  poll(externalId: string, pedido: PedidoMotor): Promise<EstadoMotor>;
+  cancel?(externalId: string): Promise<void>;
+  /** Costo estimado en USD, o null si no se conoce o no aplica. */
+  costo?(pedido: PedidoMotor): number | null;
+}
