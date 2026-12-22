@@ -112,8 +112,12 @@ describe("disco local", () => {
     expect((await subir(s, relleno("voz.wav", 20 * MB + 1), "a.wav")).status).toBe(413);
     expect((await subir(s, relleno("clip.mp4", 80 * MB + 1), "a.mp4")).status).toBe(413);
     expect((await subir(s, relleno("clip.mp4", 82 * MB), "a.mp4")).status).toBe(413);
-    expect((await s.json("/api/files", {})).status).toBe(400);
-    expect(readdirSync(join(s.dir, "files"))).toHaveLength(1);
+    expect((await s.json("/api/files", {})).status).toBe(415);
+    expect((await s.app.request("/api/files", { method: "POST" })).status).toBe(400);
+    const directo = await s.app.request("/api/files", { method: "POST", body: muestras["foto.png"] });
+    expect(directo.status).toBe(201);
+    expect(await directo.json()).toMatchObject({ contentType: "image/png", size: muestras["foto.png"]!.length });
+    expect(readdirSync(join(s.dir, "files"))).toHaveLength(2);
   });
 
   it("no sale de su carpeta y responde 404 si no existe", async () => {
