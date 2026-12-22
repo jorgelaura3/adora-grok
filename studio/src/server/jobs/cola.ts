@@ -2,7 +2,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { ErrorDefinitivo, type Cola, type ContextoTrabajo, type Trabajo } from "../contracts.ts";
+import { Detencion, ErrorDefinitivo, type Cola, type ContextoTrabajo, type Trabajo } from "../contracts.ts";
 
 const ESPERA_MAXIMA = 60_000;
 const ESPERA_AL_PARAR = 5_000;
@@ -248,7 +248,7 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
       clearTimeout(reloj);
       for (const e of [...esperas]) e.rechazar(new Error("La cola se detuvo"));
       const pendientes = [...activas.values()];
-      for (const e of pendientes) e.control.abort();
+      for (const e of pendientes) e.control.abort(new Detencion("La cola se detuvo"));
       if (!pendientes.length) return;
       let limite: NodeJS.Timeout | undefined;
       await Promise.race([

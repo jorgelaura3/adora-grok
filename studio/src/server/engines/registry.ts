@@ -1,7 +1,7 @@
 // Registro de motores: elige uno, inicia el pedido, espera y devuelve el resultado.
 import { setTimeout as dormir } from "node:timers/promises";
 import type { EstadoMotor, Motor, PedidoMotor, TipoMotor } from "../../shared/engine.ts";
-import { ErrorDefinitivo, type Config, type Motores, type OpcionesMotor } from "../contracts.ts";
+import { Detencion, ErrorDefinitivo, type Config, type Motores, type OpcionesMotor } from "../contracts.ts";
 
 export const NOMBRE_TIPO: Record<TipoMotor, string> = {
   text: "texto", image: "imagen", video: "video", voice: "voz", music: "música",
@@ -94,7 +94,8 @@ export function crearMotores(config: Pick<Config, "env">): Motores {
       }
     } catch (e) {
       // Por tiempo agotado no se anula: el siguiente intento puede retomarlo con su externalId.
-      if (id && opts.signal?.aborted) await anular(id);
+      // Al apagar tampoco: el trabajo se retoma cuando vuelva el servidor.
+      if (id && opts.signal?.aborted && !(opts.signal.reason instanceof Detencion)) await anular(id);
       throw e;
     } finally {
       clearTimeout(alarma);
