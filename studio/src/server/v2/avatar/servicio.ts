@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
 import type { Ctx, Trabajo } from "../../contracts.ts";
+import { edadPedida } from "./adultos.ts";
 import { POR_RONDA } from "./prompts.ts";
 import {
   PedidoAvatar, PedidoOtras, type Avatar, type Avatares, type CargaReferencias, type CargaRonda,
@@ -50,12 +51,18 @@ export function crearAvatares(ctx: Ctx): Avatares {
     if (!f) throw error(404, "No existe esa persona");
     const trabajos = queue.group(grupoDe(id));
     const pedido = JSON.parse(f.pedido as string) as PedidoAvatar;
-    const elegida = f.elegida as number | null;
+    let elegida = f.elegida as number | null;
     const preparaciones = trabajos.filter((t) => t.type === TIPO_REFERENCIAS) as Trabajo<CargaReferencias, ResultadoReferencias>[];
+    const rondas = trabajos.filter((t) => t.type === TIPO_RONDA) as Trabajo<CargaRonda, ResultadoRonda>[];
+    let preparacion = preparaciones.find((t) => t.payload.opcion.numero === elegida);
+    // Una elección que no salió bien deja de contar cuando después se piden otras opciones.
+    if (preparacion && !activo(preparacion) && !preparacion.result?.keys.length && rondas.at(-1)!.updatedAt > preparacion.updatedAt) {
+      preparacion = undefined;
+      elegida = null;
+    }
     return {
       pedido, elegida, consentimientoEn: f.consentimiento_en as string | null, creadoEn: f.created_at as string,
-      rondas: trabajos.filter((t) => t.type === TIPO_RONDA) as Trabajo<CargaRonda, ResultadoRonda>[],
-      preparaciones, preparacion: preparaciones.find((t) => t.payload.opcion.numero === elegida),
+      rondas, preparaciones, preparacion,
     };
   }
 
@@ -123,15 +130,17 @@ export function crearAvatares(ctx: Ctx): Avatares {
     elegir(id, numero) {
       const { pedido, rondas, preparaciones } = leer(id);
       if (activo(rondas.at(-1))) throw error(409, "Todavía se están creando opciones");
-      const opcion = rondas.flatMap((t) => t.result?.opciones ?? []).find((o) => o.numero === numero);
-      if (!opcion) {
+      if (preparaciones.some((t) => activo(t) && t.payload.opcion.numero !== numero)) throw error(409, "Todavía se está preparando a la persona elegida");
+      const ronda = rondas.find((t) => t.result?.opciones.some((o) => o.numero === numero));
+      const opcion = ronda?.result?.opciones.find((o) => o.numero === numero);
+      if (!ronda || !opcion) {
         if (!(numero >= 1 && numero <= rondas.length * POR_RONDA)) throw error(400, `No existe la opción ${numero}`);
         const descarte = rondas.flatMap((t) => t.result?.descartadas ?? []).find((d) => d.numero === numero);
         throw error(409, `La opción ${numero} no se puede elegir porque ${descarte?.motivo ?? "no llegó a revisarse"}`);
       }
       const veredicto = preparaciones.find((t) => t.payload.opcion.numero === numero)?.result?.error;
       if (veredicto) throw error(409, veredicto);
-      const payload: CargaReferencias = { pedido, opcion };
+      const payload: CargaReferencias = { pedido, opcion, edad: edadPedida(pedido.descripcion, ronda.payload.notas) };
       return atomico(() => {
         q.elegir.run(numero, id);
         const t = queue.enqueue({ type: TIPO_REFERENCIAS, groupId: grupoDe(id), key: `avatar:${id}:referencias:${numero}`, payload });

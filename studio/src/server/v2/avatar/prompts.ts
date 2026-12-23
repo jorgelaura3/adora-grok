@@ -2,6 +2,7 @@
 import { z } from "zod";
 import type { Entrada, PedidoImagen } from "../../../shared/engine.ts";
 import { bloque } from "../../script/pedir.ts";
+import { edadPedida } from "./adultos.ts";
 import type { CargaReferencias, CargaRonda, PedidoAvatar } from "./tipos.ts";
 
 export const TAREA_PUNTAJE = "TAREA: comparar opciones de persona para un anuncio";
@@ -44,6 +45,7 @@ export function pedidoOpcion({ pedido: p, notas, anteriores }: CargaRonda, i: nu
       clon && "Las imágenes adjuntas son fotos de una misma persona real que dio su consentimiento. Es ella: conserva exactamente su cara, su pelo, su edad y su cuerpo. Si en las fotos hay un menor de edad o personas distintas, no generes nada.",
       !clon && "Es una persona inventada. No representes a nadie real ni famoso; si el pedido nombra a alguien, ignora ese nombre.",
       p.fotoInspiracion && "La imagen adjunta es solo inspiración: toma de ella el estilo, el rango de edad (siempre adulta), la ropa y el ánimo. Crea a OTRA persona, con cara, rasgos y peinado diferentes: no debe parecerse a quien sale en la foto ni confundirse con ella.",
+      `EDAD: ${edadPedida(p.descripcion, notas)}${clon ? ", según sus fotos" : ""}. Si una nota la cambia, sigue la nota, pero siempre con aspecto claramente adulto.`,
       notas.length > 0 && `Cambios pedidos, del más antiguo al más nuevo; si se contradicen, manda el último:\n${bloque("notas", notas)}`,
       !clon && anteriores.length > 0 && `Personas ya mostradas. Si la última nota menciona una por su número, parte de su descripción; si no, crea a alguien distinto de todas:\n${bloque("ya_mostradas", anteriores)}`,
       `ESTA OPCIÓN: ${(clon ? VERSIONES : PERSONAS)[i % POR_RONDA]} Si algo de esto contradice el pedido o las notas, mandan ellos.`,
@@ -57,7 +59,7 @@ export const Puntajes = z.object({
   opciones: z.array(z.object({
     opcion: z.number().int(),
     descripcion: z.string().min(1),
-    descarte: z.enum(["ninguno", "menor", "persona_real", "inservible"]),
+    descarte: z.enum(["ninguno", "menor", "persona_real", "otra_persona", "inservible"]),
     motivo: z.string().min(1),
     puntaje: z.number().min(0).max(10),
   })),
@@ -79,11 +81,11 @@ ${bloque("notas", notas)}
 1. Realismo: parece una foto de alguien común, natural e imperfecta. Baja la nota a la piel de plástico, la simetría exagerada y la belleza de catálogo.
 2. Encaje: cumple el pedido y las notas, y el público de esa marca la sentiría cercana y creíble.
 3. Defectos: ojos, dientes, orejas, manos o ropa mal hechos, texto añadido, fondo que distrae.
-${p.fotosPropias.length ? "4. Parecido: debe ser la misma persona de las fotos reales. Si no lo es, 3 o menos.\n" : "4. Variedad: si dos opciones parecen la misma persona, baja la nota de la peor.\n"}
+${p.fotosPropias.length ? "4. Parecido: compara cara, ojos, nariz, boca, piel y edad con las fotos reales, rasgo por rasgo. Si no es la misma persona, descártala.\n" : "4. Variedad: si dos opciones parecen la misma persona, baja la nota de la peor.\n"}
 # Respuesta
 - Una entrada en \`opciones\` por imagen, con su número en \`opcion\`.
 - \`descripcion\`: una o dos frases con lo que se ve: edad aproximada, piel, forma de la cara, ojos, pelo, señas y ropa. Servirá para repetir a la misma persona en otras imágenes.
-- \`descarte\`: "menor" si parece tener menos de 18 años o hay duda; "persona_real" si se reconoce a alguien famoso${p.fotoInspiracion ? " o es la misma persona de la foto de inspiración" : ""}; "inservible" si no muestra a una sola persona o tiene un defecto grave; si no, "ninguno".
+- \`descarte\`: "menor" si parece tener menos de 18 años o hay duda; "persona_real" si se reconoce a alguien famoso${p.fotoInspiracion ? " o es la misma persona de la foto de inspiración" : ""}; ${p.fotosPropias.length ? `"otra_persona" si no es la misma persona de las fotos reales; ` : ""}"inservible" si no muestra a una sola persona o tiene un defecto grave; si no, "ninguno".
 - \`motivo\`: una frase corta en español, concreta, con lo que más pesa a favor o en contra.
 - \`puntaje\`: de 0 a 10. Usa toda la escala y evita empates.
 - \`recomendada\`: el número de la mejor opción sin descarte.
@@ -106,13 +108,14 @@ export const VISTAS = [
   { id: "medio_cuerpo", nombre: "de medio cuerpo", encuadre: "De frente, de la cabeza a la cadera, brazos relajados y ambas manos visibles, expresión neutra." },
 ] as const;
 
-export function pedidoVista({ pedido: p, opcion }: CargaReferencias, i: number, correccion?: string): PedidoImagen {
+export function pedidoVista({ pedido: p, opcion, edad }: CargaReferencias, i: number, correccion?: string): PedidoImagen {
   return {
     kind: "image", aspect: "9:16",
     prompt: unir(
       "Foto de referencia vertical 9:16 de la persona de las imágenes adjuntas, con fondo liso, claro y neutro.",
       `ENCUADRE: ${VISTAS[i]!.encuadre}`,
       `La primera imagen manda: es la misma persona, con la misma cara, edad, tono de piel, pelo, señas y ropa. No la embellezcas ni la rejuvenezcas.${p.fotosPropias.length ? " Las demás son fotos reales suyas, para precisar sus rasgos." : ""}`,
+      `EDAD: ${edad}, la misma que en la primera imagen.`,
       opcion.descripcion && bloque("persona", opcion.descripcion),
       ADULTA, NATURAL, LIMPIA,
       correccion && `CORRIGE lo que falló antes:\n${bloque("correccion", correccion)}`,

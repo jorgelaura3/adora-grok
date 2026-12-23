@@ -2,14 +2,19 @@
 import type { z } from "zod";
 import type { PedidoImagen } from "../../../shared/engine.ts";
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx } from "../../contracts.ts";
-import { validarImagen } from "../../scenes/medios.ts";
+import { ArchivoInvalido, validarImagen } from "../../scenes/medios.ts";
 import { pedirJson, type PedidoJson } from "../../script/pedir.ts";
 import { SOLO_ADULTOS } from "./adultos.ts";
 import { pedidoComprobar, pedidoOpcion, pedidoPuntaje, pedidoVista, POR_RONDA, VISTAS, type Comprobacion } from "./prompts.ts";
 import type { CargaReferencias, CargaRonda, Opcion, ResultadoReferencias, ResultadoRonda } from "./tipos.ts";
 
 /** `error` solo se llena cuando ya no se va a intentar otra vez. */
-interface Imagen { externalId?: string; key?: string; error?: string }
+interface Imagen {
+  externalId?: string;
+  /** Ya entregada, pero falta comprobar el archivo. */
+  porValidar?: string;
+  key?: string; error?: string;
+}
 interface EstadoRonda { imagenes: Imagen[]; puntajeId?: string }
 interface EstadoReferencias {
   imagenes: Imagen[];
@@ -22,7 +27,7 @@ interface EstadoReferencias {
 const mensaje = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const vacias = (n: number): Imagen[] => Array.from({ length: n }, () => ({}));
 const SIN_REVISION = "No se pudieron revisar las imágenes, y sin revisión no se pueden usar. Están guardadas: reintenta para repetir solo la revisión";
-const DESCARTE = { menor: "parece menor de edad", persona_real: "se parece demasiado a una persona real", inservible: "tiene un defecto grave" };
+const DESCARTE = { menor: "parece menor de edad", persona_real: "se parece demasiado a una persona real", otra_persona: "no es la misma persona de las fotos", inservible: "tiene un defecto grave" };
 
 export function crearTrabajos(ctx: Ctx) {
   const q = {
@@ -39,34 +44,43 @@ export function crearTrabajos(ctx: Ctx) {
 
   /**
    * Crea a la vez las imágenes que faltan. Un fallo pasajero repite el trabajo, que conserva las terminadas;
-   * en el último intento queda anotado y se sigue con las demás.
+   * en el último intento queda anotado y se sigue con las demás. Si lo que falla es leer un archivo ya entregado
+   * (red, almacén), el trabajo falla sin perder ninguna imagen.
    */
-  async function completar(imagenes: Imagen[], pedidoDe: (i: number) => PedidoImagen, motor: string | undefined,
-    { job, signal }: ContextoTrabajo, guardar: () => void) {
+  async function completar(estado: { imagenes: Imagen[] }, pedidoDe: (i: number) => PedidoImagen, motor: string | undefined,
+    t: ContextoTrabajo, guardar: () => void) {
+    const { job, signal } = t;
+    const { imagenes } = estado;
     const ultimo = job.attempts >= job.maxAttempts;
     const pasajeros: unknown[] = [];
+    let sinLeer: unknown;
     await Promise.all(imagenes.map(async (im, i) => {
       if (im.key || im.error) return;
       const anotar = (externalId?: string) => { im.externalId = externalId; guardar(); };
       try {
-        const { key } = await ctx.engines.run(pedidoDe(i), { motor, signal, resumeId: im.externalId, onStart: anotar });
-        try {
-          if (!key) throw new Error("El motor terminó sin entregar un archivo");
-          await validarImagen(ctx.storage, key, "9:16", signal);
-        } catch (e) {
-          // La entrega no sirve: el siguiente intento debe pedir otra.
-          if (!signal.aborted) anotar();
-          throw e;
+        if (!im.porValidar) {
+          const { key } = await ctx.engines.run(pedidoDe(i), { motor, signal, resumeId: im.externalId, onStart: anotar });
+          if (!key) { anotar(); throw new Error("El motor terminó sin entregar un archivo"); }
+          im.porValidar = key;
+          guardar();
         }
-        im.key = key;
+        await validarImagen(ctx.storage, im.porValidar, "9:16", signal);
+        im.key = im.porValidar;
+        im.porValidar = undefined;
       } catch (e) {
         if (signal.aborted) return;
+        if (im.porValidar) {
+          if (!(e instanceof ArchivoInvalido)) { sinLeer = e; return; }
+          im.porValidar = undefined;
+          anotar();
+        }
         if (ultimo || e instanceof ErrorDefinitivo) im.error = mensaje(e);
         else pasajeros.push(e);
       }
       guardar();
     }));
     signal.throwIfAborted();
+    if (sinLeer) { conservar(t, estado); throw sinLeer; }
     if (pasajeros.length) throw pasajeros[0];
   }
 
@@ -91,7 +105,7 @@ export function crearTrabajos(ctx: Ctx) {
       progress(0.05 + (0.7 * imagenes.filter((i) => i.key || i.error).length) / POR_RONDA, "Creando opciones");
     };
     progress(0.05, "Creando opciones");
-    await completar(imagenes, (i) => pedidoOpcion(c, i), c.pedido.motor, t, guardar);
+    await completar(estado, (i) => pedidoOpcion(c, i), c.pedido.motor, t, guardar);
 
     const creadas = imagenes.flatMap(({ key }, i) => (key ? [{ numero: c.primera + i, key }] : []));
     if (!creadas.length) throw new ErrorDefinitivo(`No se pudo crear ninguna opción: ${imagenes[0]!.error}`);
@@ -135,7 +149,7 @@ export function crearTrabajos(ctx: Ctx) {
 
     for (;;) {
       progress(estado.corregido ? 0.6 : 0.1, estado.corregido ? "Corrigiendo referencias" : "Creando referencias");
-      await completar(imagenes, (i) => pedidoVista(c, i, estado.correcciones[i] ?? undefined), c.pedido.motor, t, guardar);
+      await completar(estado, (i) => pedidoVista(c, i, estado.correcciones[i] ?? undefined), c.pedido.motor, t, guardar);
       const creadas = VISTAS.flatMap(({ id }, i) => (imagenes[i]!.key ? [{ id, key: imagenes[i]!.key }] : []));
       if (!creadas.length) throw new ErrorDefinitivo(`No se pudieron crear las referencias: ${imagenes[0]!.error}`);
 

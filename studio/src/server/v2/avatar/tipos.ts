@@ -101,7 +101,7 @@ export interface CargaRonda {
  * Un veredicto en contra es un resultado con `error`, no un fallo: así no se puede volver a tirar los dados.
  */
 export interface ResultadoRonda { opciones: Opcion[]; descartadas: { numero: number; motivo: string }[]; avisos: string[]; error?: string }
-export interface CargaReferencias { pedido: PedidoAvatar; opcion: Opcion }
+export interface CargaReferencias { pedido: PedidoAvatar; opcion: Opcion; edad: string }
 /** La primera es la opción elegida, de frente. Vacío, con `error`, si parece menor de edad. */
 export interface ResultadoReferencias { keys: string[]; descripcion: string; avisos: string[]; error?: string }
 

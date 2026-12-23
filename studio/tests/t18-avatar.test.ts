@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { registrarRespuestaMock } from "../src/server/engines/mock/respuestas.ts";
-import { problemaDePersona } from "../src/server/v2/avatar/adultos.ts";
+import { edadPedida, problemaDePersona } from "../src/server/v2/avatar/adultos.ts";
 import { TAREA_COMPROBAR, TAREA_PUNTAJE, type Comprobacion, type Puntajes } from "../src/server/v2/avatar/prompts.ts";
 import { grupoDe } from "../src/server/v2/avatar/servicio.ts";
 import type { Avatar } from "../src/server/v2/avatar/tipos.ts";
@@ -179,12 +179,97 @@ it("rechaza pedidos sin origen, con fotos que no existen o con menores, en espa�
 
 it.each([
   "niña con vestido azul", "un adolescente deportista", "chico de 15", "tiene quince años", "de 16 a 25 años", "menor de edad",
-  "mamá adolescente", "madre de 16 años", "aparenta 14", "estudiante de secundaria",
+  "mamá adolescente", "madre de 16 años", "aparenta 14", "estudiante de secundaria", "edad: 16", "mujer que parezca de 15", "tiktoker de 16",
+  "alumna de secundaria", "hija de 12 años", "mi hija de 10 años", "chica de 16 años de Lima", "mujer de 17 pero que parezca de 20", "mujer con cara de niña",
+  "parecida a su hija de 15 años", "menos de 18 años", "una vendedora niña",
 ])("detecta a un menor: %s", (t) => expect(problemaDePersona(t)).toContain("adultas"));
 it.each([
   "mamá de dos niños", "madre de un hijo de 5 años", "vendedora con 10 años de experiencia", "treinta y cinco años", "mujer de 1.60 m, 40 años",
   "que no parezca menor de edad", "joven de 18 años", "maestra de niños", "Chico de 25", "parecida a mi clienta típica", "dueña de una tienda de ropa para bebés",
+  "mujer con dos hijos adolescentes", "pediatra que atiende niños", "Doctora de niños, 45 años", "madre soltera, su hijo tiene 6 años",
+  "contadora con 15 años de trayectoria", "dueña de Kids Planet, 38 años", "mujer con cara de Buena gente", "mujer de 30 años con cara de niña",
 ])("deja pasar a un adulto: %s", (t) => expect(problemaDePersona(t)).toBeNull());
+
+it("si el texto deja dudas pide la edad", () => {
+  for (const t of ["tiktoker de 16", "mujer con cara de niña", "chef con 12 años en la cocina"]) expect(problemaDePersona(t)).toContain("Indica la edad");
+  expect(problemaDePersona("chef de 40 con 12 años en la cocina")).toBeNull();
+});
+
+it("los pedidos de imagen siempre llevan una edad adulta: la dicha o 25 años o más", async () => {
+  expect(edadPedida("Mamá de un hijo de 5 años, con 20 años de experiencia, de 42 años", [])).toBe("42 años");
+  const s = await montar();
+  s.start();
+  const id = await s.crear();
+  await s.esperar(id);
+  await s.json(`/api/avatares/${id}/otras`, { nota: "Mayor, de unos 50" });
+  await s.esperar(id);
+  await s.json(`/api/avatares/${id}/elegir`, { opcion: 6 });
+  await s.esperar(id);
+  expect(s.de("image").map((p) => /EDAD: ([^.,]*)/.exec(p.prompt)?.[1])).toEqual([...Array(4).fill("30 a 40 años"), ...Array(6).fill("50 años")]);
+  await s.lista({ descripcion: "Pelo rizado" });
+  for (const p of s.de("image").slice(10)) expect(p.prompt).toContain("EDAD: 25 años o más");
+});
+
+it("elegir otra mientras se prepara una da 409 y no gasta más", async () => {
+  const s = await montar();
+  s.start();
+  const id = await s.crear();
+  await s.esperar(id);
+  const estados = [];
+  for (const opcion of [1, 2, 3, 4, 1]) estados.push((await s.json(`/api/avatares/${id}/elegir`, { opcion })).status);
+  expect(estados).toEqual([202, 409, 409, 409, 202]);
+  expect(await s.esperar(id)).toMatchObject({ estado: "listo", elegida: 1 });
+  expect(s.pedidos).toHaveLength(8);
+});
+
+it.each(["técnico", "veredicto"])("tras una preparación fallida (%s), el estado sigue a la ronda nueva", async (tipo) => {
+  const s = await montar();
+  s.start();
+  if (tipo === "veredicto") limpiar.push(registrarRespuestaMock((p) => p.prompt.startsWith(TAREA_COMPROBAR), () => comprobar([], false)));
+  else s.espia.antes = (p) => (p.prompt.startsWith(TAREA_COMPROBAR) ? "mock-fallo-definitivo-x" : undefined);
+  const { id, estado } = await s.lista();
+  expect(estado).toBe("fallido");
+  await s.json(`/api/avatares/${id}/otras`, { nota: "" });
+  expect(await s.esperar(id)).toMatchObject({ estado: "opciones", error: null, elegida: null, recomendada: 6 });
+});
+
+it("con fotos propias, una opción que no es la misma persona se descarta con su motivo", async () => {
+  const s = await montar();
+  responder(TAREA_PUNTAJE, puntuar([1, 7], [2, 9, "otra_persona"], [3, 6], [4, 5]));
+  s.start();
+  const a = await s.esperar(await s.crear({ fotosPropias: [await s.foto("yo.png")], consentimiento: true }));
+  expect(a).toMatchObject({ recomendada: 1, avisos: ["La opción 2 se descartó porque no es la misma persona de las fotos"] });
+  expect(s.de("text")[0]!.prompt).toContain('"otra_persona" si no es la misma persona');
+  expect((await s.json(`/api/avatares/${a.id}/elegir`, { opcion: 2 })).status).toBe(409);
+});
+
+it("un fallo del almacén no repite imágenes, ni al reintentar un trabajo ya fallido", async () => {
+  const s = await montar();
+  const local = s.ctx.storage.local.bind(s.ctx.storage);
+  let fallos = 4;
+  s.ctx.storage.local = async (key) => { if (fallos > 0) { fallos--; throw new Error("almacén caído"); } return local(key); };
+  s.start();
+  expect(await s.esperar(await s.crear())).toMatchObject({ estado: "opciones", avisos: [] });
+  expect(s.de("image")).toHaveLength(4);
+
+  fallos = Infinity;
+  const id = await s.crear();
+  expect(await s.esperar(id)).toMatchObject({ estado: "fallido", error: "almacén caído" });
+  fallos = 0;
+  await s.json(`/api/avatares/${id}/reintentar`, {});
+  expect(await s.esperar(id)).toMatchObject({ estado: "opciones", error: null });
+  expect(s.de("image")).toHaveLength(8);
+});
+
+it("un archivo dañado sí se pide otra vez", async () => {
+  const s = await montar();
+  const local = s.ctx.storage.local.bind(s.ctx.storage);
+  let danados = 1;
+  s.ctx.storage.local = async (key) => (danados-- > 0 ? import.meta.filename : local(key));
+  s.start();
+  expect(await s.esperar(await s.crear())).toMatchObject({ estado: "opciones", avisos: [] });
+  expect(s.de("image")).toHaveLength(5);
+});
 
 it("una opción fallida o descartada no pierde las demás, y avisa", async () => {
   const s = await montar();
