@@ -69,7 +69,7 @@ export function asignarLetras(guiones: Guion[], previas: Letras = {}): { letras:
 }
 
 /** Parte las frases que no caben en un clip, mejor al final de una oración o en una coma. Lo que se agrega se numera después de la última escena. */
-function partirLargas(guion: Guion, max: number) {
+export function partirLargas(guion: Guion, max: number) {
   let siguiente = Math.max(...guion.escenas.map((e) => e.numero));
   const nombres = new Map<number, string>();
   const partir = (t: string): string[] => {

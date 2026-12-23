@@ -2,6 +2,7 @@
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx } from "../../contracts.ts";
 import { ejecutar, sondear } from "../../montage/ffmpeg.ts";
 import { ArchivoNoEncontrado } from "../../storage/claves.ts";
+import { resumir } from "./comun.ts";
 import type { PedidoProduccion } from "../production/tipos.ts";
 
 const TIPO_ARCHIVOS = "grafico.archivos";
@@ -54,5 +55,5 @@ export function registrarArchivos(ctx: Ctx) {
 
 /** Todo pedido al motor debe esperar a lo que devuelve. */
 export function comprobarArchivos(p: PedidoProduccion, archivos: CargaArchivos): string[] {
-  return archivos.video || archivos.fotos.length ? [p.encolar({ type: TIPO_ARCHIVOS, key: "archivos", payload: archivos })] : [];
+  return archivos.video || archivos.fotos.length ? [p.encolar({ type: TIPO_ARCHIVOS, key: `archivos:${resumir(archivos)}`, payload: archivos })] : [];
 }

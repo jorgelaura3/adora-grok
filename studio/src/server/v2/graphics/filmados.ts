@@ -3,7 +3,7 @@ import type { Ctx } from "../../contracts.ts";
 import { palabras } from "../../script/reparto.ts";
 import type { PedidoProduccion, PlanProduccion, ProductorFormato } from "../production/tipos.ts";
 import { comprobarArchivos } from "./archivos.ts";
-import { CIERRE, encolarMontaje, estimacion, faltanMotores, hayVoz, hechos, imagenDe, narrar, repetirEscena, segundosMuda, type Narracion } from "./comun.ts";
+import { CIERRE, encolarMontaje, estimacion, faltanMotores, filmar, hayVoz, hechos, narrar, repetirEscena, segundosMuda, type Voces } from "./comun.ts";
 
 type EscenaGuion = PedidoProduccion["guion"]["escenas"][number];
 
@@ -19,23 +19,23 @@ const PLANOS = [
   "Plano entero y frontal, centrado y con aire alrededor; la cámara se aleja muy despacio",
 ];
 
-function armar(ctx: Ctx, p: PedidoProduccion, voz: Narracion, escenas: PlanProduccion["escenas"]): PlanProduccion {
+function armar(ctx: Ctx, p: PedidoProduccion, voces: Voces, escenas: PlanProduccion["escenas"]): PlanProduccion {
   return {
     versiones: [encolarMontaje(ctx, p, {
-      vozCierre: voz(CIERRE),
+      vozCierre: voces[CIERRE]?.jobId,
       escenas: p.guion.escenas.map((e) => {
-        const clipId = escenas.find((x) => x.numero === e.numero)!.clipJobId!;
-        return { numero: e.numero, clipId, imagenId: imagenDe(ctx, clipId), vozId: voz(e.numero), texto: e.voz, segundos: segundosMuda(e) };
+        const { imagenJobId, clipJobId } = escenas.find((x) => x.numero === e.numero)!;
+        return { numero: e.numero, clipId: clipJobId!, imagenId: imagenJobId, vozId: voces[e.numero]?.jobId, texto: e.voz, segundos: segundosMuda(e) };
       }),
     })],
-    escenas,
+    escenas, voces,
   };
 }
 
 interface Direccion { estiloVisual: string; escena(e: EscenaGuion, i: number): string }
 function productor(ctx: Ctx, formato: string, voz: string, direccion: (p: PedidoProduccion) => Direccion, exigeFoto = false): ProductorFormato {
   return {
-    formatos: [formato],
+    formatos: [formato], reutiliza: true,
     faltan: (proyecto) => [
       ...(exigeFoto && !proyecto.datos.brief.fotosProducto.length ? ["Falta al menos una foto del producto."] : []),
       ...faltanMotores(ctx, proyecto, ["image", "video", ...(hayVoz(proyecto) ? ["voice" as const] : [])]),
@@ -44,19 +44,15 @@ function productor(ctx: Ctx, formato: string, voz: string, direccion: (p: Pedido
     producir(p) {
       const { brief } = hechos(ctx, p), { estiloVisual, escena } = direccion(p);
       const dependsOn = comprobarArchivos(p, { fotos: brief.fotosProducto });
-      const narracion = narrar(ctx, p, p.guion.escenas, { voz, dependsOn });
-      const { imagenes, clips } = ctx.services.escenas.encolar({
-        groupId: p.proyecto.id, prefijo: p.prefijo, motor: p.proyecto.motor, aspecto: "9:16", estiloVisual, dependsOn,
-        escenas: p.guion.escenas.map((e, i) => {
-          const vozJobId = narracion(e.numero);
-          return { numero: e.numero, objetivo: e.objetivo, queSeVe: escena(e, i), ...(vozJobId ? { vozJobId } : { segundos: segundosMuda(e) }) };
-        }),
-        producto: { nombre: brief.marca, descripcion: [brief.queVende, brief.comoFunciona].filter(Boolean).join("\n"), fotos: brief.fotosProducto },
-      });
-      return armar(ctx, p, narracion, p.guion.escenas.map((e, i) => ({ numero: e.numero, imagenJobId: imagenes[i]!, clipJobId: clips[i]! })));
+      const voces = narrar(ctx, p, p.guion.escenas, { voz, dependsOn });
+      return armar(ctx, p, voces, filmar(ctx, p, {
+        estiloVisual, dependsOn, producto: { nombre: brief.marca, descripcion: [brief.queVende, brief.comoFunciona].filter(Boolean).join("\n"), fotos: brief.fotosProducto },
+      }, p.guion.escenas.map((e, i) => {
+        const vozJobId = voces[e.numero]?.jobId;
+        return { numero: e.numero, objetivo: e.objetivo, queSeVe: escena(e, i), ...(vozJobId ? { vozJobId } : { segundos: segundosMuda(e) }) };
+      })));
     },
-    // Pedir otra vez la misma narración devuelve la que ya existe.
-    rehacer: (p, plan, escena) => armar(ctx, p, narrar(ctx, p, p.guion.escenas, { voz }), repetirEscena(ctx, p, plan, escena)),
+    rehacer: (p, plan, escena) => armar(ctx, p, plan.voces!, repetirEscena(ctx, plan, p.proyecto.id, escena)),
   };
 }
 

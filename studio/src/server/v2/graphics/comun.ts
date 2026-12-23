@@ -1,5 +1,5 @@
 // Lo que comparten los formatos de esta carpeta: narración, montaje con su cierre, y rehacer una escena.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
 import type { Brief, Guion } from "../../../shared/schemas.ts";
 import type { AudioVoz } from "../../audio/module.ts";
@@ -7,8 +7,9 @@ import { ErrorDefinitivo, type ContextoTrabajo, type Ctx } from "../../contracts
 import type { Lienzo } from "../../montage/ffmpeg.ts";
 import type { EntradaMontaje, EscenaMontaje, TarjetaMontaje } from "../../montage/montar.ts";
 import { ESTILOS } from "../../montage/styles/index.ts";
+import { segundosDeClip } from "../../scenes/pedidos.ts";
 import { TIPO_CLIP } from "../../scenes/servicio.ts";
-import type { CargaClip, ResultadoImagenEscena } from "../../scenes/tipos.ts";
+import type { CargaClip, EscenaVisual, PedidoEscenas, ResultadoImagenEscena } from "../../scenes/tipos.ts";
 import { palabras } from "../../script/reparto.ts";
 import { cierreFiel } from "../../v1/cierre.ts";
 import type { PedidoVideoV1 } from "../../v1/tipos.ts";
@@ -44,27 +45,65 @@ export function hechos(ctx: Ctx, { proyecto, guionId }: PedidoProduccion): { bri
   };
 }
 
-/** Trabajo cuyo resultado es la voz de esa parte (`AudioVoz`): el número de una escena o CIERRE. */
-export type Narracion = (parte: string | number) => string | undefined;
+export const resumir = (x: unknown) => createHash("sha256").update(JSON.stringify(x)).digest("hex").slice(0, 16);
+
+/** Por parte (el número de una escena o CIERRE), el trabajo cuyo resultado es su voz (`AudioVoz`). */
+export type Voces = NonNullable<PlanProduccion["voces"]>;
 
 const partesDe = ({ cierre }: Guion, escenas: EscenaGuion[]) => [
   ...escenas.filter((e) => seDice(e.voz)).map((e) => ({ id: String(e.numero), texto: e.voz })),
   ...(seDice(cierre.voz) ? [{ id: CIERRE, texto: cierre.voz }] : []),
 ];
 
-/** Un solo pedido de voz para las escenas indicadas y el cierre. */
-export function narrar(ctx: Ctx, p: PedidoProduccion, escenas: EscenaGuion[], { voz, quien, dependsOn }: {
-  voz: string; /** Descripción de quien habla. */ quien?: string; dependsOn?: string[];
-}): Narracion {
-  const partes = partesDe(p.guion, escenas);
-  if (!partes.length) return () => undefined;
-  const narracionId = ctx.services.audio.encolarNarracion({
-    groupId: p.proyecto.id, clave: p.prefijo, partes, voz, quien, dependsOn, pais: p.proyecto.datos.brief.pais, motor: p.proyecto.motor,
+/** Un solo pedido de voz para las escenas indicadas y el cierre. Lo que ya estaba grabado igual no se repite. */
+export function narrar(ctx: Ctx, p: PedidoProduccion, escenas: EscenaGuion[], { dependsOn, ...quienHabla }: {
+  voz: string; /** Descripción de quien habla. */ quien?: string; dependsOn: string[];
+}): Voces {
+  const locucion = { ...quienHabla, pais: p.proyecto.datos.brief.pais, motor: p.proyecto.motor }, voces: Voces = {};
+  const nuevas = partesDe(p.guion, escenas).filter(({ id, texto }) => {
+    const huella = resumir([texto, locucion]), previa = p.anterior?.voces?.[id];
+    voces[id] = { huella, jobId: previa?.huella === huella ? previa.jobId : "" };
+    return !voces[id].jobId;
   });
-  const ids = new Map(partes.map(({ id }) => [id, p.encolar({
-    type: TIPO_VOZ, key: `voz:${id}`, dependsOn: [narracionId], payload: { narracionId, parte: id } satisfies CargaVoz,
-  })]));
-  return (parte) => ids.get(String(parte));
+  if (!nuevas.length) return voces;
+  const narracionId = ctx.services.audio.encolarNarracion({ groupId: p.proyecto.id, clave: p.prefijo, partes: nuevas, dependsOn, ...locucion });
+  for (const { id: parte } of nuevas)
+    voces[parte]!.jobId = p.encolar({ type: TIPO_VOZ, key: `voz:${parte}:${narracionId}`, dependsOn: [narracionId], payload: { narracionId, parte } satisfies CargaVoz });
+  return voces;
+}
+
+type Piezas = PlanProduccion["escenas"];
+const cargaDe = (ctx: Ctx, clipId?: string) => ctx.queue.get(clipId!)?.payload as CargaClip | undefined;
+
+/** Imagen y clip de cada escena. Solo se piden otra vez los que cambian en algo que ve el motor. */
+export function filmar(ctx: Ctx, p: PedidoProduccion, { dependsOn, ...comun }: Pick<PedidoEscenas, "estiloVisual" | "producto" | "personas" | "dependsOn">, escenas: EscenaVisual[]): Piezas {
+  const pedido = { ...comun, motor: p.proyecto.motor, aspecto: "9:16" as const };
+  const comparar = (previas: Piezas) => escenas.map((e) => {
+    const imagen = resumir([pedido, e.personas, e.queSeVe, e.objetivo]);
+    const huellas = { imagen, clip: resumir([imagen, e.segundos && segundosDeClip(e.segundos), e.vozJobId, e.tono, e.speech]) };
+    const igual = (que: "imagen" | "clip") => {
+      const sirven = previas.filter((x) => x.imagenJobId && x.huellas?.[que] === huellas[que]);
+      return sirven.find((x) => x.numero === e.numero) ?? sirven[0];
+    };
+    const clip = igual("clip");
+    return { numero: e.numero, imagenJobId: (clip ?? igual("imagen"))?.imagenJobId, clipJobId: clip?.clipJobId, huellas };
+  });
+  let piezas = comparar(p.anterior?.escenas ?? []), { producto } = comun;
+  // Sin fotos, las escenas copiaron el producto de una de ellas: las nuevas también deben copiarlo.
+  const guia = piezas.some((x) => x.imagenJobId) && p.anterior!.escenas.map((e) => cargaDe(ctx, e.clipJobId)?.referenciaJobId).find(Boolean);
+  if (guia) {
+    const r = ctx.queue.get(guia)?.result as ResultadoImagenEscena | undefined;
+    if (r) producto = { ...producto, fotos: [r.key] }; else piezas = comparar([]);
+  }
+  const nuevas = escenas.flatMap((e, i) => (piezas[i]!.clipJobId ? [] : [{ ...e, imagenJobId: piezas[i]!.imagenJobId }]));
+  if (!nuevas.length) return piezas;
+  const ids = ctx.services.escenas.encolar({
+    ...pedido, producto, groupId: p.proyecto.id, dependsOn, escenas: nuevas, prefijo: p.anterior ? `${p.prefijo}-${randomUUID().slice(0, 8)}` : p.prefijo,
+  });
+  return piezas.map((x) => {
+    const i = nuevas.findIndex((e) => e.numero === x.numero);
+    return i < 0 ? x : { ...x, imagenJobId: ids.imagenes[i]!, clipJobId: ids.clips[i]! };
+  });
 }
 
 interface EscenaCarga {
@@ -95,7 +134,7 @@ export function estimacion(ctx: Ctx, guion: Guion, { narradas, filmadas = 0, tex
   return { imagenes: filmadas, clips: filmadas, voces, revisiones, minimo, maximo: minimo + (partes > 1 ? partes : 0) + 2 * revisiones * (ctx.services.maxCorreccionesImagen ?? 0) };
 }
 
-/** Encola el video terminado. Con las mismas piezas devuelve el que ya existe, y lo reintenta si había fallado. */
+/** Encola el video terminado. Con las mismas piezas y textos devuelve el que ya existe. */
 export function encolarMontaje(ctx: Ctx, p: PedidoProduccion, { escenas, vozCierre, otros = [], nombre = "Video" }: {
   escenas: EscenaCarga[]; vozCierre?: string; otros?: string[]; nombre?: string;
 }): { nombre: string; jobId: string } {
@@ -107,12 +146,10 @@ export function encolarMontaje(ctx: Ctx, p: PedidoProduccion, { escenas, vozCier
     tarjeta: { titular, oferta, detalle, llamado, marca: brief.marca, destino: brief.destino, fotoKey: brief.fotosProducto[0] },
     ...(estilo && ESTILOS[estilo] && { estilo }),
   };
-  const piezas = createHash("sha256").update(JSON.stringify(escenas.map((e) => e.clipId))).digest("hex").slice(0, 12);
   const jobId = p.encolar({
-    type: TIPO_MONTAJE, key: `montaje:${nombre}:${piezas}`, payload: carga,
+    type: TIPO_MONTAJE, key: `montaje:${nombre}:${resumir(carga)}`, payload: carga,
     dependsOn: [...new Set([...escenas.flatMap((e) => [e.clipId, ...(e.vozId ? [e.vozId] : [])]), ...(vozCierre ? [vozCierre] : []), ...otros])],
   });
-  ctx.queue.retry(jobId);
   return { nombre, jobId };
 }
 
@@ -144,19 +181,20 @@ export function registrarComunes(ctx: Ctx) {
 }
 
 /** Rehace la imagen o el clip de una escena hecha por el motor. */
-export function repetirEscena(ctx: Ctx, p: PedidoProduccion, plan: PlanProduccion, { numero, que }: { numero: number; que: "imagen" | "clip" }): PlanProduccion["escenas"] {
+export function repetirEscena(ctx: Ctx, plan: PlanProduccion, groupId: string, { numero, que }: { numero: number; que: "imagen" | "clip" }): Piezas {
   const escena = plan.escenas.find((e) => e.numero === numero);
   if (!escena) throw new HTTPException(404, { message: `No existe la escena ${numero}` });
   if (!escena.imagenJobId) throw new HTTPException(409, { message: `La escena ${numero} muestra tu grabación: no se genera, así que no se puede rehacer.` });
-  const { imagen, clip } = ctx.services.escenas.repetir({ groupId: p.proyecto.id, prefijo: p.prefijo, numero, que });
-  const listos = ctx.queue.group(p.proyecto.id).filter((t) => t.type === TIPO_CLIP && t.status === "listo" && (t.payload as CargaClip).prefijo === p.prefijo);
+  // Cada pieza guarda con qué prefijo y número se encargó: puede venir de una producción anterior.
+  const suyo = cargaDe(ctx, escena.clipJobId)!;
+  const { imagen, clip } = ctx.services.escenas.repetir({ groupId, prefijo: suyo.prefijo, numero: suyo.escena.numero, que });
+  const listos = ctx.queue.group(groupId).filter((t) => t.type === TIPO_CLIP && t.status === "listo");
   return plan.escenas.map((e) => {
     if (e === escena) return { ...e, imagenJobId: imagen, clipJobId: clip };
+    if (!e.imagenJobId) return e;
     // Si el último cambio de otra escena no salió, vale su último clip bueno.
-    const bueno = listos.findLast((t) => (t.payload as CargaClip).escena.numero === e.numero);
+    const c = cargaDe(ctx, e.clipJobId)!;
+    const bueno = listos.findLast((t) => { const x = t.payload as CargaClip; return x.prefijo === c.prefijo && x.escena.numero === c.escena.numero; });
     return bueno ? { ...e, imagenJobId: (bueno.payload as CargaClip).imagenJobId, clipJobId: bueno.id } : e;
   });
 }
-
-/** La imagen con la que se hizo un clip. */
-export const imagenDe = (ctx: Ctx, clipId: string) => (ctx.queue.get(clipId)?.payload as CargaClip | undefined)?.imagenJobId;

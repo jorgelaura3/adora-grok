@@ -130,6 +130,20 @@ export function completar({ formato, guion, brief, fuentes }: EntradaPlan, r: Re
   return { protagonista: r?.protagonista ?? { pelo: elegir(PELOS, semilla), piel: elegir(PIELES, semilla >>> 3) }, escenas };
 }
 
+/** Deja como estaban las escenas que no cambiaron. Las otras siguen mostrando la foto que ya tenían, para que ninguna falte ni se repita. */
+export function conservar(nuevo: PlanDibujo, antes: PlanDibujo, iguales: number[]): PlanDibujo {
+  return {
+    protagonista: antes.protagonista,
+    escenas: nuevo.escenas.map((e, i): EscenaDibujo => {
+      const previa = antes.escenas[i]!;
+      if (iguales.includes(i)) return previa;
+      if (previa.foto !== undefined) return { ...e, foto: previa.foto, ...(e.composicion && { composicion: previa.composicion, puntos: [] }) };
+      const { foto, ...sinFoto } = e;
+      return foto === undefined ? e : { ...sinFoto, ...(e.composicion && { composicion: "icono" as const }) };
+    }),
+  };
+}
+
 /** Toda foto que envió la persona se ve al menos una vez si hay escenas para ello. */
 function ponerFotos(formato: FormatoDibujado, escenas: EscenaDibujo[], guion: Guion, fotos: number) {
   if (formato === "historia-simple") {
