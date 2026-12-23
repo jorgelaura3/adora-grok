@@ -260,11 +260,11 @@ An `unsupported:` error is a valid answer: write it down, so that the studio can
 | Kind | Date | Works? | Time from send to file | Longest / largest output | Real size | Model or voices | Notes and limits |
 |---|---|---|---|---|---|---|---|
 | no `kind` | | | | | | | |
-| `text` | | | | | | | |
+| `text` | 2026-12-23 | Yes | 29 s | JSON `{"titulares":["Licúa donde quieras","Batidos frescos en segundos","Tu licuadora de bolsillo"]}` | JSON | Grok Bot text generation | `npm run probar-motor -- --motor grokbot --tipo texto`, default prompt and `json_schema`. Job `fd294528-ac3d-48dd-b205-3db2ebdfd319`. |
 | `text` + image | | | | | | | |
 | `text` + video | | | | | | | |
 | `image` | 2026-12-23 | Yes | 55 s | 720x1280 PNG (9:16) | 1203 KB | Grok Imagine (generateImage), converted to PNG with ffmpeg | `npm run probar-motor -- --motor grokbot --tipo imagen`, default prompt, no product input. A first try failed in about 1 s with `Grok Bot rechazó el pedido (HTTP 401)` because the signing secret did not match the routine; after setting a new shared secret in the routine and the app, it worked. Product and person inputs not tested yet. |
-| `video` silent | | | | | | | |
+| `video` silent | 2026-12-23 | Yes | 70 s | 720x1280 MP4 (9:16), 6.042 s, H.264, audio removed | 906 KB | Grok Imagine text-to-video | `npm run probar-motor -- --motor grokbot --tipo video`, default prompt, `audio: false`. Job `3a2983bf-502a-44af-b79f-10e9693d7c45`. `first_frame` input not tested yet. |
 | `video` + speech | | | | | | | |
-| `voice` | | | | | | | |
-| `music` | | | | | | | |
+| `voice` | 2026-12-23 | Yes | 100 s | 6.087 s MP3, 10 words with timings | 119 KB | Grok Imagine video generation (speech audio track extracted and encoded to MP3) | `npm run probar-motor -- --motor grokbot --tipo voz`, default prompt, requested voice `cercano`. No dedicated TTS. Whisper transcript matched the requested line exactly. `cercano` is not a named voice; the closest Spanish voice was used. Job `ef388409-98af-4c5a-ba7f-69b2c07f0cb7`. |
+| `music` | 2026-12-23 | Yes | 161 s | 15.099 s MP3, 44.1 kHz stereo, instrumental acoustic pop | 355 KB | Grok Imagine video generation (generateVideo, 15 s); audio track extracted to MP3 with ffmpeg | `npm run probar-motor -- --motor grokbot --tipo musica`, default prompt. First attempt had the wrong style and was regenerated once. Track ends with an abrupt cut, no fade-out. Job `c46a08b3-9ca2-419b-a094-ccf672bd362c`. |
