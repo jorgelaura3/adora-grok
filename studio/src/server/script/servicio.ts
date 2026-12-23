@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Entrada } from "../../shared/engine.ts";
+import type { Tematica } from "../../shared/catalog.ts";
 import { Guion, OBJETIVOS, type Angulo, type Brief, type Escena } from "../../shared/schemas.ts";
 import { ErrorDefinitivo, type Ctx, type OpcionesMotor } from "../contracts.ts";
 import { limpiarVoz } from "./limpieza.ts";
@@ -8,14 +9,26 @@ import { promptAjuste, promptAngulos, promptGuion, promptPropio, type Contexto }
 import { dividirTexto, normalizar, parrafosHablados, repartirMomentos } from "./reparto.ts";
 import { avisosDeGuion, conTiempos, plano, revisarTexto, SEGUNDOS_POR_ESCENA } from "./revision.ts";
 
-export interface PedidoAngulos { brief: Brief; tematica: string; evitar?: string[]; cantidad?: number }
-export interface PedidoGuion {
-  brief: Brief; tematica: string; clips: number; angulo?: Angulo; indicaciones?: string;
+/** Lo que otro proceso agrega al pedido y a la revisión sin cambiar este servicio. */
+interface Ampliacion<T> {
+  /** Secciones para el pedido, con sus datos en bloques. */
+  extra?: string;
+  /** Defectos propios: también se piden corregir una vez y, si siguen, un ángulo se descarta y un guion sale con el aviso. */
+  revisar?(valor: T): string[];
+}
+/** `tematica`: un id del catálogo o una armada por quien llama. */
+export interface PedidoAngulos extends Ampliacion<Angulo> { brief: Brief; tematica: string | Tematica; evitar?: string[]; cantidad?: number }
+export interface PedidoGuion extends Ampliacion<Guion> {
+  brief: Brief; tematica: string | Tematica; clips: number; angulo?: Angulo; indicaciones?: string;
   /** Análisis de un anuncio ajeno, para `clonar`. */
   referencia?: unknown;
   segundosPorEscena?: number;
 }
-export interface PedidoAjuste { brief: Brief; guion: Guion; nota: string }
+export interface PedidoAjuste extends Ampliacion<Guion> {
+  brief: Brief; guion: Guion; nota: string; segundosPorEscena?: number;
+  /** Otros textos que escribió la persona, como notas anteriores; autorizan cifras. */
+  fuentes?: string[];
+}
 export interface PedidoGuionPropio { brief: Brief; tematica: string; texto: string; clips: number }
 export interface GuionConAvisos { guion: Guion; avisos: string[] }
 
@@ -83,9 +96,11 @@ export function crearServicioGuion(ctx: Ctx): ServicioGuion {
     return { brief, pais: catalogo.pais(brief.pais), llamado: catalogo.todo.destinos.find((d) => d.id === brief.destino)!.descripcion };
   };
 
+  const tematicaDe = (t: string | Tematica) => (typeof t === "string" ? ctx.services.catalogo.tematica(t) : t);
+
   return {
-    async proponerAngulos({ brief, tematica, evitar = [], cantidad = 5 }, opts) {
-      const t = ctx.services.catalogo.tematica(tematica);
+    async proponerAngulos({ brief, tematica, evitar = [], cantidad = 5, extra, revisar }, opts) {
+      const t = tematicaDe(tematica);
       const vistos = evitar.map(clave).filter(Boolean);
       const esNuevo = (a: Angulo, i: number, todos: Angulo[]) => {
         const nombre = clave(a.nombre), gancho = clave(a.gancho);
@@ -96,12 +111,13 @@ export function crearServicioGuion(ctx: Ctx): ServicioGuion {
         ...(a.nombre && a.gancho && a.motivacion && a.situacion ? [] : [`Ángulo ${i + 1}: está incompleto.`]),
         ...(esNuevo(a, i, todos) ? [] : [`Ángulo ${i + 1}: «${a.nombre}» repite otro o ya se mostró.`]),
         ...revisarTexto(`Ángulo ${i + 1}`, Object.values(a).join("\n"), brief),
+        ...(revisar?.(a) ?? []).map((d) => `Ángulo ${i + 1}: ${d}`),
       ];
       const { angulos } = await pedirJson(ctx, {
         ...opts,
         // Se le piden `cantidad`, pero una lista más corta no invalida lo que sí sirve.
         schema: z.object({ angulos: z.array(AnguloIA).min(1).meta({ minItems: cantidad }) }),
-        prompt: promptAngulos(contexto(brief), t, cantidad, evitar.slice(-40)),
+        prompt: promptAngulos(contexto(brief), t, cantidad, evitar.slice(-40), extra),
         // Un defecto por ángulo que falta, para que gane el intento con más ángulos útiles.
         revisar: ({ angulos }) => {
           const malos = angulos.map(defectos).filter((d) => d.length).map((d) => d.join(" "));
@@ -116,16 +132,16 @@ export function crearServicioGuion(ctx: Ctx): ServicioGuion {
       return buenos;
     },
 
-    async escribirGuion({ brief, tematica, clips, angulo, indicaciones, referencia, segundosPorEscena = SEGUNDOS_POR_ESCENA }, opts) {
-      const t = ctx.services.catalogo.tematica(tematica);
+    async escribirGuion({ brief, tematica, clips, angulo, indicaciones, referencia, segundosPorEscena = SEGUNDOS_POR_ESCENA, extra, revisar: propios }, opts) {
+      const t = tematicaDe(tematica);
       const revision = { segundosPorEscena, fuentes: [indicaciones ?? ""] };
       const { llamado } = contexto(brief);
-      const revisar = (g: Guion) => [...sinVoz(g), ...avisosDeGuion(g, brief, revision)];
+      const revisar = (g: Guion) => [...sinVoz(g), ...avisosDeGuion(g, brief, revision), ...(propios?.(g) ?? [])];
       const ia = await pedirJson(ctx, {
         ...opts,
         schema: GuionIA(clips),
         prompt: promptGuion(contexto(brief), {
-          tematica: t, momentos: repartirMomentos(t.estructura, clips), segundos: segundosPorEscena, angulo, indicaciones, referencia,
+          tematica: t, momentos: repartirMomentos(t.estructura, clips), segundos: segundosPorEscena, angulo, indicaciones, referencia, extra,
         }),
         inputs: fotos(brief),
         revisar: (g) => revisar(armar(g, t.tipoEscena, llamado)),
@@ -134,21 +150,22 @@ export function crearServicioGuion(ctx: Ctx): ServicioGuion {
       return { guion, avisos: revisar(guion) };
     },
 
-    async ajustarGuion({ brief, guion, nota }, opts) {
+    async ajustarGuion({ brief, guion, nota, segundosPorEscena = SEGUNDOS_POR_ESCENA, fuentes = [], extra, revisar: propios }, opts) {
       const tipo = guion.escenas.find((e) => e.tipo !== "mudo")?.tipo ?? "narrador";
-      const revision = { fuentes: [nota] };
+      const revision = { segundosPorEscena, fuentes: [nota, ...fuentes] };
+      const avisosDe = (g: Guion) => [...avisosDeGuion(g, brief, revision), ...(propios?.(g) ?? [])];
       // Lo que la persona ya tenía no se corrige sin que lo pida.
-      const previos = new Set(avisosDeGuion(guion, brief, revision));
+      const previos = new Set(avisosDe(guion));
       const { llamado } = contexto(brief);
       const antes = guion.escenas.length;
       const revisar = (g: Guion) => [
         ...(g.escenas.length === antes || pideOtraCantidad(nota) ? [] : [`Orden: el guion pasó de ${antes} a ${g.escenas.length} escenas sin que la nota lo pida.`]),
-        ...avisosDeGuion(g, brief, revision),
+        ...avisosDe(g),
       ];
       const ia = await pedirJson(ctx, {
         ...opts,
         schema: AjusteIA,
-        prompt: promptAjuste(contexto(brief), guion, nota, tipo, SEGUNDOS_POR_ESCENA),
+        prompt: promptAjuste(contexto(brief), guion, nota, tipo, segundosPorEscena, extra),
         inputs: fotos(brief),
         revisar: (g) => revisar(armar(g, tipo, llamado)).filter((a) => !previos.has(a)),
       });
