@@ -91,7 +91,8 @@ describe("recorrido", () => {
     const id = await s.crear();
     await s.hasta(id, "guiones");
     const v = await s.ver(id);
-    expect(v).toMatchObject({ actual: null, nombre: "Licuamás", pasos: [{ estado: "aprobado" }, { estado: "aprobado" }, { estado: "aprobado" }, { estado: "aprobado" }] });
+    expect(v).toMatchObject({ actual: "avatar", nombre: "Licuamás" });
+    expect(v.pasos.slice(0, 4).map((p) => p.estado)).toEqual(Array(4).fill("aprobado"));
     const { guiones } = (await s.paso(id, "guiones")).datos!;
     const { elegidos } = (await s.paso(id, "angulos")).datos!;
     expect(guiones.map((g) => g.id)).toEqual(elegidos);
@@ -525,7 +526,7 @@ describe("ángulos y ajustes", () => {
     expect(p).toMatchObject({ estado: "fallido", error: expect.stringContaining("fallo simulado"), partes: { [b!.id]: { estado: "fallido" } } });
     expect(p.datos!.guiones[1]).toEqual(b);
     expect(p.datos!.guiones[0]!.version).toBeGreaterThan(a!.version);
-    expect(await s.bien(s.aprobar(id, "guiones"))).toMatchObject({ actual: null });
+    expect(await s.bien(s.aprobar(id, "guiones"))).toMatchObject({ actual: "avatar" });
     expect((await s.paso(id, "guiones")).error).toBeNull();
   });
 

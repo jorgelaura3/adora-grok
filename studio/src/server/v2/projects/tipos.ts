@@ -162,6 +162,8 @@ export interface ServicioProyectos {
   ejecutar(id: string, paso: string, p?: { parametros?: unknown; desde?: number }): VistaProyecto;
   /** Suma un trabajo a un paso que ya tiene resultado. La misma `key` no lo crea dos veces. */
   agregarTrabajo(id: string, paso: IdPaso, parte: string, trabajo: TrabajoDePaso & { key: string }): VistaProyecto;
+  /** Cambia qué trabajos ya creados sigue un paso: su avance, sus fallos y qué se repite al reintentar. */
+  seguir(id: string, paso: IdPaso, cambiar: (trabajos: Record<string, string>) => Record<string, string>): VistaProyecto;
   editar(id: string, paso: string, p: { version: number; cambio: unknown }): VistaProyecto;
   aprobar(id: string, paso: string, p: { version: number; aceptarAvisos?: boolean }): Promise<VistaProyecto>;
   /** Reabre un paso aprobado. Lo que sigue se conserva y solo queda desactualizado si algo cambia. */
