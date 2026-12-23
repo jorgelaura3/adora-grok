@@ -4,7 +4,9 @@ import { ErrorDefinitivo, type ContextoTrabajo } from "../src/server/contracts.t
 import { registrarRespuestaMock } from "../src/server/engines/mock/respuestas.ts";
 import { leerBloque, opcionesDeTrabajo, pedirJson } from "../src/server/script/pedir.ts";
 import { dividirTexto, normalizar, repartirMomentos } from "../src/server/script/reparto.ts";
-import { avisosDeGuion, cifras, terminosProhibidos } from "../src/server/script/revision.ts";
+import { limpiarVoz } from "../src/server/script/limpieza.ts";
+import { pideOtraCantidad } from "../src/server/script/servicio.ts";
+import { avisosDeGuion, cifras, noEsEspanol, revisarTexto, terminosProhibidos } from "../src/server/script/revision.ts";
 import type { Motor, PedidoTexto } from "../src/shared/engine.ts";
 import { Brief, Guion } from "../src/shared/schemas.ts";
 import ejemplo from "./fixtures/guion-licuamas.json" with { type: "json" };
@@ -26,7 +28,8 @@ function responder(...r: ((p: PedidoTexto) => unknown)[]) {
 }
 const escena = (voz: string) => ({ objetivo: "producto", hablante: "Narrador", voz, queSeVe: "Plano de Licuamás sobre una mesa." });
 const respuesta = (...voces: string[]) => ({
-  titulo: "T", angulo: "A", escenas: voces.map(escena),
+  titulo: "T", angulo: "A",
+  escenas: voces.map((v, i) => ({ ...escena(v), objetivo: i === 0 ? "gancho" : i === voces.length - 1 ? "oferta" : "producto" })),
   cierre: { titular: "Licuamás", oferta: "", detalle: "", llamado: "Escríbenos por WhatsApp", voz: "Pide la tuya." },
   copy: { titulo: "Licuamás", textoPrincipal: "Pide la tuya.", mensajePrecargado: "" },
 });
@@ -42,14 +45,35 @@ describe("ángulos", () => {
     }
     expect(new Set(vistos).size).toBe(20);
   });
-  it("pide corregir los repetidos y descarta los que queden", async () => {
+  const a = (nombre: string, gancho = `Gancho ${nombre}`) => ({ nombre, motivacion: "m", gancho, situacion: "s" });
+  it("pide corregir y luego descarta repetidos, cifras inventadas, prohibidos e incompletos", async () => {
     const { guion } = (await appDePrueba(env)).ctx.services;
-    const a = (nombre: string) => ({ nombre, motivacion: "m", gancho: `Gancho ${nombre}`, situacion: "s" });
-    const pedidos = responder(() => ({ angulos: [a("Uno"), a("uno"), a("Visto")] }));
-    const r = await guion.proponerAngulos({ brief, tematica: "crochet", cantidad: 3, evitar: ["visto"] });
-    expect(r.map((x) => x.nombre)).toEqual(["Uno"]);
+    const malos = [a("uno"), a("Visto"), a("Kilos", "Baja 17 kilos"), a("Doc", "Lo dice el médico"), { ...a("Vacío"), situacion: "" }];
+    const pedidos = responder(() => ({ angulos: [a("Uno"), ...malos, a("Dos"), a("Tres")] }));
+    const r = await guion.proponerAngulos({ brief: { ...brief, prohibido: "médico" }, tematica: "crochet", evitar: ["visto"] });
+    expect(r.map((x) => x.nombre)).toEqual(["Uno", "Dos", "Tres"]);
     expect(pedidos).toHaveLength(2);
-    expect(pedidos[1]!.prompt).toContain("«Visto» repite otro o ya se mostró");
+    for (const t of ["«Visto» repite otro", "«17» no está en la ficha", "«medico», que está en lo prohibido", "está incompleto"]) expect(pedidos[1]!.prompt).toContain(t);
+  });
+  it("con menos de 3 válidos falla y dice por qué", async () => {
+    const { guion } = (await appDePrueba(env)).ctx.services;
+    responder(() => ({ angulos: ["uno", "dos", "tres", "cuatro", "cinco"].map((n) => a(n, `Baja 17 kilos, dice el médico ${n}`)) }));
+    await expect(guion.proponerAngulos({ brief, tematica: "crochet" })).rejects.toThrow(/Solo 0 de 5 ángulos .*hacen falta 3/);
+  });
+  it("con 4 de 5 responde y avisa", async () => {
+    const s = await appDePrueba(env);
+    s.start();
+    responder(() => ({ angulos: ["A1", "B1", "C1", "D1"].map((n) => a(n.replace("1", " idea"))) }));
+    const c = await terminar(s, await (await s.json("/api/angulos", { brief, tematica: "crochet" })).json());
+    expect(c.resultado.angulos).toHaveLength(4);
+    expect(c.resultado.avisos).toEqual([expect.stringContaining("4 de 5")]);
+  });
+  it("un ángulo no autoriza cifras en el guion; las indicaciones sí", async () => {
+    const { guion } = (await appDePrueba(env)).ctx.services;
+    responder(() => respuesta("Trae 17 piezas.", "Mira.", "Pídela."));
+    const p = { brief, tematica: "crochet", clips: 3, angulo: a("Piezas", "Trae 17 piezas") };
+    expect((await guion.escribirGuion(p)).avisos).toEqual(["Escena 1: la cifra «17» no está en la ficha."]);
+    expect((await guion.escribirGuion({ ...p, indicaciones: "Son 17 piezas" })).avisos).toEqual([]);
   });
 });
 
@@ -85,13 +109,44 @@ describe("guion", () => {
   });
   it("pide una corrección si el texto no cabe y avisa si sigue sin caber", async () => {
     const { guion: s } = (await appDePrueba(env)).ctx.services;
-    const larga = Array(20).fill("palabra").join(" ");
+    const larga = Array(10).fill("y sigue").join(" ");
     const pedidos = responder(() => respuesta(larga, "Dos.", "Tres."));
     const { avisos, guion } = await s.escribirGuion({ brief, tematica: "crochet", clips: 3 });
     expect(pedidos).toHaveLength(2);
     expect(avisos).toEqual([expect.stringMatching(/^Escena 1: tiene 20 palabras/)]);
     expect(guion.escenas[0]!.fin).toBeCloseTo(20 / 2.4, 1);
   });
+  it("corrige una vez el orden y el idioma, y luego avisa", async () => {
+    const { guion: s } = (await appDePrueba(env)).ctx.services;
+    const mala = { ...respuesta("Are you tired of this?", "Míralo.", "Pídelo."), escenas: ["Are you tired of this?", "Míralo.", "Pídelo."].map(escena) };
+    const pedidos = responder(() => mala, () => respuesta("Mira.", "Míralo.", "Pídelo."));
+    expect((await s.escribirGuion({ brief, tematica: "crochet", clips: 3 })).avisos).toEqual([]);
+    expect(pedidos).toHaveLength(2);
+    responder(() => mala);
+    expect((await s.escribirGuion({ brief, tematica: "crochet", clips: 3 })).avisos)
+      .toEqual([expect.stringMatching(/^Orden: la primera/), expect.stringMatching(/^Orden: la última/), "Escena 1: no está en español."]);
+  });
+  it("limpia la voz y pone el llamado del catálogo sin gastar otro pedido", async () => {
+    const { guion: s } = (await appDePrueba(env)).ctx.services;
+    const r = respuesta("Ana: (suspira) ¡Hola! 😀", "[música alegre] Narrador: míralo", "Escena 3 (4 s): pídela");
+    r.escenas[0]!.hablante = "Ana";
+    r.cierre.llamado = "Buy now";
+    const pedidos = responder(() => r);
+    const { guion, avisos } = await s.escribirGuion({ brief, tematica: "objeto-habla", clips: 3 });
+    expect(guion.escenas.map((e) => e.voz)).toEqual(["¡Hola!", "Míralo", "Pídela"]);
+    expect(guion.cierre.llamado).toBe("Escríbenos por WhatsApp");
+    expect(avisos).toEqual([]);
+    expect(pedidos).toHaveLength(1);
+  });
+  it("lo dudoso no se borra: se avisa", async () => {
+    const { guion: s } = (await appDePrueba(env)).ctx.services;
+    responder(() => respuesta("Mira (y sin cables)", "Con [producto] listo.", "[música]"));
+    const { guion, avisos } = await s.escribirGuion({ brief, tematica: "crochet", clips: 3 });
+    expect(guion.escenas.map((e) => e.voz)).toEqual(["Mira (y sin cables)", "Con [producto] listo.", ""]);
+    expect(avisos).toEqual(["Escena 3: no tiene nada que decir.", expect.stringContaining("«(y sin cables)»"), expect.stringContaining("«[producto]»")]);
+  });
+  it.each(["Ojo: esto importa.", "Cuesta © poco", "Es *único*, ¿no?"])("limpiar conserva las palabras: %s", (v) =>
+    expect(limpiarVoz(v, ["Ana"])).toBe(v.replaceAll("*", "")));
   it("reparte la estructura sin perder momentos", () => {
     const e = ["gancho", "problema", "producto", "oferta"].map((objetivo) => ({ objetivo: objetivo as "gancho", instruccion: objetivo }));
     expect(repartirMomentos(e, 3).flatMap((m) => m.objetivos)).toEqual(["gancho", "problema", "producto", "oferta"]);
@@ -132,6 +187,27 @@ Llévala al trabajo. Lávala en un momento. ¡Pídela hoy!`;
   });
 });
 
+describe("títulos en un guion propio", () => {
+  it.each([
+    ["Escena 1: ¿Cansado?\n\nEscena 2 (4 s) - Prueba Licuamás.\n\n**Escena 3:** Pídela hoy.", 3, ["¿Cansado?", "Prueba Licuamás.", "Pídela hoy."]],
+    ["ESCENA 1\n¿Cansado?\n\nESCENA 2\nPrueba Licuamás.\n\nCTA\nPídela.", 3, ["¿Cansado?", "Prueba Licuamás.", "Pídela."]],
+    ["1. ¿Cansado?\n2. Prueba esto.\n3. Pídela.", 3, ["¿Cansado?", "Prueba esto.", "Pídela."]],
+    ["1. ¿Cansado? 2. Prueba esto. 3. Pídela.", 3, ["¿Cansado?", "Prueba esto.", "Pídela."]],
+    ["Hola a todos.\n\n---\n\nPrueba.\n\n🔥🔥\n\nPídela 🔥", 3, ["Hola a todos.", "Prueba.", "Pídela"]],
+    ["Gancho: ¿Cansado?\nProblema: Pierdes tiempo.\nCTA: Pídela.", 3, ["¿Cansado?", "Pierdes tiempo.", "Pídela."]],
+    ["Cuesta S/ 99 hoy", 3, ["Cuesta", "S/ 99", "hoy"]],
+    ["Cuesta Bs. 50 hoy", 6, ["Cuesta", "Bs. 50", "hoy"]],
+    ["Oferta: dos por uno.\nTengo\n50. Y más.", 1, ["Oferta: dos por uno. Tengo 50. Y más."]],
+    ["CTA\n\n---", 3, []],
+  ])("%j", (texto, clips, esperado) => expect(dividirTexto(texto, clips)).toEqual(esperado));
+  it("el servicio los acepta y rechaza un texto que solo tiene títulos", async () => {
+    const { guion: s } = (await appDePrueba(env)).ctx.services;
+    const { guion } = await s.guionPropio({ brief, tematica: "crochet", texto: "Escena 1: ¿Cansado?\n\n---\n\nCTA: Pídela.", clips: 2 });
+    expect(guion.escenas.map((e) => e.voz)).toEqual(["¿Cansado?", "Pídela."]);
+    await expect(s.guionPropio({ brief, tematica: "crochet", texto: "CTA", clips: 3 })).rejects.toThrow("vacío");
+  });
+});
+
 describe("avisos", () => {
   const base = Guion.parse(ejemplo);
   const avisos = (voz: string, b: Partial<Brief> = {}, fuentes?: string[]) =>
@@ -140,13 +216,28 @@ describe("avisos", () => {
   it("detecta lo que no cabe en el guion real de la prueba", () => {
     expect(avisosDeGuion(base, brief).filter((a) => /^Escena \d: tiene/.test(a))).toHaveLength(6);
   });
-  it.each(["Baja 5 kilos", "El 90% lo prefiere", "Listo en tres minutos", "Más de mil clientes", "Cuesta ciento veinte"])("cifra inventada: %s", (v) => expect(avisos(v)).toHaveLength(1));
+  it.each(["Trae 5 kilos", "El 5 por ciento", "Dos millones de clientes", "Más de 2 millones lo usan", "Medio millón de ventas", "Millones de personas", "El 90% lo prefiere", "Listo en tres minutos", "Más de mil clientes", "Cuesta ciento veinte"])("cifra inventada: %s", (v) => expect(avisos(v)).toHaveLength(1));
   it.each(["Caben cuatrocientos mililitros", "Día 7: todo peor", "Día siete: todo peor", "Una sola vez y listo", "Mil gracias a los dos"])("sin aviso: %s", (v) => expect(avisos(v)).toEqual([]));
   it("el precio solo vale si se muestra", () => {
     const precio = { precio: "S/ 1,059.90" };
     expect(avisos("Cuesta 1059.90", precio)[0]).toContain("pediste no mostrarlo");
     expect(avisos("Son mil cincuenta y nueve soles", { precio: "S/ 1,059", mostrarPrecio: true })).toEqual([]);
     expect(avisos("Vale 77 soles", {}, ["dice 77"])).toEqual([]);
+  });
+  it("reconoce un precio en millones dicho con letras", () => {
+    const b = { ...brief, precio: "$1.290.000", mostrarPrecio: true };
+    expect(revisarTexto("E", "Un millón doscientos noventa mil pesos", b)).toEqual([]);
+    expect(revisarTexto("E", "Un millón trescientos mil pesos", b)).toHaveLength(1);
+    expect(revisarTexto("E", "Cuesta 290 pesos", b)).toHaveLength(1);
+    expect(["2 millones", "50 mil", "1,5 millones", "dos mil millones"].map((t) => cifras(t).map((c) => c.valores))).toEqual([[[2e6]], [[5e4]], [[1.5e6]], [[2e9]]]);
+  });
+  it.each(["Garantizado: cura la gastritis.", "Elimina el insomnio", "Adelgaza sin esfuerzo", "Alivia tus dolores de espalda", "Baja de peso"])("promesa de salud: %s", (v) =>
+    expect(avisos(v)).toEqual([expect.stringContaining("salud")]));
+  it.each(["No cura la gastritis", "Comida sana para ti", "Procura llegar temprano", "Elimina el dolor de cabeza de cocinar", "Quita las manchas"])("no es promesa de salud: %s", (v) => expect(avisos(v)).toEqual([]));
+  it("distingue el español de otros idiomas", () => {
+    for (const t of ["Are you tired of this?", "Você não precisa mais disso", "Это работает"]) expect(noEsEspanol(t)).toBe(true);
+    for (const t of ["Órale.", "Compra ya", "Licuamás Pro Max USB", "Tu look de hoy, free style", "Carga rápida"]) expect(noEsEspanol(t)).toBe(false);
+    expect(noEsEspanol("The You Shop: pídelo", "The You Shop")).toBe(false);
   });
   it("lee cantidades en letras", () => {
     expect(cifras("treinta y cinco, dos mil quinientos, ciento cuatro y veintidós").map((c) => c.valores[0])).toEqual([35, 2500, 104, 22]);
@@ -171,6 +262,18 @@ describe("ajustar", () => {
     expect(nuevo.escenas[1]!.voz).not.toBe(guion.escenas[1]!.voz);
     expect([nuevo.escenas[0]!.voz, nuevo.escenas[3]!.voz, nuevo.copy]).toEqual([guion.escenas[0]!.voz, guion.escenas[3]!.voz, guion.copy]);
   });
+  it("corrige o avisa si cambia la cantidad de escenas sin que la nota lo pida", async () => {
+    const { guion: s } = (await appDePrueba(env)).ctx.services;
+    const { guion } = await s.escribirGuion({ brief, tematica: "crochet", clips: 6 });
+    const pedidos = responder(() => respuesta("Hola.", "Adiós."));
+    const orden = async (nota: string) => (await s.ajustarGuion({ brief, guion, nota })).avisos.filter((a) => a.includes("escenas"));
+    expect(await orden("Quita la palabra hola en la escena 2")).toEqual([expect.stringContaining("de 6 a 2 escenas")]);
+    expect(pedidos).toHaveLength(2);
+    expect(await orden("Déjalo en 2 escenas")).toEqual([]);
+    expect(pedidos).toHaveLength(3);
+  });
+  it.each(["Agrega una escena con la caja", "quita las dos últimas escenas", "Une la escena 2 con la 3", "que tenga 5 escenas", "menos escenas", "La escena 4 sobra", "sin la escena 3", "Pon otra escena al final"])("pide otra cantidad: %s", (n) => expect(pideOtraCantidad(n)).toBe(true));
+  it.each(["Haz la escena 2 más alegre", "Quita la palabra hola de la escena 2", "La escena más corta", "Agrega el precio en la escena 3", "Las dos escenas del medio, más lentas"])("no pide otra cantidad: %s", (n) => expect(pideOtraCantidad(n)).toBe(false));
   it("una escena que queda sin voz pasa a muda", async () => {
     const { guion: s } = (await appDePrueba(env)).ctx.services;
     const { guion } = await s.escribirGuion({ brief, tematica: "crochet", clips: 3 });

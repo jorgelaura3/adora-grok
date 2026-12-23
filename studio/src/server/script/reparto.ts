@@ -1,10 +1,25 @@
 // Reparte textos y momentos del relato entre las escenas, sin IA.
 import type { Tematica } from "../../shared/catalog.ts";
 import type { Escena } from "../../shared/schemas.ts";
+import { EMOJI } from "./limpieza.ts";
 
 export const palabras = (t: string) => t.split(/\s+/).filter((p) => /[\p{L}\p{N}]/u.test(p));
 export const normalizar = (t: string) => t.replace(/\s+/g, " ").trim();
-const largo = (t: string) => t.split(/\s+/).length;
+
+const MONEDA = /^(?:S\/\.?|(?:US|R|MX)?\$|Bs\.?|€)$/i;
+/** Unidades que no se separan: "S/ 99" es una, y un signo suelto va con su vecino. */
+function piezas(texto: string): string[] {
+  const salida: string[] = [];
+  let unir = false;
+  for (const p of texto.split(/\s+/).filter(Boolean)) {
+    const signo = !/[\p{L}\p{N}]/u.test(p);
+    if (salida.length && (unir || (signo && !MONEDA.test(p) && !/^[¿¡«“"(]+$/.test(p)))) salida[salida.length - 1] += ` ${p}`;
+    else salida.push(p);
+    unir = MONEDA.test(p) || (signo && salida.at(-1) === p);
+  }
+  return salida;
+}
+const largo = (t: string) => piezas(t).length;
 
 export interface Momento { numero: number; objetivos: Escena["objetivo"][]; instruccion: string }
 
@@ -27,13 +42,13 @@ export function repartirMomentos(estructura: Tematica["estructura"], escenas: nu
   });
 }
 
-const ABREVIATURA = /(?:^|\s)(?:S\/|Sr|Sra|Dr|Dra|Ud|Uds|aprox|Av)\.$/i;
+const ABREVIATURA = /(?:^|\s)(?:S\/|Sr|Sra|Dr|Dra|Ud|Uds|aprox|Av|Bs)\.$/i;
 
 function frases(texto: string): string[] {
   const salida: string[] = [];
   for (const trozo of texto.split(/\n+|(?<=[.!?…]["»”')]*)\s+/)) {
     const previa = salida.at(-1);
-    if (previa && ABREVIATURA.test(previa)) salida[salida.length - 1] = `${previa} ${normalizar(trozo)}`;
+    if (previa && trozo.trim() && (ABREVIATURA.test(previa) || !/[\p{L}\p{N}]/u.test(trozo))) salida[salida.length - 1] = `${previa} ${normalizar(trozo)}`;
     else if (trozo.trim()) salida.push(normalizar(trozo));
   }
   return salida;
@@ -41,7 +56,7 @@ function frases(texto: string): string[] {
 
 /** Corta en dos por la coma más cercana al centro o, si no hay, por la palabra del medio. */
 function partir(texto: string): [string, string] {
-  const p = texto.split(" ");
+  const p = piezas(texto);
   const cortes = p.map((_, i) => i).slice(1);
   const comas = cortes.filter((i) => /[,;:]$/.test(p[i - 1]!));
   const lejos = (i: number) => Math.abs(i - p.length / 2);
@@ -49,7 +64,7 @@ function partir(texto: string): [string, string] {
   return [p.slice(0, corte).join(" "), p.slice(corte).join(" ")];
 }
 
-/** Junta frases seguidas en `n` grupos con una cantidad de palabras parecida. Requiere al menos `n` palabras. */
+/** Junta frases seguidas en `n` grupos con una cantidad de palabras parecida. Requiere al menos `n` piezas. */
 function agrupar(texto: string, n: number): string[] {
   const u = frases(texto);
   while (u.length < n) {
@@ -79,12 +94,42 @@ function agrupar(texto: string, n: number): string[] {
 
 const MAX_ESCENAS = 15;
 
+const NUM = "(?:\\d{1,2}|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)";
+const TITULO = `(?:(?:escena|toma|plano|clip|parte)\\s*(?:n[º°.]\\s*)?${NUM}|cta|hook|gancho|llamado(?: a la acci[oó]n)?|narradora?|narrador|voz(?: en off)?|locutora?)`;
+/** Palabras que también pueden ser parte de la venta ("Oferta: dos por uno"). */
+const AMBIGUO = "(?:intro(?:ducci[oó]n)?|problema|soluci[oó]n|producto|beneficios?|resultados?|oferta|cierre|guion|gui[oó]n)";
+const NOTA = "(?:\\s*[([][^)\\]]*[)\\]])?";
+const SOLA = new RegExp(`^(?:${TITULO}|${AMBIGUO})${NOTA}\\s*[:.–—-]*$`, "iu");
+const DELANTE = (que: string) => new RegExp(`^${que}${NOTA}(?:\\s*:\\s*|\\s*[.)–—-]+\\s+|\\s+(?=[¿¡«"“]))`, "iu");
+const CON_TITULO = DELANTE(TITULO), CON_AMBIGUO = DELANTE(AMBIGUO);
+const NUMERADA = /^(\d{1,2})\s*(?:[.)]\s*-?|-)(?:\s+|$)/;
+
+/** Párrafos que se pronuncian: sin separadores, numeración, emojis ni títulos como "Escena 1:" o "CTA". */
+export function parrafosHablados(texto: string): string[] {
+  const lineas = texto.replace(EMOJI, "").replace(/([.!?…]["»”')]*)[^\S\n]+(?=\d{1,2}[.)]\s+[\p{Lu}¿¡])/gu, "$1\n").split(/\r?\n/)
+    .map((l) => normalizar(l.replace(/\*\*|__/g, "").replace(/^\s*(?:#{1,6}|[-–—•*>])\s+/, "")));
+  const conTitulo = lineas.filter((l) => SOLA.test(l) || CON_TITULO.test(l) || CON_AMBIGUO.test(l)).length;
+  const parrafos: string[][] = [[]];
+  const cortar = () => { if (parrafos.at(-1)!.length) parrafos.push([]); };
+  let siguiente = 1;
+  for (let l of lineas) {
+    // Solo es numeración si va en orden desde 1; "50. " a mitad de un texto no lo es.
+    const n = NUMERADA.exec(l);
+    if (n && Number(n[1]) === siguiente) { siguiente++; l = l.slice(n[0].length); cortar(); }
+    if (!/[\p{L}\p{N}]/u.test(l) || SOLA.test(l)) { cortar(); continue; }
+    for (const re of conTitulo > 1 ? [CON_TITULO, CON_AMBIGUO, CON_TITULO] : [CON_TITULO, CON_TITULO])
+      if (re.test(l)) { l = l.replace(re, ""); cortar(); }
+    if (l) parrafos.at(-1)!.push(l);
+  }
+  return parrafos.filter((p) => p.length).map((p) => p.join("\n"));
+}
+
 /**
- * Divide un guion propio sin tocar sus palabras. Una línea en blanco siempre corta escena:
+ * Divide un guion propio sin tocar sus palabras. Una línea en blanco o un título siempre cortan escena:
  * si hay menos párrafos que `clips` se subdividen, y si hay más se respetan (hasta 15).
  */
 export function dividirTexto(texto: string, clips: number): string[] {
-  const parrafos = texto.trim().split(/\r?\n[^\S\n]*\n\s*/);
+  const parrafos = parrafosHablados(texto);
   if (parrafos.length > MAX_ESCENAS) return agrupar(parrafos.join("\n"), MAX_ESCENAS);
   const partes = parrafos.map((t) => ({ t, n: 1 }));
   for (let faltan = clips - partes.length; faltan > 0; faltan--) {
