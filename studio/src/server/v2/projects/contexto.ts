@@ -191,11 +191,11 @@ export function medidas({ segundosPorEscena: [min, max] }: Pick<Formato, "segund
 }
 
 /** El servicio de guiones trabaja con temáticas; un formato se le presenta como una. */
-export function comoTematica(catalogo: ServicioCatalogo, { formato, opciones }: DatosProyecto): Tematica {
+export function comoTematica(catalogo: ServicioCatalogo, { formato, opciones }: DatosProyecto, enOff = formato === "voz-en-off"): Tematica {
   const f = catalogo.formato(formato);
   const elegidas = (...grupos: Formato["opciones"]) =>
     grupos.flatMap((g) => (opciones[g] ? [catalogo.opcion(g, opciones[g]).prompt] : [])).filter(Boolean).join(" ");
-  const hablan = f.personas > 0 && f.id !== "voz-en-off";
+  const hablan = f.personas > 0 && !enOff;
   const quien = !hablan ? "" : f.personas === 1
     ? "Habla una sola persona en todo el video, con el mismo nombre en cada `hablante`."
     : "Hablan dos personas que se responden: usa siempre los mismos dos nombres en `hablante`.";

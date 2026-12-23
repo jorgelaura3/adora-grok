@@ -4,6 +4,7 @@ import { z } from "zod";
 import { Guion } from "../../../shared/schemas.ts";
 import type { Ctx } from "../../contracts.ts";
 import { avisosDeGuion, conTiempos } from "../../script/revision.ts";
+import { guiaDeReferencia } from "../trend/referencia.ts";
 import { agregado, comoTematica, conHechos, crearRevisor, medidas, seccionEstrategia, supuestosEnGuion } from "./contexto.ts";
 import { error } from "./errores.ts";
 import { ORDEN, type AnguloProyecto, type DefinicionPaso, type GuionesProyecto, type GuionProyecto, type Proyecto, type VistaProyecto } from "./tipos.ts";
@@ -24,8 +25,9 @@ function preparar(ctx: Ctx, p: Proyecto) {
   const estrategia = p.leer("estrategia")!;
   const formato = catalogo.formato(p.datos.formato);
   const brief = conHechos(p.datos.brief, estrategia);
-  const tematica = comoTematica(catalogo, p.datos);
-  const { clips, segundosPorEscena } = medidas(formato, p.datos.duracion);
+  const guia = guiaDeReferencia(ctx, p.datos, brief);
+  const tematica = guia?.tematica ?? comoTematica(catalogo, p.datos);
+  const { clips, segundosPorEscena } = guia ?? medidas(formato, p.datos.duracion);
   const propuestos = p.leer("angulos")?.propuestos ?? [], elegidos = p.leer("angulos")?.elegidos ?? [];
   const extra = seccionEstrategia(estrategia);
   const supuestos = (g: Guion, fuentes: string[]) => supuestosEnGuion(g, crearRevisor(estrategia, p.datos.brief, fuentes));
@@ -36,16 +38,22 @@ function preparar(ctx: Ctx, p: Proyecto) {
       ...(tematica.tipoEscena === "dialogo" && formato.personas === 2 && voces.size !== 2 ? [`Personas: hablan ${voces.size} y en este formato conversan 2.`] : []),
     ];
   };
+  /** Lo que repite del video de referencia, si el formato sigue uno. */
+  const copias = (id: string, fuentes: string[]) => (g: Guion) => {
+    // El ángulo lo eligió la persona: tampoco cuenta como copia.
+    const { nombre = "", motivacion = "", gancho = "", situacion = "" } = propuestos.find((a) => a.id === id) ?? {};
+    return guia?.comparar(g, [nombre, motivacion, gancho, situacion, ...fuentes]) ?? { graves: [], dudas: [] };
+  };
   return {
-    brief, tematica, clips, segundosPorEscena, extra, supuestos, propios,
+    guia, copias, brief, tematica, clips, segundosPorEscena, extra, supuestos, propios,
     angulos: elegidos.map((id) => propuestos.find((a) => a.id === id)!),
     /** Con una sola persona, la IA a veces le cambia el nombre entre escenas. */
     unaVoz(g: Guion): Guion {
       const quien = g.escenas.find((e) => e.voz)?.hablante;
       return normalizar(formato.personas === 1 && quien ? { ...g, escenas: g.escenas.map((e) => ({ ...e, hablante: quien })) } : g);
     },
-    avisos: (g: Guion, fuentes: string[]) => [...avisosDeGuion(g, brief, { segundosPorEscena, fuentes }), ...propios(fuentes)(g), ...supuestos(g, fuentes).dudosos],
-    huella: (a: AnguloProyecto) => resumir(brief, tematica, clips, segundosPorEscena, extra, a),
+    avisos: (id: string, g: Guion, fuentes: string[]) => [...Object.values(copias(id, fuentes)(g)).flat(), ...avisosDeGuion(g, brief, { segundosPorEscena, fuentes }), ...propios(fuentes)(g), ...supuestos(g, fuentes).dudosos],
+    huella: (a: AnguloProyecto) => resumir(brief, tematica, clips, segundosPorEscena, extra, a, ...(guia ? [guia.clave] : [])),
   };
 }
 type Preparado = ReturnType<typeof preparar>;
@@ -95,6 +103,7 @@ export function pasoGuiones(ctx: Ctx): DefinicionPaso<"guiones"> {
       // El ángulo es una idea de la IA; de él solo son datos los trozos que escribió la persona.
       indicaciones: escrito.length ? `Datos que el vendedor escribió en el ángulo: ${escrito.join("; ")}` : undefined,
       revisar: c.propios(escrito),
+      ...(c.guia && { referencia: c.guia.referencia, comparar: c.copias(a.id, escrito) }),
     }, opts);
     const avisos = [...r.avisos, ...c.supuestos(r.guion, escrito).dudosos];
     return (antes, version) => colocar(antes, { id: a.id, version, guion: c.unaVoz(r.guion), avisos, escrito: [], huella }, c.angulos);
@@ -107,7 +116,7 @@ export function pasoGuiones(ctx: Ctx): DefinicionPaso<"guiones"> {
     const r = await servicio.ajustarGuion({
       brief: c.brief, guion: g.guion, nota, fuentes, segundosPorEscena: c.segundosPorEscena,
       extra: `# Formato del video\n${c.tematica.nombre}: ${c.tematica.resumen}${c.tematica.estiloVisual && ` ${c.tematica.estiloVisual}.`}\n\n${c.extra}`,
-      revisar: c.propios([...fuentes, nota]),
+      revisar: (x) => [...Object.values(c.copias(parte, [...fuentes, nota])(x)).flat(), ...c.propios([...fuentes, nota])(x)],
     }, opts);
     const avisos = [...r.avisos, ...c.supuestos(r.guion, [...fuentes, nota]).dudosos];
     return (antes, version) => colocar(antes, { ...buscar(antes, parte), version, guion: c.unaVoz(r.guion), avisos, escrito: [...g.escrito, nota], ajuste: { desde, nota } }, c.angulos);
@@ -129,7 +138,7 @@ export function pasoGuiones(ctx: Ctx): DefinicionPaso<"guiones"> {
       if (JSON.stringify(nuevo) === JSON.stringify(g.guion)) return antes!;
       const escrito = [...g.escrito, ...agregado(textos(g.guion), textos(nuevo))];
       const editado: GuionProyecto = { ...g, version, guion: nuevo, escrito };
-      return colocar(antes, { ...editado, avisos: c.avisos(nuevo, fuentesDe(c, editado)) }, c.angulos);
+      return colocar(antes, { ...editado, avisos: c.avisos(id, nuevo, fuentesDe(c, editado)) }, c.angulos);
     },
     /** Los que se dieron por buenos no se vuelven a escribir por cambiar otro ángulo. */
     alAprobar(p, { guiones }) {
@@ -140,7 +149,10 @@ export function pasoGuiones(ctx: Ctx): DefinicionPaso<"guiones"> {
       const c = preparar(ctx, p);
       const de = (a: AnguloProyecto) => guiones.find((g) => g.id === a.id);
       return {
-        faltan: c.angulos.filter((a) => !de(a)).map((a) => `Falta el guion de «${a.nombre}».`),
+        faltan: c.angulos.flatMap((a) => {
+          const g = de(a);
+          return g ? c.copias(a.id, fuentesDe(c, g))(g.guion).graves.map((x) => `«${a.nombre}», ${x}`) : [`Falta el guion de «${a.nombre}».`];
+        }),
         porAceptar: c.angulos.flatMap((a) => {
           const g = de(a);
           if (!g) return [];
