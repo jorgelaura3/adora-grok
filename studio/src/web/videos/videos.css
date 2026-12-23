@@ -24,6 +24,7 @@
 .vid-fecha { font-size: .87rem; }
 .vid-mas { display: block; margin: 20px auto 0; }
 
+.v1 h1, .vid-sub, .vid-dialogo { overflow-wrap: anywhere; }
 .vid-sub { margin: 0 0 18px; }
 .vid-detalle { display: grid; gap: 28px; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); align-items: start; }
 .vid-principal { display: grid; gap: 12px; position: sticky; top: 16px; }

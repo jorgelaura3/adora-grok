@@ -1,26 +1,18 @@
 import { useState, type FormEvent } from "react";
 import type { Escena as DatosEscena } from "../../shared/schemas.ts";
 import { Campo } from "../v1/campos.tsx";
+import { explicar, useEstimacion } from "./estimar.ts";
 
 export interface Cambio { voz?: string; queSeVe?: string }
 const OBJETIVO: Record<DatosEscena["objetivo"], string> = { gancho: "Gancho", problema: "Problema", producto: "Producto", resultado: "Resultado", oferta: "Oferta" };
 const conPalabras = (t: string) => /[\p{L}\p{N}]/u.test(t);
 
-/** Qué se hace otra vez y cuánto usa de Grok Bot, aproximado: una ejecución por imagen, revisión de imagen, clip o voz. */
-function costo(e: DatosEscena, { voz, queSeVe }: Cambio): string {
-  const narrada = e.tipo === "narrador";
-  if (voz === undefined && queSeVe === undefined) return "Cambia un texto para poder guardar.";
-  if (voz === undefined) return "Se harán otra vez la imagen y el clip de esta escena: unas 3 ejecuciones de Grok Bot, o más si la imagen necesita correcciones.";
-  if (queSeVe === undefined) return narrada
-    ? "Se grabará otra vez solo esta frase, con la misma voz; el tono puede variar un poco. Si dura distinto, también se hará otro clip: 1 o 2 ejecuciones de Grok Bot."
-    : "Se hará otro clip de esta escena con el texto nuevo: 1 ejecución de Grok Bot.";
-  return narrada ? "Se harán otra vez la voz, la imagen y el clip de esta escena: unas 4 ejecuciones de Grok Bot, o más si la imagen necesita correcciones." : "Se harán otra vez la imagen y el clip de esta escena: unas 3 ejecuciones de Grok Bot, o más si la imagen necesita correcciones.";
-}
-
-export function Escena({ e, imagenKey, clipKey, editable, ocupado, error, alCambiar, alRehacer }: {
-  e: DatosEscena; imagenKey?: string; clipKey?: string; editable: boolean; ocupado: boolean; error?: string;
+export function Escena({ e, ruta, imagenKey, clipKey, editable, ocupado, error, alCambiar, alRehacer, alDesactualizado }: {
+  e: DatosEscena; /** De la escena en la API. */ ruta: string; imagenKey?: string; clipKey?: string; editable: boolean; ocupado: boolean; error?: string;
   /** Devuelve true si el cambio se aceptó. */
   alCambiar(cambio: Cambio): Promise<boolean>; alRehacer(que: "imagen" | "clip"): void;
+  /** El servidor dice que el video ya no está como se ve aquí. */
+  alDesactualizado(): void;
 }) {
   const [borrador, setBorrador] = useState<{ voz: string; queSeVe: string }>();
   const id = `escena-${e.numero}`;
@@ -30,6 +22,9 @@ export function Escena({ e, imagenKey, clipKey, editable, ocupado, error, alCamb
   } : {};
   const errorVoz = cambio.voz !== undefined && !conPalabras(cambio.voz) ? "Escribe lo que se dice." : undefined;
   const errorVe = cambio.queSeVe === "" ? "Describe lo que se ve." : undefined;
+
+  const hayCambio = !!Object.keys(cambio).length && !errorVoz && !errorVe;
+  const { estimacion, error: sinEstimar, calculando } = useEstimacion(ruta, "PATCH", editable && hayCambio ? cambio : null, alDesactualizado);
 
   async function guardar(ev: FormEvent) {
     ev.preventDefault();
@@ -49,10 +44,13 @@ export function Escena({ e, imagenKey, clipKey, editable, ocupado, error, alCamb
           <form className="v1-edicion" noValidate onSubmit={(ev) => void guardar(ev)}>
             {hablada && <Campo id={`${id}-voz`} etiqueta="Qué se dice" filas={3} max={900} valor={borrador.voz} error={errorVoz} autoFocus alCambiar={(voz) => setBorrador({ ...borrador, voz })} />}
             <Campo id={`${id}-ve`} etiqueta="Qué se ve" filas={4} max={2000} valor={borrador.queSeVe} error={errorVe} autoFocus={!hablada} alCambiar={(queSeVe) => setBorrador({ ...borrador, queSeVe })} />
-            <p role="status" className="muted">{costo(e, cambio)}</p>
+            <div role="status" className="muted">
+              {estimacion ? explicar(estimacion, e.numero, { imagen: cambio.queSeVe !== undefined, voz: cambio.voz !== undefined }).map((t) => <p key={t}>{t}</p>)
+                : <p>{calculando ? "Calculando qué hay que rehacer…" : sinEstimar ?? (!errorVoz && !errorVe && "Cambia un texto para poder guardar.")}</p>}
+            </div>
             {error && <p role="alert" className="error">{error}</p>}
             <div className="row">
-              <button className="primary" disabled={ocupado || !!errorVoz || !!errorVe || !Object.keys(cambio).length}>{ocupado ? "Guardando…" : "Guardar y rehacer"}</button>
+              <button className="primary" disabled={ocupado || !hayCambio || calculando}>{ocupado ? "Guardando…" : "Guardar y rehacer"}</button>
               <button type="button" disabled={ocupado} onClick={() => setBorrador(undefined)}>Descartar</button>
             </div>
           </form>

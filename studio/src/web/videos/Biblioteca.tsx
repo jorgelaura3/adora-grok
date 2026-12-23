@@ -30,7 +30,8 @@ export function Biblioteca() {
       siguiente = r.siguiente;
     } while (siguiente && videos.length < cuantos);
     return { videos, siguiente, cuantos };
-  }, ({ videos }) => videos.some((v) => !terminado(v)));
+    // Con un filtro, lo que falta por entrar no está en la lista: hay que seguir preguntando.
+  }, ({ videos }) => !!filtro || videos.some((v) => !terminado(v)));
 
   const activos = datos?.videos.filter((v) => !terminado(v)).length ?? 0;
   const cargandoMas = !!datos && datos.cuantos < cuantos;

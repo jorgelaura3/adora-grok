@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { api } from "../api.ts";
+import { api, ApiError } from "../api.ts";
 import { useAccion, useSeguir } from "../v1/seguir.ts";
 import { anguloDe, Avance, Avisos, enlaceDescarga, terminado, useTemas, type Video } from "../v1/video.tsx";
 import { fecha } from "./Biblioteca.tsx";
 import { Escena } from "./Escena.tsx";
+import { explicar, useEstimacion } from "./estimar.ts";
 import { Confirmar, Copiable } from "./partes.tsx";
 
 type Pregunta = { que: "borrar" } | { que: "imagen" | "clip"; numero: number };
@@ -13,13 +14,16 @@ export function Detalle() {
   const { id = "" } = useParams();
   const navegar = useNavigate();
   const tema = useTemas();
-  const { datos: v, aviso, noExiste, poner } = useSeguir(id, (signal) => api<Video>(`/videos/${id}`, { signal }), (x) => !terminado(x));
+  const { datos: v, aviso, noExiste, poner, recargar } = useSeguir(id, (signal) => api<Video>(`/videos/${id}`, { signal }), (x) => !terminado(x));
   const accion = useAccion();
   const [pregunta, setPregunta] = useState<Pregunta>();
   const estado = useRef<HTMLElement>(null);
   /** Tras pedir un cambio, el foco va a donde se ve cómo avanza: el botón usado ya no está. */
   const [enfocar, setEnfocar] = useState(0);
   useEffect(() => { if (enfocar) estado.current?.focus(); }, [enfocar]);
+
+  const rehacer = pregunta && pregunta.que !== "borrar" ? pregunta : undefined;
+  const { estimacion, error: sinEstimar, calculando } = useEstimacion(`/videos/${id}/escenas/${rehacer?.numero}/rehacer`, "POST", rehacer ? { que: rehacer.que } : null, recargar);
 
   if (noExiste && accion.en !== "borrar") return (
     <div className="v1"><h1>No encontramos este video</h1><p>Puede que se haya borrado. <Link to="/videos">Ver mis videos</Link></p></div>
@@ -30,7 +34,11 @@ export function Detalle() {
   const enviar = (en: string, ruta: string, body?: unknown, method = "POST") => {
     let bien = false;
     return accion.hacer(en, async () => {
-      const nuevo = await api<Video>(`/videos/${id}${ruta}`, { method, body });
+      const nuevo = await api<Video>(`/videos/${id}${ruta}`, { method, body }).catch((e) => {
+        // El video cambió desde otra ventana: se muestra cómo está ahora.
+        if (e instanceof ApiError && e.status === 409) recargar();
+        throw e;
+      });
       poner(() => nuevo);
       setPregunta(undefined);
       setEnfocar((n) => n + 1);
@@ -69,7 +77,7 @@ export function Detalle() {
                   ? <button type="button" disabled={accion.activa} onClick={() => void enviar("estado", "/cancelar")}>{v.videoKey ? "Cancelar el cambio" : "Cancelar"}</button>
                   : <button type="button" className="primary" disabled={accion.activa} onClick={() => void enviar("estado", "/reintentar")}>{v.estado === "cancelado" ? "Continuar" : "Intentar otra vez"}</button>}
               </div>
-              {errorDe("estado") && <p role="alert" className="error">{errorDe("estado")}</p>}
+              {accion.error && (accion.en === "estado" || (enCurso && accion.en?.startsWith("escena-"))) && <p role="alert" className="error">{accion.error}</p>}
             </section>
           )}
           {v.videoKey && (
@@ -98,7 +106,7 @@ export function Detalle() {
                   {guion.escenas.map((e) => {
                     const piezas = v.escenas.find((x) => x.numero === e.numero);
                     return (
-                      <Escena key={e.numero} e={e} imagenKey={piezas?.imagenKey} clipKey={piezas?.clipKey} editable={editable} ocupado={accion.activa} error={errorDe(`escena-${e.numero}`)}
+                      <Escena key={e.numero} e={e} ruta={`/videos/${id}/escenas/${e.numero}`} alDesactualizado={recargar} imagenKey={piezas?.imagenKey} clipKey={piezas?.clipKey} editable={editable} ocupado={accion.activa} error={errorDe(`escena-${e.numero}`)}
                         alCambiar={(cambio) => enviar(`escena-${e.numero}`, `/escenas/${e.numero}`, cambio, "PATCH")}
                         alRehacer={(que) => { accion.olvidar(); setPregunta({ que, numero: e.numero }); }} />
                     );
@@ -124,10 +132,12 @@ export function Detalle() {
         </Confirmar>
       ) : (
         <Confirmar titulo={pregunta.que === "imagen" ? `¿Crear otra imagen para la escena ${pregunta.numero}?` : `¿Crear otro clip para la escena ${pregunta.numero}?`}
-          boton={pregunta.que === "imagen" ? "Crear imagen y clip" : "Crear clip"} ocupado={accion.activa} error={errorDe("rehacer")} alCerrar={() => setPregunta(undefined)}
+          boton={pregunta.que === "imagen" ? "Crear imagen y clip" : "Crear clip"} ocupado={accion.activa} espera={calculando} error={errorDe("rehacer") ?? sinEstimar} alCerrar={() => setPregunta(undefined)}
           alConfirmar={() => void enviar("rehacer", `/escenas/${pregunta.numero}/rehacer`, { que: pregunta.que })}>
-          <p>{pregunta.que === "imagen" ? "También se anima de nuevo, porque el clip sale de la imagen. Usa unas 3 ejecuciones de Grok Bot, o más si la imagen necesita correcciones." : "Se anima otra vez la misma imagen. Usa 1 ejecución de Grok Bot, más o menos."}</p>
-          {v.error && <p>Si lo que no salió fue un cambio del guion, también se intentará otra vez y puede usar algunas más.</p>}
+          <p>{pregunta.que === "imagen" ? "También se anima de nuevo, porque el clip sale de la imagen." : "Se anima otra vez la misma imagen."}</p>
+          <div role="status">
+            {estimacion ? explicar(estimacion, pregunta.numero, { imagen: pregunta.que === "imagen", voz: false }).map((t) => <p key={t}>{t}</p>) : calculando && <p>Calculando qué hay que rehacer…</p>}
+          </div>
           <p>El video actual sigue disponible hasta que el nuevo esté listo.</p>
         </Confirmar>
       ))}

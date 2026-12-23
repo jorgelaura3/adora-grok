@@ -29,14 +29,14 @@ test("ver el avance, descargar, copiar, rehacer una escena, editar un texto y bo
   await page.goto("/videos");
   const tarjeta = page.getByRole("listitem").filter({ hasText: marca });
   await expect(tarjeta.getByRole("progressbar")).toBeVisible();
+  // En «Listos» para que los pedidos de otras pruebas no la saquen de la primera página.
+  await page.getByRole("button", { name: "Listos" }).click();
   await expect(tarjeta.getByText("Listo", { exact: true })).toBeVisible({ timeout: 40_000 });
   await expect(tarjeta.locator("img")).toHaveJSProperty("complete", true);
-  await page.getByRole("button", { name: "Listos" }).click();
-  await expect(tarjeta).toBeVisible();
   await page.getByRole("button", { name: "Con error" }).click();
   await expect(page).toHaveURL(/estado=fallido/);
   await expect(tarjeta).toHaveCount(0);
-  await page.getByRole("button", { name: "Todos" }).click();
+  await page.getByRole("button", { name: "Listos" }).click();
   await tarjeta.getByRole("link").click();
   await expect(page).toHaveURL(`/videos/${id}`);
 
@@ -55,7 +55,7 @@ test("ver el avance, descargar, copiar, rehacer una escena, editar un texto y bo
 
   // Rehacer: avisa el costo, un doble clic lo pide una vez y el video anterior sigue a la vista.
   const envios: string[] = [];
-  page.on("request", (r) => { if (r.method() !== "GET") envios.push(`${r.method()} ${new URL(r.url()).pathname.split("/").slice(4).join("/")}`); });
+  page.on("request", (r) => { if (r.method() !== "GET" && !r.url().includes("estimar=")) envios.push(`${r.method()} ${new URL(r.url()).pathname.split("/").slice(4).join("/")}`); });
   await escena(page, 2).getByRole("button", { name: "Otro clip" }).click();
   const dialogo = page.getByRole("dialog");
   await expect(dialogo).toContainText("1 ejecución de Grok Bot");
@@ -87,7 +87,7 @@ test("ver el avance, descargar, copiar, rehacer una escena, editar un texto y bo
   await expect(page.getByText("Escribe lo que se dice.")).toBeVisible();
   const nuevo = "Pídela hoy y recíbela en tu casa sin pagar el envío, así de fácil y sin complicarte la mañana";
   await texto.fill(nuevo);
-  await expect(page.getByText("solo esta frase")).toBeVisible();
+  await expect(page.getByText("Se vuelve a hacer la voz de esta escena.")).toBeVisible();
   await guardar.dblclick();
   await expect(estado).toBeFocused();
   await expect(escena(page, 3)).toContainText(nuevo);
@@ -129,10 +129,17 @@ test("un cambio que no sale conserva el video, explica el motivo y se corrige ed
   const ve = page.getByRole("textbox", { name: "Qué se ve" });
   await escena(page, 1).getByRole("button", { name: "Editar" }).click();
   await ve.fill("Una mesa [[fallo]]");
-  await expect(page.getByText("unas 3 ejecuciones")).toBeVisible();
+  await expect(page.getByText("Unas 3 ejecuciones")).toBeVisible();
   await page.getByRole("button", { name: "Guardar y rehacer" }).click();
   await expect(page.getByText(/video anterior sigue disponible\. .*imagen de la escena 1.*fallo simulado/)).toBeVisible({ timeout: 20_000 });
   await expect(player(page, marca)).toHaveAttribute("src", src);
+
+  // Otra escena arrastra el cambio que quedó a medias, y se avisa antes de guardar.
+  await escena(page, 2).getByRole("button", { name: "Editar" }).click();
+  await ve.fill("Una ventana abierta");
+  await expect(page.getByText("También se aplican cambios anteriores que no se terminaron: escena 1.")).toBeVisible();
+  await expect(page.getByText("Unas 6 ejecuciones")).toBeVisible();
+  await page.getByRole("button", { name: "Descartar" }).click();
 
   await escena(page, 1).getByRole("button", { name: "Editar" }).click();
   await ve.fill("Una mesa de madera clara");
@@ -199,4 +206,44 @@ test("cabe en un teléfono y en escritorio, claro y oscuro", async ({ page }) =>
     await cabe(page);
     await foto("dialogo");
   }
+});
+
+test("con un filtro, lo que termina aparece sin recargar; una pestaña atrasada muestra el avance", async ({ page }) => {
+  const marca = unica("Tarde");
+  await page.goto("/videos?estado=completado");
+  await expect(page.getByRole("status")).not.toContainText("Buscando");
+  // Todo lo que se ve ya está terminado cuando se crea este.
+  const [id] = await pedir(page, marca);
+  await expect(page.getByRole("link", { name: new RegExp(marca) })).toBeVisible({ timeout: 40_000 });
+  await page.getByRole("link", { name: new RegExp(marca) }).click();
+  await escena(page, 1).getByRole("button", { name: "Editar" }).click();
+  await page.getByRole("textbox", { name: "Qué se ve" }).fill("Una mesa verde");
+  const guardar = page.getByRole("button", { name: "Guardar y rehacer" });
+  await expect(guardar).toBeEnabled();
+  // Mientras tanto, desde otra pestaña.
+  expect((await page.request.patch(`/api/videos/${id}/escenas/3`, { data: { queSeVe: "Una mesa roja" } })).status()).toBe(200);
+  await guardar.click();
+  const estado = page.getByRole("region", { name: "Estado del video" });
+  await expect(estado.getByRole("progressbar")).toBeVisible();
+  await expect(estado.getByRole("alert")).toContainText("Hay un cambio en marcha");
+  // Lo escrito no se pierde.
+  await expect(page.getByRole("textbox", { name: "Qué se ve" })).toHaveValue("Una mesa verde", { timeout: 40_000 });
+  await expect(escena(page, 3)).toContainText("Una mesa roja");
+});
+
+test("un nombre larguísimo sin espacios cabe en 320 px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const marca = `Larga${Date.now()}${"ExtraordinariaLicuadora".repeat(3)}`;
+  const [id] = await pedir(page, marca, { angulos: [{ nombre: "SinEspacios".repeat(8), gancho: "Hola" }] });
+  await listo(page, id!);
+  await page.goto("/videos");
+  await expect(page.getByRole("link", { name: new RegExp(marca) })).toBeVisible();
+  await cabe(page);
+  await page.goto(`/videos/${id}`);
+  await expect(player(page, marca)).toBeVisible();
+  await cabe(page);
+  await page.getByRole("button", { name: "Borrar este video" }).click();
+  await cabe(page);
+  expect(await page.getByRole("dialog").evaluate((d) => d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().right <= innerWidth)).toBe(true);
+  if (process.env.CAPTURAS) await page.screenshot({ path: `${process.env.CAPTURAS}/largo-320.png` });
 });

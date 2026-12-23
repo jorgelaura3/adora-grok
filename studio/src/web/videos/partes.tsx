@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 /** Confirmación con el foco dentro; Escape y «Volver» la cierran sin hacer nada. */
-export function Confirmar({ titulo, children, boton, ocupado, error, alConfirmar, alCerrar }: {
-  titulo: string; children: ReactNode; boton: string; ocupado: boolean; error?: string; alConfirmar(): void; alCerrar(): void;
+export function Confirmar({ titulo, children, boton, ocupado, espera, error, alConfirmar, alCerrar }: {
+  titulo: string; children: ReactNode; boton: string; ocupado: boolean; /** Aún falta algo para poder confirmar. */ espera?: boolean; error?: string; alConfirmar(): void; alCerrar(): void;
 }) {
   const dialogo = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (!dialogo.current!.open) dialogo.current!.showModal(); }, []);
@@ -16,7 +16,7 @@ export function Confirmar({ titulo, children, boton, ocupado, error, alConfirmar
       {error && <p role="alert" className="error">{error}</p>}
       <div className="row">
         <button type="button" autoFocus disabled={ocupado} onClick={cerrar}>Volver</button>
-        <button type="button" className="primary" disabled={ocupado} onClick={alConfirmar}>{ocupado ? "Un momento…" : boton}</button>
+        <button type="button" className="primary" disabled={ocupado || espera} onClick={alConfirmar}>{ocupado ? "Un momento…" : boton}</button>
       </div>
     </dialog>
   );
