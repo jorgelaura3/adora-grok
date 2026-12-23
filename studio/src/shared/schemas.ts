@@ -87,6 +87,8 @@ export const ItemCarrito = z.object({
   guionPropio: z.string().max(2500).default(""),
   /** Clave del análisis del anuncio, solo para `clonar`. */
   referencia: z.string().optional(),
+  /** Id de `GET /api/estilos`; sin él, el de siempre. */
+  estilo: z.string().optional(),
 });
 export type ItemCarrito = z.infer<typeof ItemCarrito>;
 
