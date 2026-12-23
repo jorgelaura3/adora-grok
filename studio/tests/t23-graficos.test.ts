@@ -408,6 +408,19 @@ describe("todos los formatos", () => {
       expect(await s.ver(id)).toMatchObject({ estado: "fallido", error: expect.stringContaining(mensaje) });
     }
     expect(s.pedidos).toEqual([]);
+
+    // Al cambiar el archivo, lo que esperaba a la revisión anterior se pide de nuevo.
+    for (const formato of ["producto-solo", "explicado"]) {
+      const { proyectos } = s.ctx.services, id = await s.preparar(formato, { fotos: ["rota.png"] });
+      await s.producir(id);
+      await s.ctx.queue.idle(id);
+      const { datos } = proyectos.proyecto(id);
+      proyectos.volver(id, "datos");
+      proyectos.editar(id, "datos", { version: proyectos.ver(id).pasos[0]!.version, cambio: { ...datos, brief: { ...datos.brief, fotosProducto: [await foto(s, "buena.png")] } } });
+      for (const paso of ["datos", "estrategia", "angulos", "guiones"] as const) await proyectos.aprobar(id, paso, { version: proyectos.ver(id).pasos.find((x) => x.id === paso)!.version, aceptarAvisos: true });
+      await s.producir(id);
+      await s.terminar(id);
+    }
   });
 });
 

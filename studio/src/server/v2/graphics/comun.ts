@@ -55,6 +55,9 @@ const partesDe = ({ cierre }: Guion, escenas: EscenaGuion[]) => [
   ...(seDice(cierre.voz) ? [{ id: CIERRE, texto: cierre.voz }] : []),
 ];
 
+/** Un trabajo cancelado puede esperar a la revisión de un archivo que ya se cambió: retomarlo fallaría siempre. */
+const vale = (ctx: Ctx, id?: string) => !!id && ctx.queue.get(id)?.status !== "cancelado";
+
 /** Un solo pedido de voz para las escenas indicadas y el cierre. Lo que ya estaba grabado igual no se repite. */
 export function narrar(ctx: Ctx, p: PedidoProduccion, escenas: EscenaGuion[], { dependsOn, ...quienHabla }: {
   voz: string; /** Descripción de quien habla. */ quien?: string; dependsOn: string[];
@@ -62,11 +65,11 @@ export function narrar(ctx: Ctx, p: PedidoProduccion, escenas: EscenaGuion[], { 
   const locucion = { ...quienHabla, pais: p.proyecto.datos.brief.pais, motor: p.proyecto.motor }, voces: Voces = {};
   const nuevas = partesDe(p.guion, escenas).filter(({ id, texto }) => {
     const huella = resumir([texto, locucion]), previa = p.anterior?.voces?.[id];
-    voces[id] = { huella, jobId: previa?.huella === huella ? previa.jobId : "" };
+    voces[id] = { huella, jobId: previa?.huella === huella && vale(ctx, previa.jobId) ? previa.jobId : "" };
     return !voces[id].jobId;
   });
   if (!nuevas.length) return voces;
-  const narracionId = ctx.services.audio.encolarNarracion({ groupId: p.proyecto.id, clave: p.prefijo, partes: nuevas, dependsOn, ...locucion });
+  const narracionId = ctx.services.audio.encolarNarracion({ groupId: p.proyecto.id, clave: [p.prefijo, ...dependsOn].join(":"), partes: nuevas, dependsOn, ...locucion });
   for (const { id: parte } of nuevas)
     voces[parte]!.jobId = p.encolar({ type: TIPO_VOZ, key: `voz:${parte}:${narracionId}`, dependsOn: [narracionId], payload: { narracionId, parte } satisfies CargaVoz });
   return voces;
@@ -82,7 +85,7 @@ export function filmar(ctx: Ctx, p: PedidoProduccion, { dependsOn, ...comun }: P
     const imagen = resumir([pedido, e.personas, e.queSeVe, e.objetivo]);
     const huellas = { imagen, clip: resumir([imagen, e.segundos && segundosDeClip(e.segundos), e.vozJobId, e.tono, e.speech]) };
     const igual = (que: "imagen" | "clip") => {
-      const sirven = previas.filter((x) => x.imagenJobId && x.huellas?.[que] === huellas[que]);
+      const sirven = previas.filter((x) => vale(ctx, x[`${que}JobId`]) && x.imagenJobId && x.huellas?.[que] === huellas[que]);
       return sirven.find((x) => x.numero === e.numero) ?? sirven[0];
     };
     const clip = igual("clip");

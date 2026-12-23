@@ -83,7 +83,8 @@ function Recorrido({ p, cat, aviso, poner, recargar }: Pick<PropsPaso, "p" | "ca
     const { actual: siguiente } = v;
     if (!siguiente) return;
     setParams({ paso: siguiente });
-    if (PEDIR[siguiente] && v.pasos.find((x) => x.id === siguiente)!.estado === "pendiente") await llamar(`/pasos/${siguiente}/ejecutar`, {});
+    const { estado, datos } = v.pasos.find((x) => x.id === siguiente)!;
+    if (PEDIR[siguiente] && (estado === "pendiente" || (estado === "fallido" && datos === null))) await llamar(`/pasos/${siguiente}/ejecutar`, {});
   });
 
   const previo = p.pasos.slice(0, indice).find((x) => x.estado !== "aprobado");
