@@ -9,12 +9,12 @@ import { palabras } from "../../script/reparto.ts";
 import { PALABRAS_POR_SEGUNDO, plano } from "../../script/revision.ts";
 import { tipoPorClave } from "../../storage/claves.ts";
 import type { PedidoProduccion, PlanProduccion, ProductorFormato } from "../production/tipos.ts";
+import { comprobarArchivos } from "./archivos.ts";
 import { clipDeCelular, leerGrabacion, repartirGrabacion } from "./celular.ts";
-import { CIERRE, encolarMontaje, hechos, imagenDe, lienzo, narrar, repetirEscena, resultado, seDice, segundosMuda, type Narracion } from "./comun.ts";
+import { CIERRE, encolarMontaje, estimacion, faltanMotores, hayVoz, hechos, imagenDe, lienzo, narrar, repetirEscena, resultado, seDice, segundosMuda, type Narracion } from "./comun.ts";
 import { FRANJA } from "./lienzo.ts";
 
 const TIPO_PANTALLA = "grafico.pantalla";
-const VOZ = "cercano";
 const FALTA_GRABACION = "Falta la grabación de pantalla de tu app.";
 
 type EscenaGuion = PedidoProduccion["guion"]["escenas"][number];
@@ -54,10 +54,13 @@ export function registrarApp(ctx: Ctx) {
 const grabacionDe = ({ datos: { video } }: PedidoProduccion["proyecto"]) => (video && tipoPorClave(video).startsWith("video/") ? video : undefined);
 
 export function productorApp(ctx: Ctx): ProductorFormato {
-  const vozFija = (p: PedidoProduccion) => p.proyecto.datos.opciones.modoVoz === "fija";
+  const vozFija = ({ datos }: PedidoProduccion["proyecto"]) => datos.opciones.modoVoz === "fija";
   /** Con voz fija se narra todo; si no, solo lo que no dice la persona en su clip. */
-  const narracionDe = (p: PedidoProduccion, enCelular: Set<number>) =>
-    narrar(ctx, p, p.guion.escenas.filter((e) => vozFija(p) || enCelular.has(e.numero)), VOZ);
+  const narradas = (proyecto: PedidoProduccion["proyecto"], escenas: EscenaGuion[], enCelular: Set<number>) => escenas.filter((e) => vozFija(proyecto) || enCelular.has(e.numero));
+  const vozDe = (p: PedidoProduccion) => ctx.services.catalogo.todo.voces.find((v) => v.id === p.proyecto.leer("avatar")!.personas[0]!.voz)!;
+  const personaDe = (p: PedidoProduccion) => ctx.services.avatares.personas(p.avatares.slice(0, 1))[0]!;
+  const narracionDe = (p: PedidoProduccion, enCelular: Set<number>, dependsOn?: string[]) =>
+    narrar(ctx, p, narradas(p.proyecto, p.guion.escenas, enCelular), { voz: vozDe(p).id, quien: personaDe(p).descripcion, dependsOn });
 
   function armar(p: PedidoProduccion, enCelular: Set<number>, voz: Narracion, escenas: PlanProduccion["escenas"]): PlanProduccion {
     const montar = (nombre: string, doblada: boolean) => encolarMontaje(ctx, p, {
@@ -69,25 +72,30 @@ export function productorApp(ctx: Ctx): ProductorFormato {
         return { ...base, imagenId: imagenDe(ctx, clipId), vozId, usarAudioClip: !vozId && seDice(e.voz) };
       }),
     });
-    return { versiones: [montar("Voz original", false), ...(vozFija(p) ? [montar("Voz fija", true)] : [])], escenas };
+    // Si la persona no dice nada a cámara, todo es narración y las dos versiones serían iguales.
+    if (!p.guion.escenas.some((e) => !enCelular.has(e.numero) && seDice(e.voz))) return { versiones: [montar("Narración", false)], escenas };
+    return { versiones: [montar("Voz original", false), ...(vozFija(p.proyecto) ? [montar("Voz fija", true)] : [])], escenas };
   }
 
   /** Las escenas en que la persona habla a cámara. */
-  function filmar(p: PedidoProduccion, habladas: EscenaGuion[]) {
-    const { proyecto } = p, { catalogo, avatares, escenas } = ctx.services, { opciones } = proyecto.datos;
+  function filmar(p: PedidoProduccion, habladas: EscenaGuion[], dependsOn: string[]) {
+    const { proyecto } = p, { catalogo, escenas } = ctx.services, { opciones } = proyecto.datos;
     const { brief } = hechos(ctx, p);
-    const [persona] = avatares.personas(p.avatares.slice(0, 1));
+    const persona = personaDe(p), voz = vozDe(p), { idioma, habla } = catalogo.pais(brief.pais);
     const direccion = (["grabacion", "acabado"] as const).flatMap((g) => (opciones[g] ? [catalogo.opcion(g, opciones[g]).prompt] : [])).filter(Boolean).join(" ");
     return escenas.encolar({
-      groupId: proyecto.id, prefijo: p.prefijo, motor: proyecto.motor, aspecto: "9:16", personas: [persona!],
+      groupId: proyecto.id, prefijo: p.prefijo, motor: proyecto.motor, aspecto: "9:16", personas: [persona], dependsOn,
       estiloVisual: direccion || "Video vertical realista grabado con un celular, luz natural",
       // Una app no se retrata: con este nombre y el objetivo neutro, ninguna escena se toma como referencia del producto.
       producto: { nombre: `Aplicación de ${brief.marca}, que se muestra aparte`, descripcion: `${brief.queVende}. No aparece en la imagen.`, fotos: [] },
       escenas: habladas.map((e): EscenaVisual => ({
-        numero: e.numero, objetivo: "persona", personas: [persona!.label],
+        numero: e.numero, objetivo: "persona", personas: [persona.label],
         queSeVe: `${muestraPantalla(e) ? "La persona habla a cámara en un lugar cotidiano, en plano medio, con gestos naturales y las manos libres" : e.queSeVe.replace(/[.\s]+$/, "")}. No se ve ninguna pantalla ni aparato electrónico.`,
         ...(seDice(e.voz)
-          ? { segundos: palabras(e.voz).length / PALABRAS_POR_SEGUNDO + 0.5, speech: { text: e.voz, language: catalogo.pais(brief.pais).idioma, voice: VOZ, speaker: persona!.label } }
+          ? {
+            segundos: palabras(e.voz).length / PALABRAS_POR_SEGUNDO + 0.5, tono: `${voz.prompt} Español ${habla}. Es siempre la misma voz, propia de su edad y aspecto.`,
+            speech: { text: e.voz, language: idioma, voice: voz.id, speaker: persona.label },
+          }
           : { segundos: segundosMuda(e) }),
       })),
     });
@@ -95,22 +103,33 @@ export function productorApp(ctx: Ctx): ProductorFormato {
 
   return {
     formatos: ["app"],
-    faltan: (proyecto) => (grabacionDe(proyecto) ? [] : [FALTA_GRABACION]),
+    faltan: (proyecto) => {
+      const filma = (proyecto.leer("guiones")?.guiones ?? []).some(({ guion }) => guion.escenas.length > 1);
+      return [
+        ...(grabacionDe(proyecto) ? [] : [FALTA_GRABACION]),
+        ...(proyecto.datos.opciones.modoVoz === "clonada" ? ["Usar tu propia voz todavía no está disponible: elige otra opción de voz."] : []),
+        ...faltanMotores(ctx, proyecto, [...(filma ? ["image", "video"] as const : []), ...(hayVoz(proyecto) ? ["voice"] as const : [])]),
+      ];
+    },
+    estimar(proyecto, guion) {
+      const enCelular = conGrabacion(guion.escenas);
+      return estimacion(ctx, guion, { narradas: narradas(proyecto, guion.escenas, enCelular), filmadas: guion.escenas.length - enCelular.size });
+    },
     producir(p) {
       const { guion } = p, video = grabacionDe(p.proyecto);
       if (!video) throw new HTTPException(409, { message: FALTA_GRABACION });
       const enCelular = conGrabacion(guion.escenas);
       const grabadas = guion.escenas.filter((e) => enCelular.has(e.numero)), habladas = guion.escenas.filter((e) => !enCelular.has(e.numero));
-      if (habladas.length && !p.avatares.length) throw new HTTPException(409, { message: "Falta elegir a la persona del video." });
 
-      const voz = narracionDe(p, enCelular), piezas = new Map<number, { imagenJobId?: string; clipJobId: string }>();
+      const dependsOn = comprobarArchivos(p, { fotos: hechos(ctx, p).brief.fotosProducto, video });
+      const voz = narracionDe(p, enCelular, dependsOn), piezas = new Map<number, { imagenJobId?: string; clipJobId: string }>();
       const partes = grabadas.map((e) => ({ vozId: voz(e.numero), segundos: segundosMuda(e) }));
       grabadas.forEach((e, indice) => piezas.set(e.numero, { clipJobId: p.encolar({
-        type: TIPO_PANTALLA, key: `${p.prefijo}:pantalla:${e.numero}`, dependsOn: partes.flatMap((x) => (x.vozId ? [x.vozId] : [])),
+        type: TIPO_PANTALLA, key: `pantalla:${e.numero}`, dependsOn: [...dependsOn, ...partes.flatMap((x) => (x.vozId ? [x.vozId] : []))],
         payload: { video, indice, escenas: partes } satisfies CargaPantalla,
       }) }));
       if (habladas.length) {
-        const { imagenes, clips } = filmar(p, habladas);
+        const { imagenes, clips } = filmar(p, habladas, dependsOn);
         habladas.forEach((e, i) => piezas.set(e.numero, { imagenJobId: imagenes[i]!, clipJobId: clips[i]! }));
       }
       return armar(p, enCelular, voz, guion.escenas.map((e) => ({ numero: e.numero, ...piezas.get(e.numero)! })));

@@ -2,7 +2,8 @@
 import type { Ctx } from "../../contracts.ts";
 import { palabras } from "../../script/reparto.ts";
 import type { PedidoProduccion, PlanProduccion, ProductorFormato } from "../production/tipos.ts";
-import { CIERRE, encolarMontaje, hechos, imagenDe, narrar, repetirEscena, segundosMuda, type Narracion } from "./comun.ts";
+import { comprobarArchivos } from "./archivos.ts";
+import { CIERRE, encolarMontaje, estimacion, faltanMotores, hayVoz, hechos, imagenDe, narrar, repetirEscena, segundosMuda, type Narracion } from "./comun.ts";
 
 type EscenaGuion = PedidoProduccion["guion"]["escenas"][number];
 
@@ -32,14 +33,20 @@ function armar(ctx: Ctx, p: PedidoProduccion, voz: Narracion, escenas: PlanProdu
 }
 
 interface Direccion { estiloVisual: string; escena(e: EscenaGuion, i: number): string }
-function productor(ctx: Ctx, formato: string, voz: string, direccion: (p: PedidoProduccion) => Direccion, faltan?: ProductorFormato["faltan"]): ProductorFormato {
+function productor(ctx: Ctx, formato: string, voz: string, direccion: (p: PedidoProduccion) => Direccion, exigeFoto = false): ProductorFormato {
   return {
-    formatos: [formato], ...(faltan && { faltan }),
+    formatos: [formato],
+    faltan: (proyecto) => [
+      ...(exigeFoto && !proyecto.datos.brief.fotosProducto.length ? ["Falta al menos una foto del producto."] : []),
+      ...faltanMotores(ctx, proyecto, ["image", "video", ...(hayVoz(proyecto) ? ["voice" as const] : [])]),
+    ],
+    estimar: (_, guion) => estimacion(ctx, guion, { narradas: guion.escenas, filmadas: guion.escenas.length }),
     producir(p) {
       const { brief } = hechos(ctx, p), { estiloVisual, escena } = direccion(p);
-      const narracion = narrar(ctx, p, p.guion.escenas, voz);
+      const dependsOn = comprobarArchivos(p, { fotos: brief.fotosProducto });
+      const narracion = narrar(ctx, p, p.guion.escenas, { voz, dependsOn });
       const { imagenes, clips } = ctx.services.escenas.encolar({
-        groupId: p.proyecto.id, prefijo: p.prefijo, motor: p.proyecto.motor, aspecto: "9:16", estiloVisual,
+        groupId: p.proyecto.id, prefijo: p.prefijo, motor: p.proyecto.motor, aspecto: "9:16", estiloVisual, dependsOn,
         escenas: p.guion.escenas.map((e, i) => {
           const vozJobId = narracion(e.numero);
           return { numero: e.numero, objetivo: e.objetivo, queSeVe: escena(e, i), ...(vozJobId ? { vozJobId } : { segundos: segundosMuda(e) }) };
@@ -49,7 +56,7 @@ function productor(ctx: Ctx, formato: string, voz: string, direccion: (p: Pedido
       return armar(ctx, p, narracion, p.guion.escenas.map((e, i) => ({ numero: e.numero, imagenJobId: imagenes[i]!, clipJobId: clips[i]! })));
     },
     // Pedir otra vez la misma narración devuelve la que ya existe.
-    rehacer: (p, plan, escena) => armar(ctx, p, narrar(ctx, p, p.guion.escenas, voz), repetirEscena(ctx, p, plan, escena)),
+    rehacer: (p, plan, escena) => armar(ctx, p, narrar(ctx, p, p.guion.escenas, { voz }), repetirEscena(ctx, p, plan, escena)),
   };
 }
 
@@ -58,7 +65,7 @@ const recortar = (t: string, max: number) => { const p = palabras(t); return p.l
 export const productorProducto = (ctx: Ctx) => productor(ctx, "producto-solo", "energico", () => ({
   estiloVisual: ESTUDIO,
   escena: (e, i) => `${PLANOS[i % PLANOS.length]}. Lo que se muestra: ${e.queSeVe}`,
-}), (proyecto) => (proyecto.datos.brief.fotosProducto.length ? [] : ["Falta al menos una foto del producto."]));
+}), true);
 
 export const productorAnimados = (ctx: Ctx) => productor(ctx, "animados", "alegre", ({ guion, proyecto: { datos } }) => {
   const estilos = ctx.services.catalogo.todo.opciones.estiloAnimacion;

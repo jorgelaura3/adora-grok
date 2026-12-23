@@ -5,11 +5,13 @@ import { join } from "node:path";
 import { ErrorDefinitivo } from "../../contracts.ts";
 import { guardarPng } from "../../montage/dibujo.ts";
 import { ejecutar, ffmpeg, sondear, type Lienzo } from "../../montage/ffmpeg.ts";
+import { conLimite } from "./archivos.ts";
 import { ALTO, ANCHO, FPS, n } from "./lienzo.ts";
 
 export interface Grabacion { duracion: number; /** Ancho entre alto, tal como se ve. */ forma: number }
 
-export async function leerGrabacion(ruta: string, signal: AbortSignal): Promise<Grabacion> {
+export const leerGrabacion = (ruta: string, signal: AbortSignal) => conLimite(signal, 60, "Leer tu grabación", (s) => medir(ruta, s));
+async function medir(ruta: string, signal: AbortSignal): Promise<Grabacion> {
   const { duracion } = await sondear(ruta, "video", signal);
   const { stdout } = await ejecutar("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_streams", "-of", "json", ruta], signal);
   const v = JSON.parse(stdout).streams?.[0] ?? {};
@@ -84,8 +86,10 @@ export async function clipDeCelular(o: { ruta: string; forma: number; trozo: Tro
     const cuadros = Math.max(1, Math.ceil(o.segundos * FPS - 1e-6)), fija = (f: string) => ["-framerate", String(FPS), "-loop", "1", "-i", join(dir, f)];
     // Sube desde abajo al empezar.
     const entra = `${n(alto * 0.62)}*pow(1-min(t/0.55\\,1)\\,3)`;
+    const { inicio, velocidad } = o.trozo, dura = Math.max(0.1, o.trozo.dura);
+    // Los celulares no graban cuadros mientras nada se mueve: primero se rellenan con el último y después se corta.
     const grafo = [
-      `[0:v:0]setpts=(PTS-STARTPTS)/${o.trozo.velocidad.toFixed(5)},fps=${FPS},scale=iw*sar:ih,setsar=1,split[c1][c2]`,
+      `[0:v:0]fps=${FPS},tpad=stop=-1:stop_mode=clone,trim=start=${inicio.toFixed(3)}:duration=${dura.toFixed(3)},setpts=(PTS-STARTPTS)/${velocidad.toFixed(5)},fps=${FPS},scale=iw*sar:ih,setsar=1,split[c1][c2]`,
       `[c1]scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},scale=${par(w / 90)}:${par(h / 90)}:flags=area,scale=${w}:${h}:flags=bicubic,eq=brightness=-0.12[atras]`,
       `[c2]scale=${w}:${h}:force_original_aspect_ratio=decrease[entera]`,
       "[atras][entera]overlay=(W-w)/2:(H-h)/2:format=yuv444,tpad=stop=-1:stop_mode=clone,format=rgba[v]",
@@ -93,7 +97,9 @@ export async function clipDeCelular(o: { ruta: string; forma: number; trozo: Tro
       `[2:v]format=rgba[c]`, `[c][pantalla]overlay=${x}:${y}:format=rgb[a]`, "[a][3:v]overlay=0:0:format=rgb[celular]",
       `[1:v][celular]overlay=x=0:y='${entra}':eval=frame:format=rgb,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709[o]`,
     ].join(";");
-    await ffmpeg(["-ss", o.trozo.inicio.toFixed(3), "-t", Math.max(0.1, o.trozo.dura).toFixed(3), "-i", o.ruta, ...["fondo.png", "cuerpo.png", "delante.png", "mascara.png"].flatMap(fija),
-      "-filter_complex", grafo, "-map", "[o]", "-an", "-frames:v", String(cuadros), "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-movflags", "+faststart", o.salida], o.signal);
+    // Sin `noaccurate_seek` se perdería el cuadro anterior al corte, que es el que sigue en pantalla.
+    const args = ["-copyts", "-start_at_zero", "-noaccurate_seek", "-ss", inicio.toFixed(3), "-i", o.ruta, ...["fondo.png", "cuerpo.png", "delante.png", "mascara.png"].flatMap(fija),
+      "-filter_complex", grafo, "-map", "[o]", "-an", "-frames:v", String(cuadros), "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-movflags", "+faststart", o.salida];
+    await conLimite(o.signal, Math.ceil(120 + 20 * o.segundos), "Poner tu grabación en el celular", (s) => ffmpeg(args, s));
   } finally { await rm(dir, { recursive: true, force: true }); }
 }

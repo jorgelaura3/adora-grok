@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx } from "../../contracts.ts";
 import { opcionesDeTrabajo, pedirJson } from "../../script/pedir.ts";
 import type { ProductorFormato } from "../production/tipos.ts";
-import { CIERRE, encolarMontaje, hechos, lienzo, narrar, resultado, segundosMuda } from "./comun.ts";
+import { comprobarArchivos } from "./archivos.ts";
+import { CIERRE, encolarMontaje, estimacion, faltanMotores, hayVoz, hechos, lienzo, narrar, resultado, segundosMuda } from "./comun.ts";
 import { dibujarExplicado } from "./explicado.ts";
 import { prepararFoto } from "./foto.ts";
 import { dibujarHistoria } from "./historia.ts";
@@ -62,17 +63,21 @@ export function registrarDibujados(ctx: Ctx) {
 export function productorDibujados(ctx: Ctx): ProductorFormato {
   return {
     formatos: ["historia-simple", "explicado"],
+    // La IA de texto no hace falta: sin ella los dibujos salen de las palabras del guion.
+    faltan: (proyecto) => faltanMotores(ctx, proyecto, hayVoz(proyecto) ? ["voice"] : []),
+    estimar: (_, guion) => estimacion(ctx, guion, { narradas: guion.escenas, textos: 1 }),
     producir(p) {
       const { guion, proyecto: { datos, motor } } = p;
       const formato = datos.formato as FormatoDibujado;
       const { brief, fuentes } = hechos(ctx, p);
       const tema = TEMAS.find((t) => t === datos.opciones.estiloGrafico) ?? "plano";
-      const voz = narrar(ctx, p, guion.escenas, VOZ[formato]);
-      const planId = p.encolar({ type: TIPO_PLAN, key: `${p.prefijo}:dibujos`, payload: { formato, guion, brief, fuentes, motor } satisfies CargaPlan });
+      const dependsOn = comprobarArchivos(p, { fotos: brief.fotosProducto });
+      const voz = narrar(ctx, p, guion.escenas, { voz: VOZ[formato], dependsOn });
+      const planId = p.encolar({ type: TIPO_PLAN, key: "dibujos", dependsOn, payload: { formato, guion, brief, fuentes, motor } satisfies CargaPlan });
       const escenas = guion.escenas.map((e, indice) => {
         const vozId = voz(e.numero), segundos = segundosMuda(e);
         const clipId = p.encolar({
-          type: TIPO_DIBUJO, key: `${p.prefijo}:dibujo:${e.numero}`, dependsOn: [planId, ...(vozId ? [vozId] : [])],
+          type: TIPO_DIBUJO, key: `dibujo:${e.numero}`, dependsOn: [planId, ...(vozId ? [vozId] : [])],
           payload: { planId, formato, tema, indice, fotos: brief.fotosProducto, vozId, segundos } satisfies CargaDibujo,
         });
         return { numero: e.numero, clipId, vozId, texto: e.voz, segundos, franja: FRANJA };
