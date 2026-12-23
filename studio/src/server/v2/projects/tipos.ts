@@ -14,13 +14,15 @@ export const DatosProyecto = z.object({
   brief: Brief,
   /** Segundos del video, con el cierre. */
   duracion: z.number(),
+  /** Solo en los formatos que siguen un video: la persona no eligió `duracion`, y sale del análisis cada vez que cambia. */
+  duracionAutomatica: z.boolean().optional(),
   /** Grupo del catálogo → id elegido, p. ej. { gancho: "curiosidad" }. */
   opciones: z.record(z.string(), z.string()).default({}),
   /** Para los formatos que parten de una grabación o un video. */
   video: AssetKey.optional(),
 });
 export type DatosProyecto = z.infer<typeof DatosProyecto>;
-/** Sin `duracion` se usa la mitad del rango del formato. */
+/** Sin `duracion` se usa la del video que se sigue o, si no hay, la mitad del rango del formato. */
 export const EntradaDatos = DatosProyecto.extend({ duracion: z.number().optional() });
 export type EntradaDatos = z.input<typeof EntradaDatos>;
 
@@ -53,6 +55,8 @@ export interface GuionProyecto {
   guion: Guion; avisos: string[];
   /** Notas y textos de la persona sobre este guion. */
   escrito: string[];
+  /** De `escrito`, las notas de ajuste: lo que citan entre comillas no es texto de la persona. */
+  notas?: string[];
   /** Resume los datos con que se pidió o se aprobó. */
   huella: string;
   ajuste?: { desde: number; nota: string };

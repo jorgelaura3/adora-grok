@@ -3,6 +3,7 @@ import type { Modulo } from "../../contracts.ts";
 import { crearPersonas, NuevaPersona, papeles, pasoAvatar } from "./avatar.ts";
 import { crearProduccion } from "./paso.ts";
 import { crearProductorPersonas } from "./personas.ts";
+import { registrarTrabajos } from "./trabajos.ts";
 
 const Rehacer = z.object({ que: z.enum(["imagen", "clip"], "Indica «imagen» o «clip»") });
 
@@ -15,6 +16,7 @@ export default {
     ctx.services.produccion = servicio;
     ctx.services.proyectos.registrarPaso(pasoAvatar(ctx));
     ctx.services.proyectos.registrarPaso(paso);
+    registrarTrabajos(ctx);
     servicio.registrar(crearProductorPersonas(ctx));
     const crearPersona = crearPersonas(ctx);
 

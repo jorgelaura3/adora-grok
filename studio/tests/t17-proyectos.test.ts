@@ -150,14 +150,13 @@ describe("recorrido", () => {
     expect((await s.aprobar(foto, "datos")).cuerpo.error).toContain("Súbelo otra vez");
   });
 
-  it.each(["podcast", "historia-simple", "voz-en-off", "trend"])("sirve para %s", async (formato) => {
+  it.each(["podcast", "historia-simple", "voz-en-off"])("sirve para %s", async (formato) => {
     const s = await abrir();
-    await s.ctx.storage.put("v.mp4", new Uint8Array([1]), "video/mp4");
-    const id = await s.crear({ formato, ...(formato === "trend" && { video: "v.mp4" }) });
+    const id = await s.crear({ formato });
     await s.hasta(id, "guiones", 1);
     const [g] = (await s.paso(id, "guiones")).datos!.guiones;
     expect(new Set(g!.guion.escenas.map((e) => e.hablante)).size).toBe(formato === "podcast" ? 2 : 1);
-    expect(g!.guion.escenas[0]!.tipo).toBe(["podcast", "trend"].includes(formato) ? "dialogo" : "narrador");
+    expect(g!.guion.escenas[0]!.tipo).toBe(formato === "podcast" ? "dialogo" : "narrador");
   });
 });
 

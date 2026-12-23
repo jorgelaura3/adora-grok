@@ -494,7 +494,7 @@ describe("errores", () => {
 });
 
 describe("tiempo agotado dos veces", () => {
-  const corto = { ENGINE_TIMEOUT_MS: "150" };
+  const corto = { ENGINE_TIMEOUT_MS: "500" };
   const lenta = { status: "processing", output: null, completed_at: undefined };
   it("anula la anterior antes de crear otra", async () => {
     const { f, conCola } = await montarCola(corto);

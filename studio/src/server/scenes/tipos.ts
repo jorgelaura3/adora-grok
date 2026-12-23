@@ -6,6 +6,8 @@ export interface EscenaVisual {
   queSeVe: string;
   /** Los de `Escena`; otro valor también sirve, con un movimiento de cámara neutro. */
   objetivo: string;
+  /** Movimiento de cámara. Reemplaza al habitual de su objetivo. */
+  camara?: string;
   /** Duración del clip. Hace falta esto o `vozJobId`. */
   segundos?: number;
   /** Trabajo de voz cuyo resultado trae `seconds`: el clip lo espera y toma su duración. */

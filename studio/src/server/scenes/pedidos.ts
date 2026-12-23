@@ -67,7 +67,7 @@ export function pedidoClip(c: CargaClip, imagen: string, fotos: string[], segund
     prompt: unir(
       "Anima la imagen inicial en un solo plano continuo, sin cortes.",
       `MOVIMIENTO: ${escena.queSeVe}`,
-      `CÁMARA: ${CAMARA[escena.objetivo] ?? "movimiento lento y estable"}.`,
+      `CÁMARA: ${escena.camara || CAMARA[escena.objetivo] || "movimiento lento y estable"}.`,
       `ESTILO: ${c.estiloVisual}`,
       habla,
       fichaProducto(c.producto),
