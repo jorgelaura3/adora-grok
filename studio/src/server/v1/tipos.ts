@@ -8,7 +8,7 @@ export const TIPO_MONTAJE = "v1.montaje";
 export interface PedidoVideoV1 {
   brief: Brief; item: ItemCarrito;
   motor?: string;
-  /** Con varias copias iguales, cuál es esta (desde 0). */
+  /** Con varias copias de la misma idea en el lote, cuál es esta (desde 0). */
   toma: number; tomas: number;
 }
 export interface FilaVideo {

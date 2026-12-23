@@ -32,8 +32,9 @@ const TOMAS: [orden: string, arranque: string][] = [
 
 function indicaciones({ item, toma, tomas }: PedidoVideoV1): string {
   const [orden, arranque] = TOMAS[toma % TOMAS.length]!;
+  const tanda = Math.floor(toma / TOMAS.length);
   const copia = tomas > 1
-    ? `Es la ${orden} versión de una serie sobre el mismo producto y debe distinguirse de las demás. Empieza con ${arranque} y usa situaciones, frases y planos propios de esta versión.` : "";
+    ? `Es la ${orden} versión${tanda ? ` de la ${TOMAS[tanda % TOMAS.length]![0]} repetición` : ""} de una serie sobre el mismo producto${item.angulos.length ? " y el mismo ángulo" : ""}, y debe distinguirse de las demás. Empieza con ${arranque} y usa situaciones, frases y planos propios de esta versión.` : "";
   return [item.indicaciones.trim(), copia].filter(Boolean).join("\n");
 }
 

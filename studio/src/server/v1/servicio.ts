@@ -48,17 +48,27 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
       try { ctx.engines.resolve(kind, motor); } catch (e) { throw error(400, (e as Error).message); }
   }
 
-  /** Un pedido por video: los ángulos reemplazan a la cantidad. */
-  const separar = (item: ItemCarrito) => (item.angulos.length
-    ? item.angulos.map((a) => ({ item: { ...item, cantidad: 1, angulos: [a] }, toma: 0, tomas: 1 }))
-    : Array.from({ length: item.cantidad }, (_, toma) => ({ item: { ...item, cantidad: 1 }, toma, tomas: item.cantidad })));
+  /** Un pedido por video: los ángulos reemplazan a la cantidad. Las copias de una misma idea se numeran en todo el lote. */
+  function separar(carrito: ItemCarrito[]) {
+    const items = carrito.flatMap((item) => (item.angulos.length
+      ? item.angulos.map((a) => ({ ...item, cantidad: 1, angulos: [a] }))
+      : Array.from({ length: item.cantidad }, () => ({ ...item, cantidad: 1 }))));
+    const copias = new Map<string, number>();
+    const partes = items.map((item) => {
+      const idea = JSON.stringify([item.tematica, item.angulos, item.guionPropio, item.referencia]);
+      const toma = copias.get(idea) ?? 0;
+      copias.set(idea, toma + 1);
+      return { item, idea, toma };
+    });
+    return partes.map(({ idea, ...p }) => ({ ...p, tomas: copias.get(idea)! }));
+  }
 
   return {
     async crear(pedido) {
       await comprobar(pedido);
       const { brief, motor } = pedido;
       const lote = randomUUID();
-      const videos = tabla.atomico(() => pedido.carrito.flatMap(separar).map((parte) => {
+      const videos = tabla.atomico(() => separar(pedido.carrito).map((parte) => {
         const id = randomUUID();
         tabla.crear(id, lote, { brief, motor, ...parte });
         ctx.queue.enqueue({ type: TIPO_GUION, groupId: id, key: `${TIPO_GUION}:${id}`, payload: { videoId: id } satisfies CargaGuion });

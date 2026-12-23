@@ -165,6 +165,17 @@ describe("producción", () => {
   });
 });
 
+it("las copias de un ángulo, aunque vengan en varios ítems, reciben consignas distintas", async () => {
+  const espia = motorEspia();
+  espia.fallar = () => true;
+  const app = await abrir(espia);
+  const angulo = { nombre: "Uno", gancho: "¿Sin tiempo?" };
+  const { videos } = await crear(app, [10, 2].map((n) => ({ ...item, angulos: Array(n).fill(angulo) })));
+  expect(videos).toHaveLength(12);
+  await Promise.all(videos.map((v) => terminar(app, v.id)));
+  expect(new Set(espia.pedidos.map((p) => p.prompt)).size).toBe(12);
+});
+
 describe("fallos", () => {
   it("un fallo no afecta al otro video, y reintentar sigue desde lo que falló", async () => {
     const espia = motorEspia();
