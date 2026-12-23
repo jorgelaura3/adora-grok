@@ -31,7 +31,8 @@ interface Espia {
   antes?: (p: PedidoMotor) => string | undefined;
 }
 async function montar(dataDir?: string) {
-  const s = await appDePrueba({ ENGINE_POLL_MS: "5", JOBS_BACKOFF_MS: "5" }, dataDir);
+  // Sin el revisor real: aquí se prueba el gancho con revisores propios.
+  const s = await appDePrueba({ ENGINE_POLL_MS: "5", JOBS_BACKOFF_MS: "5", REVISION_MAX_INTENTOS: "0" }, dataDir);
   const mock = s.ctx.engines.list().find((m) => m.id === "mock")!;
   const espia: Espia = {
     pedidos: [],
