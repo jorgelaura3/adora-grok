@@ -9,7 +9,7 @@ const VOZ = -16;
 const MUSICA = -24;
 const SILENCIO = -60;
 
-export interface PistaVoz { ruta: string; inicio: number; duracion: number; velocidad?: number }
+export interface PistaVoz { ruta: string; inicio: number; duracion: number; velocidad?: number; /** Segundos en que se apaga al final. */ fundido?: number }
 
 export async function medir(ruta: string, signal?: AbortSignal) {
   const { stderr } = await ffmpeg(["-i", ruta, "-map", "0:a:0", "-af", "ebur128=peak=true:framelog=verbose", "-f", "null", "-"], signal);
@@ -35,7 +35,7 @@ export async function mezclar(dir: string, voces: PistaVoz[], musica: string | u
   const entradas = voces.flatMap((v) => ["-i", v.ruta]);
   const grafo = voces.map((v, i) => [
     `[${i}:a:0]asetpts=PTS-STARTPTS`, `atempo=${v.velocidad ?? 1}`, comun, `volume=${gVoces[i]!.toFixed(2)}dB`,
-    `atrim=duration=${v.duracion}`, `afade=t=out:st=${Math.max(0, v.duracion - 0.02)}:d=0.02`,
+    `atrim=duration=${v.duracion}`, `afade=t=out:st=${Math.max(0, v.duracion - (v.fundido ?? 0.02))}:d=${v.fundido ?? 0.02}`,
     `adelay=${Math.round(v.inicio * HZ)}S:all=1[v${i}]`,
   ].join(","));
   grafo.push(voces.length

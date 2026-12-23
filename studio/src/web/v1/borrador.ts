@@ -22,9 +22,12 @@ export interface AnguloEditable extends Angulo {
   /** Huella del negocio para el que se pensó. Los escritos por la persona no la llevan. */
   para?: string;
 }
+/** Anuncio analizado cuya estructura se va a usar. */
+export interface Referencia { id: string; key: string; nombre: string; clips: number; segundos: number }
 export interface Borrador {
   paso: Paso;
   tematicas: string[];
+  referencia: Referencia | null;
   modo: "ia" | "propio";
   guionPropio: string;
   marca: string; queVende: string; publico: string; dolor: string; oferta: string; comoFunciona: string;
@@ -48,7 +51,7 @@ export interface Borrador {
   cantidades: Record<string, number>;
 }
 export const VACIO: Borrador = {
-  paso: "tematica", tematicas: [], modo: "ia", guionPropio: "",
+  paso: "tematica", tematicas: [], referencia: null, modo: "ia", guionPropio: "",
   marca: "", queVende: "", publico: "", dolor: "", oferta: "", comoFunciona: "", beneficios: "",
   precio: "", mostrarPrecio: false, prohibido: "", indicaciones: "", pais: "LA", destino: "whatsapp", voz: "cercano",
   fotos: [], clips: {}, angulos: [], vistos: [], consulta: null, consultaPara: "", envio: null, cantidades: {},
@@ -70,7 +73,9 @@ const lista = <T extends z.ZodType>(elemento: T) => z.array(z.unknown()).catch([
 const numeros = (min: number, max: number) => z.record(z.string(), z.unknown()).catch({})
   .transform((r) => Object.fromEntries(Object.entries(r).filter((e): e is [string, number] => Number.isInteger(e[1]) && (e[1] as number) >= min && (e[1] as number) <= max)));
 const Guardado = z.object({
-  paso: z.enum(PASOS.map((p) => p.id)).catch(VACIO.paso), tematicas: lista(z.string()), modo: z.enum(["ia", "propio"]).catch(VACIO.modo), guionPropio: texto,
+  paso: z.enum(PASOS.map((p) => p.id)).catch(VACIO.paso), tematicas: lista(z.string()),
+  referencia: z.object({ id: z.string().min(1), key: AssetKey, nombre: texto, clips: z.number().int().min(3).max(15), segundos: z.number().positive() }).nullable().catch(null),
+  modo: z.enum(["ia", "propio"]).catch(VACIO.modo), guionPropio: texto,
   marca: texto, queVende: texto, publico: texto, dolor: texto, oferta: texto, comoFunciona: texto, beneficios: texto,
   precio: texto, mostrarPrecio: z.boolean().catch(false), prohibido: texto, indicaciones: texto,
   pais: z.string().catch(VACIO.pais), destino: z.string().catch(VACIO.destino), voz: z.string().catch(VACIO.voz),
@@ -93,7 +98,7 @@ function ajustarAlCatalogo(b: Borrador, cat: Catalogo): Borrador {
   const uno = (lista: { id: string }[], id: string, base: string) => [id, base].find((x) => lista.some((o) => o.id === x)) ?? lista[0]?.id ?? "";
   return {
     ...b,
-    tematicas: b.tematicas.filter((id) => disponibles(cat).some((t) => t.id === id)),
+    tematicas: elegidas(b, cat).map((t) => t.id),
     pais: uno(cat.paises, b.pais, VACIO.pais), destino: uno(cat.destinos, b.destino, VACIO.destino), voz: uno(cat.voces, b.voz, VACIO.voz),
   };
 }
@@ -101,9 +106,11 @@ function ajustarAlCatalogo(b: Borrador, cat: Catalogo): Borrador {
 export const paraOtroPedido = (b: Borrador): Borrador =>
   ({ ...b, paso: "tematica", tematicas: [], modo: "ia", guionPropio: "", clips: {}, angulos: [], vistos: [], consulta: null, consultaPara: "", envio: null, cantidades: {} });
 
-/** Quedan fuera las que aún no se producen: partir de un anuncio ajeno (#20) y las cantadas (#21). */
-export const disponibles = (cat: Catalogo) => cat.tematicas.filter((t) => t.grupo !== "referencia" && t.grupo !== "musical");
-export const elegidas = (b: Borrador, cat: Catalogo) => disponibles(cat).filter((t) => b.tematicas.includes(t.id));
+/** Queda fuera la que parte de un anuncio, que se elige aparte. */
+export const disponibles = (cat: Catalogo) => cat.tematicas.filter((t) => t.grupo !== "referencia");
+export const deReferencia = (cat: Catalogo) => cat.tematicas.find((t) => t.grupo === "referencia");
+export const elegidas = (b: Borrador, cat: Catalogo) =>
+  [...disponibles(cat), ...(b.referencia ? [deReferencia(cat)] : [])].filter((t) => t !== undefined && b.tematicas.includes(t.id)) as Tematica[];
 export const pasosDe = (b: Borrador) => PASOS.filter((p) => p.id !== "angulos" || b.modo === "ia");
 
 /** Estimado con los mismos supuestos que el guionista del servidor. */
@@ -126,8 +133,17 @@ export function medirGuion(texto: string) {
 }
 export function clipsDe(b: Borrador, t: Tematica) {
   if (b.modo === "propio") return medirGuion(b.guionPropio).clips;
+  if (t.grupo === "referencia" && b.referencia) return b.referencia.clips;
   const ops = duraciones(t);
   return ops.find((o) => o.clips === b.clips[t.id])?.clips ?? ops[(ops.length - 1) >> 1]!.clips;
+}
+
+export const segundosDe = (b: Borrador, t: Tematica) => (t.grupo === "referencia" && b.referencia ? b.referencia.segundos : segundos(clipsDe(b, t)));
+/** Deja el asistente listo para seguir con la estructura de un anuncio. */
+export function usarReferencia(referencia: Referencia, cat: Catalogo) {
+  const b = leer(cat);
+  const { id } = deReferencia(cat)!;
+  guardar({ ...b, referencia, paso: "guion", tematicas: [...b.tematicas.filter((t) => t !== id), id] });
 }
 
 /** Cambia cuando los ángulos ya pensados pueden hablar de otro producto o de otra gente. */
@@ -196,7 +212,8 @@ const limpiar = (a: AnguloEditable): Angulo => {
 export function armarPedido(b: Borrador, cat: Catalogo): Pick<PedidoV1, "brief" | "carrito"> {
   const ls = lineas(b, cat).filter((l) => l.cantidad > 0);
   const carrito = elegidas(b, cat).flatMap((t): ItemCarrito[] => {
-    const base = { tematica: t.id, clips: clipsDe(b, t), voz: b.voz as ItemCarrito["voz"], indicaciones: "", guionPropio: "", angulos: [], cantidad: 1 };
+    const base = { tematica: t.id, clips: clipsDe(b, t), voz: b.voz as ItemCarrito["voz"], indicaciones: "", guionPropio: "", angulos: [], cantidad: 1,
+      ...(t.grupo === "referencia" && { referencia: b.referencia!.key }) };
     const suyas = ls.filter((l) => l.tematica.id === t.id);
     if (b.modo === "propio") return suyas.map((l) => ({ ...base, cantidad: l.cantidad, guionPropio: b.guionPropio.trim() }));
     // Cada ángulo es un video, así que las copias se piden repitiéndolo.
