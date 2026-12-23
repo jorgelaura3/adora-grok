@@ -15,6 +15,7 @@ import { cierreFiel } from "../../v1/cierre.ts";
 import type { PedidoVideoV1 } from "../../v1/tipos.ts";
 import type { Proyecto } from "../projects/tipos.ts";
 import type { Estimacion, PedidoProduccion, PlanProduccion, VideoTerminado } from "../production/tipos.ts";
+import { personasDe } from "../production/avatar.ts";
 import { TIPO_VOZ, type CargaVoz } from "../production/trabajos.ts";
 
 export const TIPO_MONTAJE = "grafico.montaje";
@@ -55,6 +56,9 @@ const partesDe = ({ cierre }: Guion, escenas: EscenaGuion[]) => [
   ...(seDice(cierre.voz) ? [{ id: CIERRE, texto: cierre.voz }] : []),
 ];
 
+/** Un trabajo cancelado puede esperar a la revisión de un archivo que ya se cambió: retomarlo fallaría siempre. */
+const vale = (ctx: Ctx, id?: string) => !!id && ctx.queue.get(id)?.status !== "cancelado";
+
 /** Un solo pedido de voz para las escenas indicadas y el cierre. Lo que ya estaba grabado igual no se repite. */
 export function narrar(ctx: Ctx, p: PedidoProduccion, escenas: EscenaGuion[], { dependsOn, ...quienHabla }: {
   voz: string; /** Descripción de quien habla. */ quien?: string; dependsOn: string[];
@@ -62,11 +66,11 @@ export function narrar(ctx: Ctx, p: PedidoProduccion, escenas: EscenaGuion[], { 
   const locucion = { ...quienHabla, pais: p.proyecto.datos.brief.pais, motor: p.proyecto.motor }, voces: Voces = {};
   const nuevas = partesDe(p.guion, escenas).filter(({ id, texto }) => {
     const huella = resumir([texto, locucion]), previa = p.anterior?.voces?.[id];
-    voces[id] = { huella, jobId: previa?.huella === huella ? previa.jobId : "" };
+    voces[id] = { huella, jobId: previa?.huella === huella && vale(ctx, previa.jobId) ? previa.jobId : "" };
     return !voces[id].jobId;
   });
   if (!nuevas.length) return voces;
-  const narracionId = ctx.services.audio.encolarNarracion({ groupId: p.proyecto.id, clave: p.prefijo, partes: nuevas, dependsOn, ...locucion });
+  const narracionId = ctx.services.audio.encolarNarracion({ groupId: p.proyecto.id, clave: [p.prefijo, ...dependsOn].join(":"), partes: nuevas, dependsOn, ...locucion });
   for (const { id: parte } of nuevas)
     voces[parte]!.jobId = p.encolar({ type: TIPO_VOZ, key: `voz:${parte}:${narracionId}`, dependsOn: [narracionId], payload: { narracionId, parte } satisfies CargaVoz });
   return voces;
@@ -82,7 +86,7 @@ export function filmar(ctx: Ctx, p: PedidoProduccion, { dependsOn, ...comun }: P
     const imagen = resumir([pedido, e.personas, e.queSeVe, e.objetivo]);
     const huellas = { imagen, clip: resumir([imagen, e.segundos && segundosDeClip(e.segundos), e.vozJobId, e.tono, e.speech]) };
     const igual = (que: "imagen" | "clip") => {
-      const sirven = previas.filter((x) => x.imagenJobId && x.huellas?.[que] === huellas[que]);
+      const sirven = previas.filter((x) => vale(ctx, x[`${que}JobId`]) && x.imagenJobId && x.huellas?.[que] === huellas[que]);
       return sirven.find((x) => x.numero === e.numero) ?? sirven[0];
     };
     const clip = igual("clip");
@@ -181,13 +185,13 @@ export function registrarComunes(ctx: Ctx) {
 }
 
 /** Rehace la imagen o el clip de una escena hecha por el motor. */
-export function repetirEscena(ctx: Ctx, plan: PlanProduccion, groupId: string, { numero, que }: { numero: number; que: "imagen" | "clip" }): Piezas {
-  const escena = plan.escenas.find((e) => e.numero === numero);
+export function repetirEscena(ctx: Ctx, p: PedidoProduccion, plan: PlanProduccion, { numero, que }: { numero: number; que: "imagen" | "clip" }): Piezas {
+  const groupId = p.proyecto.id, escena = plan.escenas.find((e) => e.numero === numero);
   if (!escena) throw new HTTPException(404, { message: `No existe la escena ${numero}` });
   if (!escena.imagenJobId) throw new HTTPException(409, { message: `La escena ${numero} muestra tu grabación: no se genera, así que no se puede rehacer.` });
   // Cada pieza guarda con qué prefijo y número se encargó: puede venir de una producción anterior.
   const suyo = cargaDe(ctx, escena.clipJobId)!;
-  const { imagen, clip } = ctx.services.escenas.repetir({ groupId, prefijo: suyo.prefijo, numero: suyo.escena.numero, que });
+  const { imagen, clip } = ctx.services.escenas.repetir({ groupId, prefijo: suyo.prefijo, numero: suyo.escena.numero, que, ...(p.avatares.length && { personas: personasDe(ctx, p.proyecto, p.avatares) }) });
   const listos = ctx.queue.group(groupId).filter((t) => t.type === TIPO_CLIP && t.status === "listo");
   return plan.escenas.map((e) => {
     if (e === escena) return { ...e, imagenJobId: imagen, clipJobId: clip };

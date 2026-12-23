@@ -52,7 +52,7 @@ function productor(ctx: Ctx, formato: string, voz: string, direccion: (p: Pedido
         return { numero: e.numero, objetivo: e.objetivo, queSeVe: escena(e, i), ...(vozJobId ? { vozJobId } : { segundos: segundosMuda(e) }) };
       })));
     },
-    rehacer: (p, plan, escena) => armar(ctx, p, plan.voces!, repetirEscena(ctx, plan, p.proyecto.id, escena)),
+    rehacer: (p, plan, escena) => armar(ctx, p, plan.voces!, repetirEscena(ctx, p, plan, escena)),
   };
 }
 

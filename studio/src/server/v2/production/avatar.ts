@@ -10,7 +10,7 @@ import type { AvatarProyecto, PapelProyecto, PersonaProyecto } from "./tipos.ts"
 
 const Etiqueta = z.enum(["A", "B"], "Usa A o B");
 const Voz = z.enum(VOCES, "Voz no válida");
-const Cambio = z.strictObject({ personas: z.array(z.strictObject({ etiqueta: Etiqueta, avatarId: z.string().min(1), voz: Voz.optional() })).max(2, "Un video admite una o dos personas") });
+const Cambio = z.strictObject({ personas: z.array(z.strictObject({ etiqueta: Etiqueta, avatarId: z.string().min(1), opcion: z.number().int().positive().optional(), voz: Voz.optional() })).max(2, "Un video admite una o dos personas") });
 /** Dos personas deben sonar distinto. */
 const VOZ_INICIAL = { A: "cercano", B: "alegre" } as const;
 
@@ -39,12 +39,24 @@ export function papeles(ctx: Ctx, id: string): PapelProyecto[] {
 
 const poner = (antes: AvatarProyecto | null, p: Omit<PersonaProyecto, "voz"> & { voz?: PersonaProyecto["voz"] }): AvatarProyecto => {
   const previa = antes?.personas.find((x) => x.etiqueta === p.etiqueta);
-  const persona = { etiqueta: p.etiqueta, avatarId: p.avatarId, voz: p.voz ?? previa?.voz ?? VOZ_INICIAL[p.etiqueta] };
+  const opcion = p.opcion ?? (previa?.avatarId === p.avatarId ? previa.opcion : undefined);
+  const persona = { etiqueta: p.etiqueta, avatarId: p.avatarId, ...(opcion && { opcion }), voz: p.voz ?? previa?.voz ?? VOZ_INICIAL[p.etiqueta] };
   return { ...antes, personas: [...(antes?.personas ?? []).filter((x) => x !== previa), persona].sort((a, b) => a.etiqueta.localeCompare(b.etiqueta)) };
 };
 
+/** Las personas del proyecto, cada una con la opción que se eligió en él. */
+export function personasDe(ctx: Ctx, p: Proyecto, ids: string[]) {
+  const elegidas = p.leer("avatar")?.personas ?? [];
+  return ctx.services.avatares.personas(ids, ids.map((id) => elegidas.find((x) => x.avatarId === id)?.opcion));
+}
+
 export function pasoAvatar(ctx: Ctx): DefinicionPaso<"avatar"> {
   const { avatares, catalogo } = ctx.services;
+  /** Sin opción propia, se queda con la última que se eligió para esa persona. */
+  const conOpcion = <P extends { avatarId: string; opcion?: number }>(x: P): P => {
+    const opcion = x.opcion ?? avatares.obtener(x.avatarId).elegida;
+    return opcion ? { ...x, opcion } : x;
+  };
   return {
     id: "avatar", nombre: "Personas", orden: ORDEN.avatar,
     aplica: (datos) => catalogo.formato(datos.formato).avatar,
@@ -54,16 +66,18 @@ export function pasoAvatar(ctx: Ctx): DefinicionPaso<"avatar"> {
       if (new Set(personas.map((x) => x.etiqueta)).size < personas.length) throw error(400, "Hay dos personas con la misma letra.");
       if (max === 1 && personas.some((x) => x.etiqueta === "B")) throw error(400, "En este formato sale una sola persona.");
       if (new Set(personas.map((x) => x.avatarId)).size < personas.length) throw error(400, "Elige dos personas distintas.");
-      for (const x of personas) avatares.obtener(x.avatarId);
-      return personas.reduce<AvatarProyecto>((r, x) => poner(r, { ...x, voz: x.voz ?? antes?.personas.find((y) => y.etiqueta === x.etiqueta)?.voz }), { personas: [], nombres: nombresDe(ctx, p, antes) });
+      return personas.reduce<AvatarProyecto>((r, x) => {
+        const previa = antes?.personas.find((y) => y.etiqueta === x.etiqueta);
+        return poner(r, conOpcion({ ...x, opcion: x.opcion ?? (previa?.avatarId === x.avatarId ? previa.opcion : undefined), voz: x.voz ?? previa?.voz }));
+      }, { personas: [], nombres: nombresDe(ctx, p, antes) });
     },
-    alAprobar: (p, datos) => ({ ...datos, nombres: nombresDe(ctx, p, datos) }),
+    alAprobar: (p, datos) => ({ ...datos, personas: datos.personas.map(conOpcion), nombres: nombresDe(ctx, p, datos) }),
     revisar(p, { personas }) {
       const n = catalogo.formato(p.datos.formato).personas;
       return {
         faltan: [
           ...(personas.length < n ? [n === 1 ? "Elige a la persona del video." : "Este formato necesita dos personas."] : []),
-          ...personas.filter((x) => avatares.obtener(x.avatarId).estado !== "listo").map((x) => `La persona ${x.etiqueta} aún no está lista.`),
+          ...personas.filter((x) => avatares.obtener(x.avatarId, x.opcion).estado !== "listo").map((x) => `La persona ${x.etiqueta} aún no está lista.`),
         ],
       };
     },
@@ -91,4 +105,14 @@ export function crearPersonas(ctx: Ctx) {
       return proyectos.guardar(id, "avatar", (antes) => ({ ...poner(antes, { etiqueta, avatarId: nueva.id, voz }), nombres: nombresDe(ctx, proyectos.proyecto(id), antes) }));
     } finally { creando.delete(clave); }
   };
+}
+
+/** Elige una opción de la persona para este proyecto. Lo que ya se hizo con otra queda desactualizado. */
+export function elegirOpcion(ctx: Ctx, id: string, etiqueta: string, opcion: number): VistaProyecto {
+  const { proyectos, avatares } = ctx.services;
+  proyectos.exigir(id, "guiones");
+  const persona = proyectos.leer(id, "avatar")?.personas.find((x) => x.etiqueta === etiqueta);
+  if (!persona) throw error(404, "Todavía no hay nadie en ese papel.");
+  avatares.elegir(persona.avatarId, opcion);
+  return proyectos.guardar(id, "avatar", (antes) => poner(antes, { ...persona, opcion }));
 }

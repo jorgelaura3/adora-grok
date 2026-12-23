@@ -68,23 +68,24 @@ export interface Avatar {
   consentimientoEn: string | null;
   creadoEn: string;
 }
-export type AvatarGuardado = Pick<Avatar, "id" | "nombre" | "etiqueta" | "origen" | "descripcion" | "referencias" | "creadoEn">;
+export type AvatarGuardado = Pick<Avatar, "id" | "nombre" | "etiqueta" | "origen" | "descripcion" | "referencias" | "creadoEn"> & { /** La opción que muestran sus referencias. */ elegida: number };
 
 /** Los errores de uso son HTTPException (400, 404 o 409) o ZodError. `jobId` sirve para `dependsOn`. */
 export interface Avatares {
   crear(pedido: z.input<typeof PedidoAvatar>): Promise<{ id: string; jobId: string }>;
-  obtener(id: string): Avatar;
+  /** `opcion` es la que usa un proyecto, aunque después se eligiera otra en otro lado. Igual en los métodos que siguen. */
+  obtener(id: string, opcion?: number): Avatar;
   otras(id: string, nota?: string): { jobId: string };
   /** 409 si la opción no pasó la revisión. Repetirlo con una cuya preparación falló la reintenta. */
   elegir(id: string, opcion: number): { jobId: string };
   /** Repite lo último que falló; si las imágenes ya estaban hechas, solo su revisión. */
-  reintentar(id: string): { jobId: string };
+  reintentar(id: string, opcion?: number): { jobId: string };
   /** Personas listas para usar, primero las más nuevas. */
   listar(): AvatarGuardado[];
   /** Lista para `escenas.encolar`. `label` reemplaza la etiqueta guardada. */
-  persona(id: string, label?: string): PersonaVisual;
+  persona(id: string, label?: string, opcion?: number): PersonaVisual;
   /** Una o dos personas de un mismo video: la primera es A y la segunda, B. */
-  personas(ids: string[]): PersonaVisual[];
+  personas(ids: string[], opciones?: (number | undefined)[]): PersonaVisual[];
   referencias(id: string, label?: string): Entrada[];
 }
 

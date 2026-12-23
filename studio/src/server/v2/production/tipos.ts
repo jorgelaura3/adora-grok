@@ -86,7 +86,11 @@ export interface VideoProyecto {
 }
 export interface ProduccionProyecto { videos: VideoProyecto[] }
 
-export interface PersonaProyecto { etiqueta: "A" | "B"; avatarId: string; /** Id de la voz en el catálogo. */ voz: (typeof VOCES)[number] }
+export interface PersonaProyecto { etiqueta: "A" | "B"; avatarId: string;
+  /** Cuál de las opciones de esa persona. Se guarda aquí para que elegir otra en otro proyecto no cambie este. */
+  opcion?: number;
+  /** Id de la voz en el catálogo. */ voz: (typeof VOCES)[number];
+}
 export interface AvatarProyecto {
   personas: PersonaProyecto[];
   /** Nombre de `hablante` en los guiones → su letra. La misma en todos los guiones del proyecto. */
@@ -122,6 +126,8 @@ export interface EstimacionProyecto {
 export interface ServicioProduccion {
   /** Falla si el formato ya tiene productor. */
   registrar(productor: ProductorFormato): void;
+  /** Ids de los formatos que ya se pueden producir. */
+  formatos(): string[];
   /** Hace falta tener guiones, aprobados o no. */
   estimar(proyectoId: string): EstimacionProyecto;
   /** Al crear un proyecto, con un guion supuesto. Lanza ErrorDefinitivo si su motor no hace los clips del formato o no se sabe cuánto cobra. */

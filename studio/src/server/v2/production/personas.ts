@@ -8,6 +8,7 @@ import { TIPO_CLIP } from "../../scenes/servicio.ts";
 import type { CargaClip, EscenaVisual } from "../../scenes/tipos.ts";
 import { cierreFiel } from "../../v1/cierre.ts";
 import { comoTematica } from "../projects/contexto.ts";
+import { personasDe } from "./avatar.ts";
 import type { Proyecto } from "../projects/tipos.ts";
 import { asignarLetras, CIERRE, FORMATOS_PERSONAS, hablantes, MAX_HABLA, planear, seDice, type FormatoPersonas, type PlanoPropio, type PlanVideo, type Quien } from "./plan.ts";
 import type { Estimacion, PedidoProduccion, PlanProduccion, ProductorFormato } from "./tipos.ts";
@@ -45,13 +46,13 @@ export function crearProductorPersonas(ctx: Ctx, variante?: VarianteFormato): Pr
     ...(variante?.como(p, guion) ?? { formato: p.datos.formato as FormatoPersonas }), guion, conFotos: p.datos.brief.fotosProducto.length > 0, letras: letrasDe(p).letras,
     grabacion: p.datos.opciones.grabacion, vozFija: p.datos.opciones.modoVoz === "fija", maxHabla: maxHabla(ctx.config.env.CLIP_MAX_SEGUNDOS),
   });
-  const { audio, avatares, catalogo, escenas: servicioEscenas, proyectos } = ctx.services;
+  const { audio, catalogo, escenas: servicioEscenas, proyectos } = ctx.services;
 
   type Voces = NonNullable<PlanProduccion["voces"]>;
   /** Voces del catálogo, por escena. Solo se graban las partes que cambiaron. */
   function encolarVoces(p: PedidoProduccion, plan: PlanVideo): Voces {
     const { proyecto: { id: groupId, datos, motor }, prefijo } = p;
-    const personas = avatares.personas(p.avatares), elegidas = p.proyecto.leer("avatar")!.personas;
+    const personas = personasDe(ctx, p.proyecto, p.avatares), elegidas = p.proyecto.leer("avatar")!.personas;
     const voces: Voces = {};
     for (const { quien, partes } of plan.narraciones) {
       const locucion = { motor, pais: datos.brief.pais, voz: elegidas.find((x) => x.etiqueta === quien)!.voz, quien: personas.find((x) => x.label === quien)!.descripcion };
@@ -169,7 +170,7 @@ export function crearProductorPersonas(ctx: Ctx, variante?: VarianteFormato): Pr
       const vozDe = (q: Quien) => catalogo.todo.voces.find((v) => v.id === elegidas.find((x) => x.etiqueta === q)!.voz)!;
       const hablaDe = new Map(plan.hablas.map((h) => [h.numero, h]));
       const brief = proyectos.brief(groupId);
-      const personas = avatares.personas(p.avatares);
+      const personas = personasDe(ctx, p.proyecto, p.avatares);
       const comun = {
         motor, aspecto: plan.aspecto, sinReferencia: true,
         estiloVisual: [(variante ? variante.estiloVisual(p.proyecto) : comoTematica(catalogo, datos).estiloVisual) || ESTILO,
@@ -219,7 +220,7 @@ export function crearProductorPersonas(ctx: Ctx, variante?: VarianteFormato): Pr
       // Cada pieza guarda con qué prefijo y número se encargó: puede venir de una producción anterior.
       const encargo = (clipJobId?: string) => ctx.queue.get(clipJobId!)!.payload as CargaClip;
       const suyo = encargo(anterior.escenas.find((e) => e.numero === numero)!.clipJobId);
-      const { imagen, clip } = servicioEscenas.repetir({ groupId, prefijo: suyo.prefijo, numero: suyo.escena.numero, que });
+      const { imagen, clip } = servicioEscenas.repetir({ groupId, prefijo: suyo.prefijo, numero: suyo.escena.numero, que, personas: personasDe(ctx, p.proyecto, p.avatares) });
       const clips = ctx.queue.group(groupId).filter((t) => t.type === TIPO_CLIP && t.status === "listo");
       const piezas = anterior.escenas.map((e) => {
         if (e.numero === numero) return { ...e, imagenJobId: imagen, clipJobId: clip };

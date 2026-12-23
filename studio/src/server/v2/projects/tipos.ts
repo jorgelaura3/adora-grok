@@ -114,6 +114,8 @@ export interface Revision {
   faltan?: string[];
   /** Lo que solo pasa si la persona lo acepta expresamente. */
   porAceptar?: string[];
+  /** Igual, pero solo dice que cambió un paso anterior. */
+  porCambio?: string[];
 }
 export interface DefinicionPaso<K extends IdPaso = IdPaso, P extends z.ZodType = z.ZodType> {
   id: K; nombre: string; orden: number;
@@ -171,7 +173,7 @@ export interface ServicioProyectos {
   /** Cambia qué trabajos ya creados sigue un paso: su avance, sus fallos y qué se repite al reintentar. */
   seguir(id: string, paso: IdPaso, cambiar: (trabajos: Record<string, string>) => Record<string, string>): VistaProyecto;
   editar(id: string, paso: string, p: { version: number; cambio: unknown }): VistaProyecto;
-  aprobar(id: string, paso: string, p: { version: number; aceptarAvisos?: boolean }): Promise<VistaProyecto>;
+  aprobar(id: string, paso: string, p: { version: number; aceptarAvisos?: boolean; /** Ya vio que cambió un paso anterior y lo aprueba como está. */ aceptarCambio?: boolean }): Promise<VistaProyecto>;
   /** Reabre un paso aprobado. Lo que sigue se conserva y solo queda desactualizado si algo cambia. */
   volver(id: string, paso: string): VistaProyecto;
 }

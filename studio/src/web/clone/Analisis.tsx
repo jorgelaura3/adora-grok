@@ -19,7 +19,11 @@ const LLAMADO: Record<Analisis["llamado"], string> = {
 };
 const s = (n: number) => `${String(Math.round(n * 10) / 10).replace(".", ",")} s`;
 
-export function VerAnalisis({ id, resultado: r }: { id: string; resultado: NonNullable<VistaReferencia["resultado"]> }) {
+export function VerAnalisis({ id, resultado: r, alGuardar }: {
+  id: string; resultado: NonNullable<VistaReferencia["resultado"]>;
+  /** Quien lo recibe decide qué hacer con lo corregido. Sin él, sigue en el formulario de video rápido. */
+  alGuardar?(v: VistaReferencia): void;
+}) {
   const [a, setA] = useState(r.analisis);
   const [abierta, setAbierta] = useState<number>();
   const [guardando, setGuardando] = useState(false);
@@ -33,6 +37,11 @@ export function VerAnalisis({ id, resultado: r }: { id: string; resultado: NonNu
     setGuardando(true);
     setFallo(undefined);
     try {
+      if (alGuardar) {
+        const v = await api<VistaReferencia>(`/referencias/${id}`, { method: "PUT", body: a });
+        setGuardando(false);
+        return alGuardar(v);
+      }
       const [v, cat] = await Promise.all([
         api<VistaReferencia>(`/referencias/${id}`, { method: "PUT", body: a }), api<Catalogo>("/catalog"),
       ]);
@@ -53,7 +62,7 @@ export function VerAnalisis({ id, resultado: r }: { id: string; resultado: NonNu
     <>
       <section className="panel clon-resumen" aria-labelledby="clon-plan">
         <h2 id="clon-plan">{a.formato || "Así está hecho el anuncio"}</h2>
-        <p>El anuncio dura {s(r.duracion)} y tiene {r.cortes === 1 ? "1 corte" : `${r.cortes} cortes`}. <strong>Tu video durará unos {plan.segundos} s, en {plan.clips} escenas y una tarjeta final.</strong></p>
+        <p>El anuncio dura {s(r.duracion)} y tiene {r.cortes === 1 ? "1 corte" : `${r.cortes} cortes`}.{!alGuardar && <strong> Tu video durará unos {plan.segundos} s, en {plan.clips} escenas y una tarjeta final.</strong>}</p>
         {r.duracion > 61 ? <p>Como es largo, resumimos su estructura en un minuto.</p>
           : plan.clips < a.escenas.length && <p>Cada escena necesita al menos 3 s, así que juntamos algunos momentos.</p>}
         <div className="clon-linea" role="img" aria-label={`Orden del anuncio: ${a.escenas.map((e) => `${NOMBRE[e.objetivo]}, ${s(e.segundos)}`).join("; ")}`}>
@@ -110,7 +119,7 @@ export function VerAnalisis({ id, resultado: r }: { id: string; resultado: NonNu
         ))}
       </ol>
       {fallo && <p role="alert" className="error">No se pudo guardar. {fallo}</p>}
-      <div className="v1-pie"><button type="button" className="primary" disabled={guardando} onClick={usar}>{guardando ? "Guardando…" : "Usar esta estructura"}</button></div>
+      <div className="v1-pie"><button type="button" className="primary" disabled={guardando} onClick={usar}>{guardando ? "Guardando…" : alGuardar ? "Guardar la estructura" : "Usar esta estructura"}</button></div>
     </>
   );
 }

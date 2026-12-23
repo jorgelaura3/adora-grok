@@ -1,0 +1,83 @@
+/* Sobre v1.css y videos.css; el prefijo .v2 gana a styles.css, que se carga después. */
+.v2-paso { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
+.v2-paso > p, .v2-paso .panel p, .v2-paso .row > p { margin: 0; overflow-wrap: anywhere; }
+.v2 .panel h3 { overflow-wrap: anywhere; }
+.v1.v2 .v2-paso form > * + * { margin-top: 0; }
+.v2-paso > form { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
+.v2-paso button { justify-self: start; }
+.v2 .v1-cambio button, .v2 .v1-fallo button { margin-top: 10px; }
+.v2 button[aria-disabled=true] { opacity: .5; cursor: not-allowed; }
+.v2-hecho { color: var(--accent); font-weight: 600; }
+.v2 h4 { font-size: 1rem; margin: 0; }
+.v2 .v2-grupo { margin: 18px 0 10px; }
+
+.v2-proyectos, .v2-formatos { list-style: none; margin: 10px 0 0; padding: 0; }
+.v2 .v2-proyectos .vid-tarjeta, .v2 .v2-formatos .vid-tarjeta { padding: 16px; }
+.v2 .vid-tarjeta :is(h3, h4) { font-size: 1.05rem; font-weight: 650; overflow-wrap: anywhere; }
+.v2 .vid-tarjeta :is(h3, h4) a { color: inherit; text-decoration: none; }
+.v2 .vid-tarjeta :is(h3, h4) a::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
+.v2 .vid-tarjeta a:focus-visible { outline: none; }
+.v2 .v2-formatos .v1-datos { margin: auto 0 0; align-self: stretch; }
+.v2-estimado { display: grid; gap: 10px; }
+
+.v2 .v1-pasos :is([data-estado=fallido], [data-estado=desactualizado]) b { color: var(--danger); }
+.v2-marcha { display: grid; gap: 10px; }
+
+.v2-supuestos { display: grid; gap: 10px; }
+.v2-supuestos ul { list-style: none; margin: 0; padding: 0; }
+.v2-supuestos li { display: grid; gap: 10px; padding: 14px 0; border-top: 1px solid var(--line); }
+.v2-supuestos li:last-child { padding-bottom: 0; }
+.v2 .v2-supuestos .row button { padding: 6px 13px; }
+.v2-supuestos s { color: var(--muted); }
+.v2-ideas { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); align-items: start; }
+.v2-idea { display: grid; gap: 12px; }
+.v2-idea ul, .v2-lista { margin: 0; padding-left: 18px; }
+.v2-idea li + li, .v2-lista li + li { margin-top: 6px; }
+.v2-idea li, .v2-lista li { overflow-wrap: anywhere; }
+.v2-linea { display: grid; gap: 6px; }
+.v2 .v2-linea > button { padding: 4px 12px; }
+
+.v2-guion, .v2-parte, .v2-papel, .v2-cuanto { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.v2-escenas { list-style: none; margin: 0; padding: 0; }
+.v2-escenas > li { display: grid; gap: 4px 20px; grid-template-columns: 130px minmax(0, 1fr); padding: 14px 0; border-top: 1px solid var(--line); }
+.v2-lineas { white-space: pre-line; }
+.v2-escena { display: grid; gap: 12px; padding-top: 4px; }
+.v2-escena > legend { font-size: 1.05rem; }
+
+.v2 .v2-modos { grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); }
+.v2-opciones, .v2-caras, .v2-piezas { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(180px, calc(50% - 7px)), 1fr)); }
+.v2-opciones li, .v2-caras li { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: .94rem; }
+.v2-opciones img, .v2-caras img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 9px; background: var(--bg); }
+.v2-opciones [data-elegida] img { outline: 3px solid var(--accent); outline-offset: 2px; }
+.v2-opciones button, .v2-caras button { margin-top: auto; align-self: start; }
+.v2-corto { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.v2-voz { max-width: 420px; }
+.v2-fallo { display: grid; gap: 10px; }
+
+.v2-grabacion { display: grid; gap: 8px; justify-items: start; }
+.v2-grabacion video, .v2-mini { max-width: 180px; max-height: 280px; border-radius: 9px; background: #000; }
+.v2-subida { display: grid; gap: 8px; max-width: 420px; justify-items: start; }
+
+.v2-video { border-top: 1px solid var(--line); padding-top: 18px; }
+.v2 .v2-video > h3 { font-size: 1.2rem; margin-bottom: 14px; overflow-wrap: anywhere; }
+.v2 .vid-principal { grid-template-columns: minmax(0, 1fr); }
+.v2-version { display: grid; gap: 10px; }
+.v2-version .btn { text-align: center; }
+.v2-etapas { list-style: none; margin: 0; padding: 0; font-size: .94rem; }
+.v2-etapas li { display: flex; justify-content: space-between; gap: 10px; }
+.v2 .vid-resto { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.v2-piezas li { display: grid; gap: 8px; align-content: start; font-size: .94rem; min-width: 0; }
+.v2 .v2-piezas .panel { padding: 10px; }
+.v2 .v2-piezas .row { gap: 6px; }
+.v2 .v2-piezas button { padding: 5px 10px; font-size: .9rem; }
+.v2 .v2-piezas .vid-pieza { width: 100%; }
+
+@media (max-width: 720px) { .v2-escenas > li { grid-template-columns: minmax(0, 1fr); } }
+.v2-tendencia { display: grid; gap: 12px; justify-items: start; grid-template-columns: minmax(0, 1fr); }
+.v2-estilos { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.v2-lista-estilos { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); }
+.v2 .v2-lista-estilos button { display: grid; gap: 2px; align-content: start; justify-self: stretch; text-align: left; padding: 10px 12px; }
+.v2 .v2-lista-estilos small { font-weight: 400; }
+.v2 .v2-anteriores { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.v2-anteriores li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.v2 .v2-anteriores button { padding: 4px 12px; }

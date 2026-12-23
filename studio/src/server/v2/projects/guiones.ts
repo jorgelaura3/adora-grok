@@ -159,11 +159,11 @@ export function pasoGuiones(ctx: Ctx): DefinicionPaso<"guiones"> {
           const g = de(a);
           return g ? c.copias(g)(g.guion).graves.map((x) => `«${a.nombre}», ${x}`) : [`Falta el guion de «${a.nombre}».`];
         }),
+        porCambio: c.angulos.flatMap((a) => { const g = de(a); return g && g.huella !== c.huella(a) ? [`«${a.nombre}» se escribió con datos anteriores.`] : []; }),
         porAceptar: c.angulos.flatMap((a) => {
           const g = de(a);
           if (!g) return [];
           return [
-            ...(g.huella === c.huella(a) ? [] : [`«${a.nombre}» se escribió con datos anteriores.`]),
             ...(c.copias(g)(g.guion).literales ?? []).map((x) => `«${a.nombre}», ${x}`),
             ...c.supuestos(g.guion, fuentesDe(c, g)).seguros.map((s) => `«${a.nombre}», ${s}`),
           ];

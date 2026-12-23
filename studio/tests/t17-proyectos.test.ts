@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { registrarRespuestaMock } from "../src/server/engines/mock/respuestas.ts";
@@ -145,6 +146,9 @@ describe("recorrido", () => {
     expect((await s.aprobar(app, "datos")).cuerpo.error).toContain("grabación de pantalla");
     await s.ctx.storage.put("grabacion.mp4", new Uint8Array([1]), "video/mp4");
     await s.bien(s.editar(app, "datos", { ...datos, formato: "app", video: "grabacion.mp4" }));
+    expect((await s.aprobar(app, "datos")).cuerpo.error).toBe("Tu grabación de pantalla no se puede usar: no tiene imagen o está dañada. Sube otra.");
+    const ruta = await s.ctx.storage.local("grabacion.mp4");
+    execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", "color=red:s=64x64:d=1.5", "-pix_fmt", "yuv420p", ruta]);
     await s.bien(s.aprobar(app, "datos"));
     const foto = await s.crear({ brief: { ...brief, fotosProducto: ["no-existe.png"] } });
     expect((await s.aprobar(foto, "datos")).cuerpo.error).toContain("Súbelo otra vez");
@@ -351,6 +355,20 @@ function guionCon(n: number, voz: string) {
 }
 
 describe("cambios en un paso anterior", () => {
+  it("quien ya leyó que cambió un paso anterior aprueba lo que sigue de una vez", async () => {
+    const s = await abrir();
+    const id = await s.crear();
+    await s.hasta(id, "guiones");
+    const { supuestos } = (await s.paso(id, "estrategia")).datos!;
+    await s.bien(s.editar(id, "estrategia", { supuesto: { id: supuestos[0]!.id, estado: "confirmado" } }));
+    await s.bien(s.aprobar(id, "estrategia"));
+    for (const k of ["angulos", "guiones"] as const) {
+      expect((await s.aprobar(id, k)).status).toBe(409);
+      await s.bien(s.aprobar(id, k, { aceptarCambio: true }));
+      expect((await s.paso(id, k)).estado).toBe("aprobado");
+    }
+  });
+
   it("marca lo que sigue como desactualizado, no lo borra ni lo rehace solo", async () => {
     const s = await abrir();
     const id = await s.crear();

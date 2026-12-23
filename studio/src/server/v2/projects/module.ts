@@ -17,7 +17,7 @@ const Crear = EntradaDatos.extend({
 });
 const Ejecutar = z.object({ parametros: z.unknown().optional(), desde: version.optional() });
 const Editar = z.object({ version, cambio: z.unknown() });
-const Aprobar = z.object({ version, aceptarAvisos: z.boolean().optional() });
+const Aprobar = z.object({ version, aceptarAvisos: z.boolean().optional(), aceptarCambio: z.boolean().optional() });
 const Lista = z.object({ antes: z.coerce.number().int().positive().optional(), limite: z.coerce.number().int().min(1).max(100).default(30) });
 
 export default {
