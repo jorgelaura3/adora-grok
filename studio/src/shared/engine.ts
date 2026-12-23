@@ -15,7 +15,8 @@ export interface PedidoVideo extends Comun {
   audio: boolean;
   speech?: { text: string; language: string; voice?: string; /** `label` de quien habla. */ speaker?: string };
 }
-export interface PedidoVoz extends Comun { kind: "voice"; language: string; voice: string }
+/** `prompt` es solo el texto que se lee en voz alta; `style` dice cómo leerlo (tono, acento, pausas) y no se pronuncia. */
+export interface PedidoVoz extends Comun { kind: "voice"; language: string; voice: string; style?: string }
 export interface PedidoMusica extends Comun { kind: "music"; seconds: number; lyrics?: string; language?: string }
 export type PedidoMotor = PedidoTexto | PedidoImagen | PedidoVideo | PedidoVoz | PedidoMusica;
 export type TipoMotor = PedidoMotor["kind"];
@@ -41,7 +42,9 @@ export interface Motor {
   kinds: readonly TipoMotor[];
   /** null si está listo; si no, qué falta configurar (sin valores secretos). */
   falta(): string | null;
-  start(pedido: PedidoMotor): Promise<{ externalId: string }>;
+  /** `signal` avisa que ya no se espera el pedido: no lo envíes si aún no salió.
+   *  Quien llama no le pone límite de tiempo: cada motor corta sus propias llamadas de red. */
+  start(pedido: PedidoMotor, signal?: AbortSignal): Promise<{ externalId: string }>;
   poll(externalId: string, pedido: PedidoMotor): Promise<EstadoMotor>;
   cancel?(externalId: string): Promise<void>;
   /** Costo estimado en USD, o null si no se conoce o no aplica. */

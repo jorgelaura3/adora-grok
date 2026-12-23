@@ -1,0 +1,110 @@
+// Lo que hace cada trabajo: generar la imagen clave (con revisión) y animarla.
+import { ErrorDefinitivo, type ContextoTrabajo, type Ctx } from "../contracts.ts";
+import type { PedidoMotor } from "../../shared/engine.ts";
+import { ArchivoInvalido, validarClip, validarImagen } from "./medios.ts";
+import { pedidoClip, pedidoImagen } from "./pedidos.ts";
+import type { CargaClip, CargaImagen, ResultadoClipEscena, ResultadoImagenEscena } from "./tipos.ts";
+
+const MAX_IMAGENES = 3;
+
+interface Intento { key: string; aprobada: boolean; puntaje: number | null; motivo: string }
+interface EstadoImagen {
+  externalId?: string;
+  /** Imagen válida que aún no pasó por el revisor. */
+  porRevisar?: string;
+  intentos: Intento[];
+}
+
+const mensaje = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export function crearTrabajos(ctx: Ctx) {
+  function resultado<T>(id: string, que: string): T {
+    const r = ctx.queue.get(id)?.result;
+    if (!r) throw new ErrorDefinitivo(`Falta el resultado de ${que}`);
+    return r as T;
+  }
+  const fotosDe = (c: CargaImagen | CargaClip) =>
+    c.producto.fotos.length || !c.referenciaJobId ? c.producto.fotos
+      : [resultado<ResultadoImagenEscena>(c.referenciaJobId, "la imagen de referencia").key];
+
+  /** `guardar(undefined)` olvida el pedido externo: si su entrega no sirve, el reintento debe pedir otra. */
+  async function generar<T>(pedido: PedidoMotor, motor: string | undefined, signal: AbortSignal, resumeId: string | undefined,
+    guardar: (externalId?: string) => void, validar: (key: string) => Promise<T>) {
+    const { key } = await ctx.engines.run(pedido, { motor, signal, resumeId, onStart: guardar });
+    try {
+      if (!key) throw new ArchivoInvalido("El motor terminó sin entregar un archivo");
+      return { key, valor: await validar(key) };
+    } catch (e) {
+      // Solo si el archivo es malo; si falló el almacén, el reintento retoma lo ya generado.
+      if (e instanceof ArchivoInvalido) guardar(undefined);
+      throw e;
+    }
+  }
+
+  async function imagen(c: CargaImagen, { job, signal, progress, save }: ContextoTrabajo): Promise<ResultadoImagenEscena> {
+    let estado = (job.state as EstadoImagen | null) ?? { intentos: [] };
+    const guardar = (e: EstadoImagen) => { estado = e; save(e); };
+    const fotos = fotosDe(c);
+    const avisos: string[] = [];
+
+    while (!estado.intentos.at(-1)?.aprobada && estado.intentos.length < MAX_IMAGENES) {
+      const { intentos } = estado;
+      if (!estado.porRevisar) {
+        progress(0.1 + intentos.length * 0.25, intentos.length ? "Corrigiendo imagen" : "Creando imagen");
+        try {
+          const pedido = pedidoImagen(c, fotos, [...new Set(intentos.map((i) => i.motivo).filter(Boolean))]);
+          const { key } = await generar(pedido, c.motor, signal, estado.externalId,
+            (externalId) => guardar({ externalId, intentos }), (k) => validarImagen(ctx.storage, k, c.aspecto, signal));
+          guardar({ porRevisar: key, intentos });
+        } catch (e) {
+          // Con una imagen utilizable ya hecha, no vale la pena perderla por una corrección fallida.
+          if (signal.aborted || !intentos.length) throw e;
+          avisos.push(`Escena ${c.escena.numero}: no se pudo corregir la imagen (${mensaje(e)})`);
+          break;
+        }
+      }
+      const key = estado.porRevisar!;
+      const revisor = ctx.services.revisorImagen;
+      if (!revisor) return { key, avisos };
+      progress(0.3 + intentos.length * 0.25, "Revisando imagen");
+      try {
+        const r = await revisor({ key, escena: c.escena, producto: { ...c.producto, fotos }, personas: c.personas, signal });
+        signal.throwIfAborted();
+        guardar({ intentos: [...intentos, { key, aprobada: r.aprobada, puntaje: r.puntaje, motivo: r.motivo }] });
+      } catch (e) {
+        if (signal.aborted) throw e;
+        avisos.push(`Escena ${c.escena.numero}: no se pudo revisar la imagen (${mensaje(e)})`);
+        guardar({ intentos: [...intentos, { key, aprobada: false, puntaje: null, motivo: "" }] });
+        break;
+      }
+    }
+
+    const ultimo = estado.intentos.at(-1)!;
+    if (ultimo.aprobada) return { key: ultimo.key, avisos };
+    // A igual puntaje gana la más reciente, que ya lleva las correcciones.
+    const mejor = estado.intentos.reduce((a, b) => ((b.puntaje ?? -Infinity) >= (a.puntaje ?? -Infinity) ? b : a));
+    if (mejor.puntaje !== null) avisos.push(`Escena ${c.escena.numero}: la imagen no pasó la revisión: ${mejor.motivo}`);
+    return { key: mejor.key, avisos };
+  }
+
+  async function clip(c: CargaClip, { job, signal, progress, save }: ContextoTrabajo): Promise<ResultadoClipEscena> {
+    const reemplazado = ctx.services.escenas.vigentes(job.groupId, c.prefijo).some((e) => e.numero === c.escena.numero && e.clip.id !== job.id);
+    if (reemplazado) throw new ErrorDefinitivo(`Este clip de la escena ${c.escena.numero} ya fue reemplazado por otro`);
+    const keyImagen = resultado<ResultadoImagenEscena>(c.imagenJobId, "la imagen de la escena").key;
+    const { vozJobId } = c.escena;
+    const segundos = vozJobId ? resultado<{ seconds?: number }>(vozJobId, "la voz").seconds : c.escena.segundos;
+    if (!segundos || !(segundos > 0)) throw new ErrorDefinitivo(`La escena ${c.escena.numero} no tiene una duración válida`);
+    const pedido = pedidoClip(c, keyImagen, fotosDe(c), segundos);
+    progress(0.1, "Animando escena");
+    const previo = (job.state as { externalId?: string } | null)?.externalId;
+    const { key, valor: seconds } = await generar(pedido, c.motor, signal, previo, (externalId) => save({ externalId }), (k) => {
+      progress(0.9, "Comprobando clip");
+      return validarClip(ctx.storage, k, c.aspecto, pedido.audio, pedido.seconds, signal);
+    });
+    const avisos = seconds < segundos - 0.5
+      ? [`Escena ${c.escena.numero}: el clip dura ${seconds.toFixed(1)} s y hacían falta ${segundos.toFixed(1)} s; el final quedará congelado`] : [];
+    return { key, seconds, keyImagen, avisos };
+  }
+
+  return { imagen, clip };
+}
