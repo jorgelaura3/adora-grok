@@ -5,8 +5,9 @@ import { ErrorDefinitivo, type ContextoTrabajo, type Ctx, type Trabajo } from ".
 import type { Lienzo } from "../montage/ffmpeg.ts";
 import { TIPO_CLIP } from "../scenes/servicio.ts";
 import type { CargaClip, EscenaVisual, ResultadoClipEscena } from "../scenes/tipos.ts";
+import { TIPO_CANCION, type ResultadoCancion } from "../music/module.ts";
 import { opcionesDeTrabajo } from "../script/pedir.ts";
-import { palabras } from "../script/reparto.ts";
+import { palabras, repartirMomentos } from "../script/reparto.ts";
 import { avisosDeGuion, PALABRAS_POR_SEGUNDO } from "../script/revision.ts";
 import { cierreFiel, fuentesDe } from "./cierre.ts";
 import type { Tabla } from "./tabla.ts";
@@ -82,6 +83,7 @@ export function encolarMontaje(ctx: Ctx, videoId: string, guion: Guion): Trabajo
     numero, clip: clipDe(numero), voz: vozDe.get(String(numero)),
   }));
   const vozCierre = vozDe.get(CIERRE);
+  const cancion = grupo.find((t) => t.type === TIPO_CANCION)?.id;
   const montajes = grupo.filter((t) => t.type === TIPO_MONTAJE);
   const ultimo = montajes.at(-1);
   if (ultimo && (ultimo.payload as CargaMontaje).escenas.every((e, i) => e.clip === escenas[i]!.clip)) {
@@ -90,7 +92,7 @@ export function encolarMontaje(ctx: Ctx, videoId: string, guion: Guion): Trabajo
   }
   return ctx.queue.enqueue({
     type: TIPO_MONTAJE, groupId: videoId, key: `${TIPO_MONTAJE}:${videoId}:${montajes.length + 1}`,
-    payload: { videoId, escenas, vozCierre } satisfies CargaMontaje,
+    payload: { videoId, escenas, vozCierre, cancion } satisfies CargaMontaje,
     dependsOn: [...escenas.flatMap((e) => [e.clip, ...(e.voz ? [e.voz] : [])]), ...(vozCierre ? [vozCierre] : [])],
   });
 }
@@ -110,8 +112,23 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla) {
     return key ? JSON.parse(new TextDecoder().decode(await ctx.storage.get(key))) : undefined;
   }
 
-  /** Todas las piezas a la vez: la voz y las imágenes no se esperan entre sí. */
-  function encolarPiezas({ id, pedido: { brief, item, motor } }: FilaVideo, guion: Guion, estiloVisual: string) {
+  /** Una canción para todo el video, repartida en un tramo por escena más el cierre. */
+  function encolarCancion({ id, pedido: { brief, item, motor } }: FilaVideo, guion: Guion) {
+    // En un guion propio el texto manda y no se sabe qué parte es el coro.
+    const momentos = item.guionPropio.trim() ? [] : repartirMomentos(ctx.services.catalogo.tematica(item.tematica).estructura, guion.escenas.length);
+    return ctx.services.canciones.encolar({
+      groupId: id, clave: "v1", tematica: item.tematica, voz: item.voz, pais: brief.pais, motor,
+      indicaciones: [item.indicaciones, brief.indicaciones].filter(Boolean).join("\n"),
+      secciones: [
+        ...guion.escenas.map((e, i) => ({ id: String(e.numero), texto: seDice(e.voz) ? e.voz : "", coro: /\bcoro\b/i.test(momentos[i]?.instruccion ?? "") })),
+        { id: CIERRE, texto: seDice(guion.cierre.voz) ? guion.cierre.voz : "" },
+      ],
+    });
+  }
+
+  /** Todas las piezas a la vez: la voz y las imágenes no se esperan entre sí. Una canción sí va primero: si no sale, no se gasta en lo demás. */
+  function encolarPiezas(fila: FilaVideo, guion: Guion, estiloVisual: string) {
+    const { id, pedido: { brief, item, motor } } = fila;
     const { audio, catalogo, escenas } = ctx.services;
     // En los diálogos habla el propio clip; el narrador pone lo demás.
     const partes = [
@@ -119,13 +136,16 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla) {
       ...(seDice(guion.cierre.voz) ? [{ id: CIERRE, texto: guion.cierre.voz }] : []),
     ];
     const voces = new Map<string, string>();
-    if (partes.length) {
-      const narracionId = audio.encolarNarracion({ groupId: id, clave: "v1", partes, voz: item.voz, pais: brief.pais, motor });
-      for (const { id: parte } of partes)
+    const repartir = (narracionId: string, ids: string[]) => {
+      for (const parte of ids)
         voces.set(parte, ctx.queue.enqueue({
           type: TIPO_VOZ, groupId: id, key: `${TIPO_VOZ}:${id}:${parte}`, dependsOn: [narracionId], payload: { narracionId, parte } satisfies CargaVoz,
         }).id);
-    }
+    };
+    const cancion = catalogo.tematica(item.tematica).tipoEscena === "cancion" ? encolarCancion(fila, guion) : undefined;
+    if (cancion) repartir(cancion, [...guion.escenas.map((e) => String(e.numero)), CIERRE]);
+    else if (partes.length)
+      repartir(audio.encolarNarracion({ groupId: id, clave: "v1", partes, voz: item.voz, pais: brief.pais, motor }), partes.map((p) => p.id));
     const visual = ({ numero, queSeVe, objetivo, tipo, voz, hablante, inicio = 0, fin = 0 }: Guion["escenas"][number]): EscenaVisual => {
       const base = { numero, queSeVe, objetivo };
       const vozJobId = voces.get(String(numero));
@@ -137,7 +157,7 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla) {
       };
     };
     escenas.encolar({
-      groupId: id, prefijo: id, escenas: guion.escenas.map(visual), estiloVisual, aspecto: "9:16", motor,
+      groupId: id, prefijo: id, escenas: guion.escenas.map(visual), estiloVisual, aspecto: "9:16", motor, dependsOn: cancion ? [cancion] : [],
       producto: { nombre: brief.marca, descripcion: [brief.queVende, brief.comoFunciona].filter(Boolean).join("\n"), fotos: brief.fotosProducto },
     });
     encolarMontaje(ctx, id, guion);
@@ -150,6 +170,8 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla) {
     const referencia = await leerReferencia(item.referencia);
     const opts = { ...opcionesDeTrabajo(trabajo), motor };
     const comun = { tematica: item.tematica, clips: item.clips };
+    // Antes de gastar en el guion: otro video pudo descubrir que el motor no canta.
+    if (tematica.tipoEscena === "cancion") ctx.services.canciones.comprobar(motor);
     // Si el servidor se cerró con el guion ya guardado, no se pide otro.
     const escrito = v.guion ? { guion: v.guion, avisos: v.avisos }
       : item.guionPropio.trim()
@@ -173,7 +195,7 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla) {
   }, { concurrency: 6 });
 
   ctx.queue.register(TIPO_VOZ, async ({ narracionId, parte }: CargaVoz): Promise<AudioVoz> => {
-    const voz = resultado<ResultadoNarracion>(narracionId, "la narración").partes.find((p) => p.id === parte);
+    const voz = resultado<Pick<ResultadoNarracion, "partes">>(narracionId, "la narración").partes.find((p) => p.id === parte);
     if (!voz) throw new ErrorDefinitivo(`La narración no trae la parte «${parte}»`);
     return { key: voz.key, seconds: voz.seconds, words: voz.words };
   }, { concurrency: 8 });
@@ -188,15 +210,19 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla) {
     // Se rehízo una escena antes de llegar aquí: este video ya no hace falta.
     if (posteriores().length) return null;
 
-    const pista = ctx.services.audio.listarMusica().find((m) => m.origen === "carpeta");
+    const cancion = p.cancion ? resultado<ResultadoCancion>(p.cancion, "la canción") : undefined;
+    const pista = cancion ? undefined : ctx.services.audio.listarMusica().find((m) => m.origen === "carpeta");
     const musicaKey = await ctx.services.audio.musicaDeFondo(pista?.id);
     const clips = p.escenas.map((e) => resultado<ResultadoClipEscena>(e.clip, `el clip de la escena ${e.numero}`));
     const { titular, oferta, detalle, llamado } = cierreFiel(ctx, pedido, guion!.cierre);
+    const cierre = p.vozCierre ? resultado<AudioVoz>(p.vozCierre, "la voz del cierre") : undefined;
     const foto = brief.fotosProducto[0];
     const r = await ctx.services.montaje.montar({
       escenas: p.escenas.map((e, i) => {
         const { voz, tipo } = guion!.escenas.find((x) => x.numero === e.numero)!;
         const audio = e.voz ? resultado<AudioVoz>(e.voz, `la voz de la escena ${e.numero}`) : undefined;
+        // Con canción, el texto es lo que suena en ese tramo: puede no coincidir justo con el verso de la escena.
+        if (cancion) return { clipKey: clips[i]!.key, texto: audio!.words.map((w) => w.text).join(" "), words: audio!.words, seconds: audio!.seconds };
         return {
           clipKey: clips[i]!.key, texto: voz,
           ...(audio ? { vozKey: audio.key, words: audio.words } : { usarAudioClip: tipo !== "mudo" }),
@@ -205,9 +231,9 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla) {
       tarjeta: {
         titular, oferta, detalle, llamado, marca: brief.marca, destino: brief.destino,
         ...(foto ? { fotoKey: foto } : { fondoKey: clips.at(-1)!.keyImagen }),
-        vozKey: p.vozCierre && resultado<AudioVoz>(p.vozCierre, "la voz del cierre").key,
+        ...(cierre && (cancion ? { seconds: cierre.seconds } : { vozKey: cierre.key })),
       },
-      musicaKey: musicaKey ?? undefined, salida: lienzo(ctx),
+      musicaKey: musicaKey ?? undefined, cancion: cancion && { key: cancion.key, seconds: cancion.seconds, fundido: cancion.fundido }, salida: lienzo(ctx),
     }, { signal, onProgress: progress });
     signal.throwIfAborted();
     if (!posteriores().some((t) => t.status === "listo")) tabla.guardarVideo(p.videoId, r.key);
