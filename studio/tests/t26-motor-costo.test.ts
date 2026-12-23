@@ -294,13 +294,19 @@ describe("la V2", () => {
 
 it("una persona cuyas imágenes agotan el tiempo las recoge al reintentar, sin pagar otras", async () => {
   const s = await abrir({ ENGINE_TIMEOUT_MS: "60" });
-  s.control.responder = (_p, m) => (m === "pago" ? { status: "running" } : null);
+  const pago = s.ctx.engines.list().find((m) => m.id === "pago")!;
+  // No se deja anular: si la imagen simulada tardara en crearse, se cortaría de verdad y pedir otra sería lo correcto.
+  pago.cancel = async () => {};
+  const enviados = new Map<string, PedidoMotor>();
+  s.control.responder = (p, m, x) => (m === "pago" ? (enviados.set(x, p), { status: "running" }) : null);
   const { avatares } = s.ctx.services;
   const { id } = await avatares.crear({ descripcion: "Mujer de 35 años", motor: "pago" });
   const grupo = `avatar-${id}`;
   await s.ctx.queue.idle(grupo, 20_000);
   expect(avatares.obtener(id).estado).toBe("fallido");
   s.control.responder = () => null;
+  expect(enviados.size).toBe(4);
+  for (const [x, p] of enviados) await expect.poll(async () => (await pago.poll(x, p)).status, { timeout: 20_000 }).toBe("done");
   for (const t of s.ctx.queue.group(grupo)) s.ctx.queue.retry(t.id);
   await s.ctx.queue.idle(grupo, 20_000);
   expect(avatares.obtener(id).rondas.flatMap((r) => r.opciones).length).toBeGreaterThan(0);
