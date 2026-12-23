@@ -225,6 +225,11 @@ describe("cancelar", () => {
     expect(await terminar(app, v!.id)).toMatchObject({ estado: "cancelado" });
     expect((await terminar(app, otro!.id)).estado).toBe("completado");
     expect((await ver(app, v!.id)).videoKey).toBeUndefined();
+    const lista = async (q: string) => (await (await app.app.request(`/api/videos?${q}`)).json()) as { videos: VistaVideo[]; siguiente: number | null };
+    const ids = async (q: string) => (await lista(q)).videos.map((x) => x.id);
+    expect([await ids("estado=cancelado"), await ids("estado=completado"), await ids("estado=en_curso")]).toEqual([[v!.id], [otro!.id], []]);
+    // El que cumple está después de otro que no: la página lo encuentra y dice que no hay más.
+    expect(await lista("estado=cancelado&limite=1")).toMatchObject({ videos: [{ id: v!.id }], siguiente: null });
     // Cancelar algo ya terminado no lo cambia.
     expect((await pedir(app, `${otro!.id}/cancelar`, {})).body.estado).toBe("completado");
 

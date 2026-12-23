@@ -27,7 +27,7 @@ export function crearTabla(db: DatabaseSync) {
     porLote: db.prepare("SELECT * FROM videos WHERE lote = ? ORDER BY seq"),
     recientes: db.prepare("SELECT * FROM videos WHERE seq < ? ORDER BY seq DESC LIMIT ?"),
     guion: db.prepare("UPDATE videos SET guion = ?, avisos = ? WHERE id = ?"),
-    video: db.prepare("UPDATE videos SET video_key = ? WHERE id = ?"),
+    video: db.prepare("UPDATE videos SET video_key = ?, avisos = ? WHERE id = ?"),
     cancelar: db.prepare("UPDATE videos SET cancelado = 1 WHERE id = ?"),
     reanudar: db.prepare("UPDATE videos SET cancelado = 0, progreso = 0 WHERE id = ?"),
     avanzar: db.prepare("UPDATE videos SET progreso = ? WHERE id = ?"),
@@ -50,12 +50,18 @@ export function crearTabla(db: DatabaseSync) {
         throw e;
       }
     },
+    /** Hace los cambios, mira el resultado y los deshace. `fn` no puede esperar nada: la cola no debe llegar a verlos. */
+    ensayar<T>(fn: () => T): T {
+      db.exec("SAVEPOINT ensayo");
+      try { return fn(); } finally { db.exec("ROLLBACK TO ensayo; RELEASE ensayo"); }
+    },
     crear(id: string, lote: string, pedido: PedidoVideoV1) { q.crear.run(id, lote, new Date().toISOString(), JSON.stringify(pedido)); },
     get(id: string): FilaVideo | null { const f = q.porId.get(id); return f ? aFila(f) : null; },
     lote: (lote: string) => q.porLote.all(lote).map(aFila),
     recientes: (antes: number, limite: number) => q.recientes.all(antes, limite).map(aFila),
     guardarGuion(id: string, guion: Guion, avisos: string[]) { q.guion.run(JSON.stringify(guion), JSON.stringify(avisos), id); },
-    guardarVideo(id: string, key: string) { q.video.run(key, id); },
+    /** Los avisos describen al video que se ve: cambian con él. */
+    guardarVideo(id: string, key: string, avisos: string[]) { q.video.run(key, JSON.stringify(avisos), id); },
     cancelar(id: string) { q.cancelar.run(id); },
     /** Empieza otra pasada: el progreso puede volver a contar desde menos. */
     reanudar(id: string) { q.reanudar.run(id); },

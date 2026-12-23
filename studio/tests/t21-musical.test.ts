@@ -397,6 +397,25 @@ describe("la canción no se repite sin motivo", () => {
     expect(montajes[1]!.escenas.map((e) => e.seconds)).toEqual(montajes[0]!.escenas.map((e) => e.seconds));
   });
 
+  it("al cambiar lo que se ve; la letra no se cambia por escena", async () => {
+    const m = motorCantor(), app = await m.abrir(), montajes = espiarMontaje(app);
+    const id = await crear(app);
+    expect((await terminar(app, id)).cantado).toBe(true);
+    m.pedidos.length = 0;
+    const cambiar = (cambio: object) => app.app.request(`/api/videos/${id}/escenas/2`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cambio),
+    });
+    const letra = await cambiar({ voz: "Otra letra para esta escena." });
+    expect(letra.status).toBe(400);
+    expect(await letra.text()).toContain("una sola canción");
+    expect(m.pedidos).toEqual([]);
+
+    expect((await cambiar({ queSeVe: "La licuadora gira sobre una mesa de madera." })).ok).toBe(true);
+    expect((await terminar(app, id)).estado).toBe("completado");
+    expect(m.pedidos.filter((p) => !esRevision(p)).map((p) => p.kind)).toEqual(["image", "video"]);
+    expect(montajes[1]!.cancion).toEqual(montajes[0]!.cancion);
+  });
+
   it("al cancelar y reintentar", async () => {
     const m = motorCantor();
     m.retener = (p) => p.kind === "video";

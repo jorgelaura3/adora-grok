@@ -228,6 +228,16 @@ it("varias escenas pueden partir de la misma imagen, y rehacer una no cambia las
   await q.idle("g");
   expect(servicio.vigentes("g").map((e) => [e.imagen.id, e.clip.id])).toEqual([[imagenes[0], clips[0]], [nueva.imagen, nueva.clip]]);
   expect(resultado<ResultadoClipEscena>(ctx, nueva.clip).keyImagen).toBe(claveImagen(ctx, nueva.imagen));
+
+  // Al cambiar lo que se ve, el fotograma anterior ya no manda; volver a rehacer no repite el número de versión.
+  const cambio = servicio.cambiar({ groupId: "g", numero: 1, escena: { queSeVe: "Una cocina con plantas" } });
+  await q.idle("g");
+  expect(espia.imagenes().at(-1)!.prompt).toContain("ESCENA: Una cocina con plantas");
+  const otra = servicio.repetir({ groupId: "g", numero: 2, que: "imagen" });
+  await q.idle("g");
+  expect(espia.imagenes().at(-1)!.prompt).toContain("ESCENA: Estudio con dos micrófonos");
+  expect(otra.imagen).not.toBe(nueva.imagen);
+  expect(servicio.vigentes("g").map((e) => [e.imagen.id, e.clip.id])).toEqual([[cambio.imagen, cambio.clip], [otra.imagen, otra.clip]]);
   expect(() => servicio.encolar(pedido({ prefijo: "x", escenas: [{ ...base, imagenDe: 9 }] }))).toThrow("no tiene una propia");
 });
 
