@@ -68,6 +68,10 @@ export function crearEscenas(ctx: Ctx): Escenas {
     });
   };
 
+  /** La imagen terminada más reciente con esa misma descripción. */
+  const imagenHecha = (groupId: string, c: CargaImagen | CargaClip, queSeVe: string) =>
+    versiones(TIPO_IMAGEN, groupId, c).findLast((t) => t.status === "listo" && (t.payload as CargaImagen).escena.queSeVe === queSeVe);
+
   /** Reintenta un trabajo detenido, empezando por lo que lo detuvo. */
   function revivir(id: string) {
     const t = ctx.queue.get(id);
@@ -102,10 +106,13 @@ export function crearEscenas(ctx: Ctx): Escenas {
       });
     },
     repetir({ groupId, numero, que, prefijo }) {
-      const { imagen, clip } = vigente(groupId, numero, prefijo);
+      const { imagen: ultima, clip } = vigente(groupId, numero, prefijo);
+      // Para otro clip no hace falta la imagen que no salió: sirve la que ya estaba hecha.
+      const hecha = que === "clip" && detenido(ultima) ? imagenHecha(groupId, clip.payload, clip.payload.escena.queSeVe) : undefined;
+      const imagen = (hecha as typeof ultima | undefined) ?? ultima;
 
       return atomico(() => {
-        if (imagen.status !== "listo" || (que === "clip" && clip.status !== "listo")) {
+        if (imagen.status !== "listo" || (que === "clip" && !hecha && clip.status !== "listo")) {
           revivir(clip.id);
           return { imagen: imagen.id, clip: clip.id };
         }
@@ -125,15 +132,13 @@ export function crearEscenas(ctx: Ctx): Escenas {
       const c = clip.payload;
       const escena = { ...c.escena, ...cambios };
       const otraEscena = escena.queSeVe !== c.escena.queSeVe;
-      const hechos = (tipo: string) => versiones(tipo, groupId, c).filter((t) => t.status === "listo");
 
       return atomico(() => {
         // Al volver a una descripción anterior, o si el último intento no salió, sirve la imagen que ya estaba hecha.
-        const hecha = otraEscena || detenido(imagen)
-          ? hechos(TIPO_IMAGEN).findLast((t) => (t.payload as CargaImagen).escena.queSeVe === escena.queSeVe) : imagen;
+        const hecha = otraEscena || detenido(imagen) ? imagenHecha(groupId, c, escena.queSeVe) : imagen;
         const imagenId = hecha?.id ?? (otraEscena ? imagenNueva(imagen, escena) : imagen.id);
         const anteriorJobId = escena.speech ? undefined
-          : hechos(TIPO_CLIP).findLast((t) => (t.payload as CargaClip).imagenJobId === imagenId)?.id;
+          : versiones(TIPO_CLIP, groupId, c).findLast((t) => t.status === "listo" && (t.payload as CargaClip).imagenJobId === imagenId)?.id;
         const clipId = encolarTrabajo(TIPO_CLIP, groupId, {
           ...c, escena, version: siguiente(TIPO_CLIP, groupId, c), imagenJobId: imagenId, anteriorJobId,
           dependsOn: [...c.dependsOn.filter((d) => d !== c.imagenJobId && d !== c.escena.vozJobId), imagenId, ...(escena.vozJobId ? [escena.vozJobId] : [])],

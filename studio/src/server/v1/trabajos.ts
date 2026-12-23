@@ -71,6 +71,7 @@ function lienzo(ctx: Ctx): Lienzo | undefined {
 /** Lo que hace falta para que una persona diga ese texto en su propio clip. */
 export const dicho = (texto: string) => ({ segundos: palabras(texto).length / PALABRAS_POR_SEGUNDO + 0.5, text: texto });
 
+/** Se ve y se dice lo mismo. */
 const mismoContenido = (a: EscenaVisual, b: EscenaVisual) =>
   a.queSeVe === b.queSeVe && a.vozJobId === b.vozJobId && a.speech?.text === b.speech?.text;
 
@@ -155,6 +156,18 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla) {
     encolarMontaje(ctx, id, guion);
   }
 
+  /** Al reemplazar un video, se revisan otra vez solo las escenas cuyo guion cambió respecto al que se veía. */
+  function avisosAlDia(videoId: string, usados: CargaMontaje["escenas"]): string[] {
+    const { pedido, guion, avisos, videoKey } = video(videoId);
+    const previo = videoKey && ctx.queue.group(videoId).find((t) => t.type === TIPO_MONTAJE && (t.result as ResultadoMontaje | null)?.key === videoKey);
+    if (!previo) return avisos;
+    const escenaDe = (clip: string) => (ctx.queue.get(clip)!.payload as CargaClip).escena;
+    const antes = new Map((previo.payload as CargaMontaje).escenas.map((e) => [e.numero, escenaDe(e.clip)]));
+    const cambiadas = usados.filter((e) => !mismoContenido(antes.get(e.numero)!, escenaDe(e.clip))).map((e) => e.numero);
+    const suyo = (a: string) => cambiadas.some((n) => a.startsWith(`Escena ${n}: `) || a.startsWith(`Imagen ${n}: `));
+    return [...avisos.filter((a) => !suyo(a)), ...avisosDeGuion(guion!, pedido.brief, { fuentes: fuentesDe(pedido) }).filter(suyo)];
+  }
+
   ctx.queue.register(TIPO_GUION, async ({ videoId }: CargaGuion, trabajo) => {
     const v = video(videoId);
     const { brief, item, motor } = v.pedido;
@@ -222,7 +235,7 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla) {
       musicaKey: musicaKey ?? undefined, salida: lienzo(ctx),
     }, { signal, onProgress: progress });
     signal.throwIfAborted();
-    if (!posteriores().some((t) => t.status === "listo")) tabla.guardarVideo(p.videoId, r.key);
+    if (!posteriores().some((t) => t.status === "listo")) tabla.guardarVideo(p.videoId, r.key, avisosAlDia(p.videoId, p.escenas));
     return r;
   }, { concurrency: 2 });
 }

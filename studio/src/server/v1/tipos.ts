@@ -32,6 +32,16 @@ export interface VistaVideo {
   pedido: { brief: Brief; item: ItemCarrito };
 }
 
+/** Lo que un cambio pondría en marcha de verdad, incluidos los cambios anteriores que no se terminaron. */
+export interface Estimacion {
+  /** Ejecuciones del motor. Difieren si un clip se aprovecha cuando la voz nueva dura lo mismo. */
+  minimo: number; maximo: number;
+  /** Hay imágenes que la revisión puede rechazar: cada corrección suma otras. */
+  puedeCorregir: boolean;
+  /** `clip` es false si quizá se aprovecha el que hay. */
+  escenas: { numero: number; imagen: boolean; voz: boolean; clip: boolean }[];
+}
+
 export interface CargaGuion { videoId: string }
 export interface CargaVoz { narracionId: string; parte: string }
 export interface CargaMontaje {

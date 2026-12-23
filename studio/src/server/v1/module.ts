@@ -1,3 +1,4 @@
+import type { Context } from "hono";
 import { z } from "zod";
 import { PedidoV1 } from "../../shared/schemas.ts";
 import type { Modulo } from "../contracts.ts";
@@ -32,10 +33,17 @@ export default {
     ctx.app.get("/api/videos/:id", (c) => c.json(videos.ver(c.req.param("id"))));
     ctx.app.post("/api/videos/:id/cancelar", (c) => c.json(videos.cancelar(c.req.param("id"))));
     ctx.app.post("/api/videos/:id/reintentar", (c) => c.json(videos.reintentar(c.req.param("id"))));
-    ctx.app.post("/api/videos/:id/escenas/:numero/rehacer", async (c) =>
-      c.json(videos.rehacerEscena(c.req.param("id"), Numero.parse(c.req.param("numero")), Rehacer.parse(await c.req.json()).que)));
-    ctx.app.patch("/api/videos/:id/escenas/:numero", async (c) =>
-      c.json(videos.cambiarEscena(c.req.param("id"), Numero.parse(c.req.param("numero")), Cambio.parse(await c.req.json()))));
+    // Con `?estimar=1` responde qué pondría en marcha, sin hacerlo.
+    const hacer = (c: Context, cambio: (v: ServicioVideos) => unknown) =>
+      c.json(c.req.query("estimar") ? videos.estimar(c.req.param("id")!, cambio) : cambio(videos));
+    ctx.app.post("/api/videos/:id/escenas/:numero/rehacer", async (c) => {
+      const numero = Numero.parse(c.req.param("numero")), { que } = Rehacer.parse(await c.req.json());
+      return hacer(c, (v) => v.rehacerEscena(c.req.param("id"), numero, que));
+    });
+    ctx.app.patch("/api/videos/:id/escenas/:numero", async (c) => {
+      const numero = Numero.parse(c.req.param("numero")), cambio = Cambio.parse(await c.req.json());
+      return hacer(c, (v) => v.cambiarEscena(c.req.param("id"), numero, cambio));
+    });
     ctx.app.delete("/api/videos/:id", async (c) => { await videos.borrar(c.req.param("id")); return c.json({ ok: true }); });
   },
 } satisfies Modulo;

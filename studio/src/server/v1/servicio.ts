@@ -3,9 +3,10 @@ import { HTTPException } from "hono/http-exception";
 import { AssetKey, MAX_VIDEOS_POR_PEDIDO, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
 import type { Ctx } from "../contracts.ts";
 import type { Tabla } from "./tabla.ts";
-import { avisosDeGuion, conTiempos } from "../script/revision.ts";
-import { fuentesDe } from "./cierre.ts";
-import { TIPO_GUION, type CargaGuion, type FilaVideo, type VistaVideo } from "./tipos.ts";
+import { TIPO_CLIP, TIPO_IMAGEN } from "../scenes/servicio.ts";
+import type { CargaClip } from "../scenes/tipos.ts";
+import { conTiempos } from "../script/revision.ts";
+import { TIPO_GUION, type CargaGuion, type Estimacion, type FilaVideo, type VistaVideo } from "./tipos.ts";
 import { dicho, encolarMontaje, seDice } from "./trabajos.ts";
 import { actuales, estadoDe, ver } from "./vista.ts";
 
@@ -25,6 +26,8 @@ export interface ServicioVideos {
   rehacerEscena(id: string, numero: number, que: "imagen" | "clip" | "ambos"): VistaVideo;
   /** Cambia lo que se dice o se ve en una escena y rehace solo lo que depende de eso. Repetir el mismo cambio no hace nada. */
   cambiarEscena(id: string, numero: number, cambio: { voz?: string; queSeVe?: string }): VistaVideo;
+  /** Qué haría de verdad ese cambio (una llamada a este mismo servicio), sin hacerlo. */
+  estimar(id: string, cambio: (videos: ServicioVideos) => unknown): Estimacion;
   borrar(id: string): Promise<void>;
 }
 
@@ -77,7 +80,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
     return partes.map(({ idea, ...p }) => ({ ...p, tomas: copias.get(idea)! }));
   }
 
-  return {
+  const servicio: ServicioVideos = {
     async crear(pedido) {
       const { brief, motor, pedidoId } = pedido;
       const yaCreado = () => {
@@ -168,8 +171,6 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
       if (estado !== "completado" && estado !== "fallido" && estado !== "cancelado") throw error(409, "Hay un cambio en marcha. Espera a que termine o cancélalo.");
 
       const cambiado = conTiempos({ ...guion!, escenas: guion!.escenas.map((e) => (e === escena ? nueva : e)) });
-      const suyo = (a: string) => a.startsWith(`Escena ${numero}: `) || a.startsWith(`Imagen ${numero}: `);
-      const avisos = [...v.avisos.filter((a) => !suyo(a)), ...avisosDeGuion(cambiado, pedido.brief, { fuentes: fuentesDe(pedido) }).filter(suyo)];
       tabla.atomico(() => {
         const { speech } = ctx.services.escenas.vigentes(id, id).find((e) => e.numero === numero)!.clip.payload.escena;
         const { segundos, text } = dicho(nueva.voz);
@@ -184,12 +185,31 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
             })),
           },
         });
-        tabla.guardarGuion(id, cambiado, avisos);
+        tabla.guardarGuion(id, cambiado, v.avisos);
         tabla.reanudar(id);
         encolarMontaje(ctx, id, cambiado);
         revivir(id);
       });
       return verId(id);
+    },
+    estimar(id, cambio) {
+      buscar(id);
+      return tabla.ensayar(() => {
+        const activos = () => ctx.queue.group(id).filter((t) => t.status === "pendiente" || t.status === "corriendo");
+        const antes = new Set(activos().map((t) => t.id));
+        cambio(servicio);
+        const nuevos = new Map(activos().filter((t) => !antes.has(t.id)).map((t) => [t.id, t]));
+        const de = (...tipos: string[]) => [...nuevos.values()].filter((t) => tipos.includes(t.type));
+        const imagenes = de(TIPO_IMAGEN).length, clips = de(TIPO_CLIP).map((t) => t.payload as CargaClip);
+        const conRevision = !!ctx.services.revisorImagen;
+        const maximo = imagenes * (conRevision ? 2 : 1) + clips.length + de("voz.escena", "voz.narracion").length;
+        return {
+          minimo: maximo - clips.filter((c) => c.anteriorJobId).length, maximo, puedeCorregir: conRevision && imagenes > 0,
+          escenas: clips.map((c) => ({
+            numero: c.escena.numero, imagen: nuevos.has(c.imagenJobId), voz: !!c.escena.vozJobId && nuevos.has(c.escena.vozJobId), clip: !c.anteriorJobId,
+          })).sort((a, b) => a.numero - b.numero),
+        };
+      });
     },
     async borrar(id) {
       const { pedido } = buscar(id);
@@ -206,4 +226,5 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
         && ctx.storage.delete(k).catch((e) => console.warn(`No se pudo borrar ${k}: ${(e as Error).message}`))));
     },
   };
+  return servicio;
 }

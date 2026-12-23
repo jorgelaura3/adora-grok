@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
-import type { VistaVideo } from "../src/server/v1/tipos.ts";
+import { describe, expect, it } from "vitest";
+import type { Estimacion, VistaVideo } from "../src/server/v1/tipos.ts";
 import type { Motor, PedidoMotor, TipoMotor } from "../src/shared/engine.ts";
 import { TAREA_REVISION } from "../src/server/review/imagen.ts";
 import { appDePrueba } from "./helpers.ts";
@@ -197,9 +197,88 @@ describe("cambiar el guion de una escena", () => {
     for (const k of [voz.key, voz.original]) expect(await app.ctx.storage.head(k)).toBeNull();
   });
 
+  it("los avisos son los del video que se ve, también si el cambio no sale", async () => {
+    const { espia, terminar, cambiar, pedir } = await conVideo();
+    const milagro = expect.stringContaining("«milagro»");
+    await cambiar(2, { voz: "Es un milagro" });
+    expect((await terminar()).avisos).toContainEqual(milagro);
+    espia.fallar = (p) => p.kind === "voice";
+    expect((await cambiar(2, { voz: "Es muy práctico de usar" })).body.avisos).toContainEqual(milagro);
+    expect((await terminar()).avisos).toContainEqual(milagro);
+    espia.fallar = () => false;
+    await pedir("/reintentar", {});
+    expect((await terminar()).avisos).not.toContainEqual(milagro);
+  });
+
+  it("la imagen que se muestra es la del clip que se muestra", async () => {
+    const { espia, terminar, cambiar, antes } = await conVideo();
+    espia.fallar = (p) => p.kind === "video";
+    await cambiar(2, { queSeVe: "Una mesa azul" });
+    const fin = await terminar();
+    expect(fin.videoKey).toBe(antes.videoKey);
+    expect(fin.escenas).toEqual(antes.escenas);
+  });
+
   it("antes de tener un video, pide esperar", async () => {
     const app = await appDePrueba();
     const { videos: [{ id }] } = (await (await app.json("/api/videos", { brief, carrito: [{ tematica: "mecanismo-3d", clips: 3 }] })).json()) as any;
     expect((await app.json(`/api/videos/${id}/escenas/1`, { voz: "Hola" }, "PATCH")).status).toBe(409);
+  });
+});
+
+describe("estimación", () => {
+  type Ctx = Awaited<ReturnType<typeof conVideo>>;
+  const rehacer = (que: string) => ({ ruta: (n: number) => `/escenas/${n}/rehacer`, body: { que }, method: "POST" });
+  const editar = (body: object) => ({ ruta: (n: number) => `/escenas/${n}`, body, method: "PATCH" });
+  /** Estima, comprueba que estimar no hizo nada, lo hace y compara con lo que se pidió al motor. */
+  async function comprobar({ espia, pedir, ver, terminar, app, id }: Ctx, n: number, { ruta, body, method }: ReturnType<typeof editar>) {
+    const foto = async () => JSON.stringify([await ver(), app.ctx.queue.group(id)]);
+    const previo = await foto();
+    const r = await pedir(`${ruta(n)}?estimar=1`, body, method);
+    expect(r.status).toBe(200);
+    await new Promise((ok) => setTimeout(ok, 50));
+    expect(await foto()).toBe(previo);
+    espia.pedidos.length = 0;
+    expect((await pedir(ruta(n), body, method)).status).toBe(200);
+    const fin = await terminar();
+    expect(fin.error).toBeUndefined();
+    const e = r.body as unknown as Estimacion;
+    expect(espia.pedidos.length).toBeGreaterThanOrEqual(e.minimo);
+    expect(espia.pedidos.length).toBeLessThanOrEqual(e.maximo);
+    return { ...e, fin };
+  }
+
+  it("coincide con lo que se pide al motor", async () => {
+    const v = await conVideo();
+    expect(await comprobar(v, 1, rehacer("clip"))).toMatchObject({ minimo: 1, maximo: 1, puedeCorregir: false });
+    expect(await comprobar(v, 1, rehacer("imagen"))).toMatchObject({ minimo: 3, maximo: 3, puedeCorregir: true });
+    expect(await comprobar(v, 2, editar({ voz: LARGO }))).toMatchObject({ minimo: 1, maximo: 2, escenas: [{ numero: 2, voz: true, imagen: false, clip: false }] });
+    expect(await comprobar(v, 2, editar({ voz: "Otra", queSeVe: "Una mesa azul" }))).toMatchObject({ minimo: 4, maximo: 4 });
+  });
+
+  it("incluye los cambios anteriores que no se terminaron", async () => {
+    const v = await conVideo();
+    v.espia.retener = true;
+    await v.cambiar(2, { voz: LARGO, queSeVe: "Una mesa azul" });
+    await v.pedir("/cancelar", {});
+    v.espia.retener = false;
+    await v.terminar();
+    const e = await comprobar(v, 3, editar({ voz: "Otra frase corta para el final" }));
+    expect(e.escenas.map((x) => [x.numero, x.imagen, x.voz])).toEqual([[2, true, true], [3, false, true]]);
+    expect(e.maximo).toBe(6);
+  });
+
+  it("otro clip tras una imagen que no salió, con otro cambio en medio, usa 1 ejecución y la misma imagen", async () => {
+    const v = await conVideo();
+    v.espia.fallar = (p) => p.kind === "image";
+    await v.pedir("/escenas/2/rehacer", { que: "imagen" });
+    await v.terminar();
+    v.espia.fallar = () => false;
+    await v.cambiar(3, { voz: LARGO });
+    expect((await v.terminar()).error).toBeUndefined();
+    const { fin, maximo } = await comprobar(v, 2, rehacer("clip"));
+    expect(maximo).toBe(1);
+    expect(iguales(fin, v.antes, "imagenKey")).toEqual([true, true, true]);
+    expect(iguales(fin, v.antes, "clipKey")[1]).toBe(false);
   });
 });
