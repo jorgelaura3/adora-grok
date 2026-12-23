@@ -1,0 +1,152 @@
+// Guarda qué se pidió y qué se eligió; el avance y los resultados se leen de la cola.
+import { randomUUID } from "node:crypto";
+import { HTTPException } from "hono/http-exception";
+import type { Ctx, Trabajo } from "../../contracts.ts";
+import { POR_RONDA } from "./prompts.ts";
+import {
+  PedidoAvatar, PedidoOtras, type Avatar, type Avatares, type CargaReferencias, type CargaRonda,
+  type ResultadoReferencias, type ResultadoRonda,
+} from "./tipos.ts";
+
+export const TIPO_RONDA = "avatar.ronda";
+export const TIPO_REFERENCIAS = "avatar.referencias";
+export const grupoDe = (id: string) => `avatar-${id}`;
+
+export const ESQUEMA = `CREATE TABLE IF NOT EXISTS avatares (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT NOT NULL UNIQUE, pedido TEXT NOT NULL,
+  consentimiento_en TEXT, elegida INTEGER, created_at TEXT NOT NULL
+);`;
+
+const activo = (t?: Trabajo) => t?.status === "pendiente" || t?.status === "corriendo";
+const detenido = (t?: Trabajo) => t?.status === "fallido" || t?.status === "cancelado";
+const error = (status: 400 | 404 | 409, message: string) => new HTTPException(status, { message });
+
+export function crearAvatares(ctx: Ctx): Avatares {
+  const { db, queue } = ctx;
+  const q = {
+    crear: db.prepare("INSERT INTO avatares (id, pedido, consentimiento_en, created_at) VALUES (?, ?, ?, ?)"),
+    uno: db.prepare("SELECT * FROM avatares WHERE id = ?"),
+    elegidos: db.prepare("SELECT id FROM avatares WHERE elegida IS NOT NULL ORDER BY seq DESC"),
+    elegir: db.prepare("UPDATE avatares SET elegida = ? WHERE id = ?"),
+  };
+
+  function atomico<T>(fn: () => T): T {
+    db.exec("SAVEPOINT avatares");
+    try {
+      const r = fn();
+      db.exec("RELEASE avatares");
+      return r;
+    } catch (e) {
+      db.exec("ROLLBACK TO avatares; RELEASE avatares");
+      throw e;
+    }
+  }
+
+  function leer(id: string) {
+    const f = q.uno.get(id);
+    if (!f) throw error(404, "No existe esa persona");
+    const trabajos = queue.group(grupoDe(id));
+    const pedido = JSON.parse(f.pedido as string) as PedidoAvatar;
+    const elegida = f.elegida as number | null;
+    return {
+      pedido, elegida, consentimientoEn: f.consentimiento_en as string | null, creadoEn: f.created_at as string,
+      rondas: trabajos.filter((t) => t.type === TIPO_RONDA) as Trabajo<CargaRonda, ResultadoRonda>[],
+      preparacion: trabajos.find((t) => t.type === TIPO_REFERENCIAS && (t.payload as CargaReferencias).opcion.numero === elegida) as
+        Trabajo<CargaReferencias, ResultadoReferencias> | undefined,
+    };
+  }
+
+  function ver(id: string): Avatar {
+    const { pedido, elegida, consentimientoEn, creadoEn, rondas: trabajos, preparacion } = leer(id);
+    const ultima = trabajos.at(-1)!;
+    const conOpciones = trabajos.findLast((t) => t.result);
+    const actual = preparacion && !activo(ultima) ? preparacion : ultima;
+    const estado = activo(ultima) ? "creando" : activo(preparacion) ? "preparando" : preparacion?.result ? "listo"
+      : preparacion || !conOpciones ? "fallido" : "opciones";
+    const elegidaVista = trabajos.flatMap((t) => t.result?.opciones ?? []).find((o) => o.numero === elegida);
+    return {
+      id, etiqueta: pedido.etiqueta, estado, elegida, consentimientoEn, creadoEn,
+      nombre: pedido.nombre || pedido.descripcion.slice(0, 60) || "Persona sin nombre",
+      origen: pedido.fotosPropias.length ? "propias" : pedido.fotoInspiracion ? "inspiracion" : "descripcion",
+      etapa: activo(actual) ? actual.stage : "", progreso: activo(actual) ? actual.progress : 1,
+      // Entre intentos la cola guarda el último error; aquí solo interesa el definitivo.
+      error: detenido(actual) ? actual.error : null,
+      avisos: [...trabajos, ...(preparacion ? [preparacion] : [])].flatMap((t) => t.result?.avisos ?? []),
+      rondas: trabajos.map((t, i) => ({
+        numero: i + 1, nota: t.payload.nota, estado: activo(t) ? "creando" : t.result ? "lista" : "fallida",
+        error: detenido(t) ? t.error : null, opciones: t.result?.opciones ?? [],
+      })),
+      recomendada: conOpciones?.result?.opciones.find((o) => o.recomendada)?.numero ?? null,
+      descripcion: preparacion?.result?.descripcion ?? elegidaVista?.descripcion ?? pedido.descripcion,
+      referencias: (preparacion?.result?.keys ?? []).map((key) => ({ role: "person", key, label: pedido.etiqueta })),
+    };
+  }
+
+  function encolarRonda(id: string, numero: number, carga: Omit<CargaRonda, "primera">) {
+    const payload: CargaRonda = { ...carga, primera: (numero - 1) * POR_RONDA + 1 };
+    return { jobId: queue.enqueue({ type: TIPO_RONDA, groupId: grupoDe(id), key: `avatar:${id}:ronda:${numero}`, payload }).id };
+  }
+
+  async function exigirFotos(keys: string[]) {
+    for (const key of keys) {
+      const info = await ctx.storage.head(key).catch(() => null);
+      if (!info) throw error(400, `No se encontró la foto ${key}. Súbela otra vez`);
+      if (!info.contentType.startsWith("image/")) throw error(400, `El archivo ${key} no es una imagen`);
+    }
+  }
+
+  const servicio: Avatares = {
+    async crear(entrada) {
+      const pedido = PedidoAvatar.parse(entrada);
+      if (pedido.motor) try { ctx.engines.resolve("image", pedido.motor); } catch (e) { throw error(400, (e as Error).message); }
+      await exigirFotos([...pedido.fotosPropias, ...(pedido.fotoInspiracion ? [pedido.fotoInspiracion] : [])]);
+      const id = randomUUID();
+      const ahora = new Date().toISOString();
+      return atomico(() => {
+        q.crear.run(id, JSON.stringify(pedido), pedido.fotosPropias.length ? ahora : null, ahora);
+        return { id, ...encolarRonda(id, 1, { pedido, nota: "", notas: [], anteriores: [] }) };
+      });
+    },
+    obtener: ver,
+    otras(id, texto = "") {
+      const { nota } = PedidoOtras.parse({ nota: texto });
+      const { pedido, rondas, preparacion } = leer(id);
+      if (activo(rondas.at(-1))) throw error(409, "Todavía se están creando opciones");
+      if (activo(preparacion)) throw error(409, "Todavía se está preparando a la persona elegida");
+      const anteriores = rondas.flatMap((t) => t.result?.opciones ?? []).filter((o) => o.puntaje !== null)
+        .map((o) => ({ opcion: o.numero, descripcion: o.descripcion }));
+      return encolarRonda(id, rondas.length + 1, { pedido, nota, notas: [...rondas.at(-1)!.payload.notas, nota].filter(Boolean), anteriores });
+    },
+    elegir(id, numero) {
+      const { pedido, rondas } = leer(id);
+      if (activo(rondas.at(-1))) throw error(409, "Todavía se están creando opciones");
+      const opcion = rondas.flatMap((t) => t.result?.opciones ?? []).find((o) => o.numero === numero);
+      if (!opcion) throw error(400, `No existe la opción ${numero}`);
+      const payload: CargaReferencias = { pedido, opcion };
+      return atomico(() => {
+        q.elegir.run(numero, id);
+        const t = queue.enqueue({ type: TIPO_REFERENCIAS, groupId: grupoDe(id), key: `avatar:${id}:referencias:${numero}`, payload });
+        if (detenido(t)) queue.retry(t.id);
+        return { jobId: t.id };
+      });
+    },
+    listar: () => q.elegidos.all().map((f) => ver(f.id as string)).filter((a) => a.referencias.length)
+      .map(({ id, nombre, etiqueta, origen, descripcion, referencias, creadoEn }) => ({ id, nombre, etiqueta, origen, descripcion, referencias, creadoEn })),
+    persona(id, label) {
+      const a = ver(id);
+      if (!a.referencias.length) throw error(409, "Esta persona aún no está lista: elige una opción y espera sus referencias");
+      return { label: label ?? a.etiqueta, descripcion: a.descripcion, keys: a.referencias.map((r) => r.key) };
+    },
+    personas(ids) {
+      if (ids.length < 1 || ids.length > 2) throw error(400, "Un video admite una o dos personas");
+      if (ids[0] === ids[1]) throw error(400, "Elige dos personas distintas");
+      return ids.map((id, i) => servicio.persona(id, "AB"[i]));
+    },
+    referencias(id, label) {
+      const p = servicio.persona(id, label);
+      return p.keys.map((key) => ({ role: "person", key, label: p.label }));
+    },
+  };
+  return servicio;
+}
