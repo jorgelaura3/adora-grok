@@ -1,6 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Onda } from "../src/server/audio/sonido.ts";
 import { analizar } from "../src/server/audio/sonido.ts";
@@ -10,6 +11,7 @@ import type { EntradaMontaje } from "../src/server/montage/montar.ts";
 import { comparar, type Cantada } from "../src/server/music/letra.ts";
 import { estimarCanto } from "../src/server/music/estimar.ts";
 import { TIPO_CANCION, type ResultadoCancion } from "../src/server/music/module.ts";
+import { clasificar } from "../src/server/music/motivo.ts";
 import { generoDe, versos } from "../src/server/music/pedido.ts";
 import { ESCENA, repartir, TARJETA } from "../src/server/music/tramos.ts";
 import type { VistaVideo } from "../src/server/v1/tipos.ts";
@@ -65,6 +67,31 @@ describe("letra", () => {
     expect(r.defecto).toBeNull();
     expect(texto(r.palabras!)).toBe([v1, v2, v3, v2, v4].join(" "));
     expect(r.palabras!.map((p) => p.start)).toEqual([...r.palabras!.map((p) => p.start)].sort((a, b) => a - b));
+  });
+
+  it.each([
+    ["tres veces seguidas", [v1, v2, v2, v2, v3, v4]],
+    ["otra vez al final", [v1, v2, v3, v4, v2, v2]],
+    ["dos veces antes del cierre", [v1, v2, v3, v2, v2, v4]],
+    ["la canción entera", [v1, v2, v3, v4, v1, v2, v3, v4, v1, v2, v3, v4]],
+  ])("acepta el coro %s", (_, lineas) => {
+    const r = contra(lineas);
+    expect(r).toMatchObject({ similitud: 1, defecto: null });
+    expect(texto(r.palabras!)).toBe(lineas.join(" "));
+  });
+
+  it("con el coro repetido, un verso inventado se rechaza igual", () => {
+    expect(contra([v1, v2, v2, "y además cura la gripe en tres días con garantía total", v2, v3, v4]).defecto).toBeTruthy();
+  });
+
+  it("las palabras cortas que el motor no transcribió siguen en los subtítulos, en su sitio", () => {
+    const ws = cantar(["Sales casa sin desayunar", "Licuamás Licuamás va contigo trabajar", "tu fruta viaja vuelves sonreír", "Escríbenos por WhatsApp"]);
+    const { palabras } = comparar(LETRA, ws, ondaDe(ws));
+    expect(texto(palabras!)).toBe([v1, v2, v3, v4].join(" "));
+    palabras!.forEach((p, i) => {
+      expect(p.end).toBeGreaterThan(p.start);
+      if (i) expect(p.start).toBeGreaterThanOrEqual(palabras![i - 1]!.end - 0.001);
+    });
   });
 
   it.each([
@@ -138,8 +165,20 @@ it("del pedido del vendedor solo pasa el género, y los versos no cambian la let
   expect(generoDe("Una cumbia al estilo de Fulanita")).toBe("cumbia");
   expect(generoDe("Sin reguetón, mejor una balada")).toBe("balada");
   expect(generoDe("Algo tranquilo")).toBeUndefined();
+  expect(generoDe("Muestra la salsa de ají cayendo sobre la papa")).toBeUndefined();
+  expect(generoDe("Tienda electrónica")).toBeUndefined();
+  expect(generoDe("sin que suene a reguetón, algo suave")).toBeUndefined();
+  expect(generoDe("Que suene a salsa")).toBe("salsa");
+  expect(generoDe("No muestres el precio y usa cumbia")).toBe("cumbia");
   expect(versos("Hoy, sales de casa, sin desayunar. ¡Ya!")).toBe("Hoy, sales de casa,\nsin desayunar. ¡Ya!");
 });
+
+it.each([
+  ["music: no singing tool", "no-canta"], ["music: no tool", "no-canta"], ["music", "no-canta"], ["no speech or singing tool available", "no-canta"],
+  ["music generation is not available", "no-canta"], ["no puede crear canciones", "no-canta"],
+  ["music: cannot make a song of exactly 22 seconds", "requisito"], ["cannot sing in Spanish", "requisito"], ["the lyrics are too long", "requisito"],
+  ["music: something went wrong", "dudoso"],
+])("«unsupported: %s» es %s", (motivo, clase) => { expect(clasificar(motivo)).toBe(clase); });
 
 const env = { ENGINE_POLL_MS: "10", JOBS_BACKOFF_MS: "5", VIDEO_SALIDA: "180x320", MOTOR: "cantor" };
 const brief = {
@@ -154,6 +193,10 @@ function motorCantor() {
     pedidos: [] as PedidoMotor[],
     kinds: ["text", "image", "video", "voice", "music"] as TipoMotor[],
     fallo: null as string | null,
+    /** Cuántas canciones fallan así. */
+    fallos: Infinity,
+    /** Archivo propio en lugar de la canción simulada: expresión de `aevalsrc` y segundos. */
+    audio: null as { expr: string; seconds: number } | null,
     retener: (_: PedidoMotor): boolean => false,
     escala: 1,
     cambiar: (r: ResultadoMotor): ResultadoMotor => r,
@@ -167,14 +210,20 @@ function motorCantor() {
         async start(p, signal) {
           m.pedidos.push(p);
           if (p.kind !== "music") return mock.start(p, signal);
-          if (m.fallo) return { externalId: "no" };
+          if (m.fallo && m.fallos-- > 0) return { externalId: "no" };
           return mock.start({ ...p, seconds: p.seconds * m.escala }, signal);
         },
         async poll(id, p) {
           if (id === "no") return { status: "failed", error: m.fallo!, retryable: false };
           if (m.retener(p)) return { status: "running" };
           const e = await mock.poll(id, p);
-          return p.kind === "music" && e.status === "done" ? { ...e, result: m.cambiar(e.result) } : e;
+          if (p.kind !== "music" || e.status !== "done") return e;
+          if (m.audio) {
+            const ruta = join(app.dir, "propia.wav");
+            await ffmpeg(["-f", "lavfi", "-i", `aevalsrc='${m.audio.expr}':s=16000:d=${m.audio.seconds}`, ruta]);
+            await app.ctx.storage.put(e.result.key!, { path: ruta }, "audio/wav");
+          }
+          return { ...e, result: m.cambiar(e.result) };
         },
       } satisfies Motor);
       app.start();
@@ -273,12 +322,67 @@ describe("video cantado", () => {
     const id = await crear(app);
     const v = await terminar(app, id);
     expect(v.estado).toBe("completado");
-    expect(v.avisos).toEqual(expect.arrayContaining([expect.stringContaining("no se pudo comprobar"), expect.stringContaining("aproximados")]));
+    expect(v.avisos).toEqual(expect.arrayContaining([expect.stringContaining("no se pudo comprobar que cante la letra"), expect.stringContaining("aproximados")]));
     expect(cancionDe(app, id).partes.slice(0, 3).map((p) => texto(p.words))).toEqual(v.guion!.escenas.map((e) => e.voz));
   });
 });
 
+describe("final y comprobación", () => {
+  it("de un archivo largo usa hasta el último verso, con una salida breve", async () => {
+    const m = motorCantor();
+    m.audio = { expr: "0.2*sin(2*PI*500*t)", seconds: 60 };
+    const app = await m.abrir(), id = await crear(app);
+    const v = await terminar(app, id);
+    expect(v.estado).toBe("completado");
+    expect(m.cuenta("music")).toBe(1);
+    const c = cancionDe(app, id);
+    expect(c.seconds).toBeLessThan(m.musica().seconds + 5);
+    expect(c.fundido).toBe(1.5);
+    expect(texto(c.partes.flatMap((p) => p.words))).toBe([...v.guion!.escenas.map((e) => e.voz), v.guion!.cierre.voz].join(" "));
+  });
+
+  it("si da la letra tres vueltas y sobra tiempo, se queda con lo que cabe", async () => {
+    const m = motorCantor();
+    m.audio = { expr: "0.2*sin(2*PI*500*t)", seconds: 60 };
+    m.cambiar = (r) => { const { end } = r.words!.at(-1)!; return { ...r, words: [0, 1, 2].flatMap((n) => r.words!.map((w) => ({ ...w, start: w.start + n * end, end: w.end + n * end }))) }; };
+    const app = await m.abrir(), id = await crear(app);
+    expect((await terminar(app, id)).estado).toBe("completado");
+    expect(m.cuenta("music")).toBe(1);
+  });
+
+  it("la misma letra con tiempos inventados no cuenta como comprobada, y el final se apaga en un instante", async () => {
+    const m = motorCantor();
+    m.cambiar = (r) => ({ ...r, words: r.words!.map((w, i) => ({ ...w, start: i * 0.02, end: (i + 1) * 0.02 })) });
+    const app = await m.abrir(), id = await crear(app);
+    expect((await terminar(app, id)).avisos).toEqual(expect.arrayContaining([expect.stringContaining("no se pudo comprobar que cante la letra")]));
+    expect(cancionDe(app, id).fundido).toBe(0.3);
+  });
+
+  it("si la voz llega al final, no se apaga encima de ella", async () => {
+    const m = motorCantor();
+    m.cambiar = (r) => { const k = (r.duration! - 0.05) / r.words!.at(-1)!.end; return { ...r, words: r.words!.map((w) => ({ ...w, start: w.start * k, end: w.end * k })) }; };
+    m.audio = { expr: "0.2*sin(2*PI*500*t)", seconds: 19 };
+    const app = await m.abrir(), id = await crear(app);
+    expect((await terminar(app, id)).estado).toBe("completado");
+    expect(cancionDe(app, id).fundido).toBeLessThanOrEqual(0.3);
+  });
+});
+
 describe("la canción no se repite sin motivo", () => {
+  it("por un fallo pasajero de FFmpeg", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "studio-t21-")), falla = join(dir, "falla"), path = process.env.PATH!;
+    const real = execFileSync("which", ["ffmpeg"], { encoding: "utf8" }).trim();
+    writeFileSync(join(dir, "ffmpeg"), `#!/bin/sh\ncase "$*" in *s16le*) if [ -f "${falla}" ]; then rm "${falla}"; echo "Cannot allocate memory" >&2; exit 1; fi;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
+    writeFileSync(falla, "");
+    process.env.PATH = `${dir}${delimiter}${path}`;
+    try {
+      const m = motorCantor(), app = await m.abrir(), id = await crear(app);
+      expect((await terminar(app, id)).estado).toBe("completado");
+      expect(existsSync(falla)).toBe(false);
+      expect(m.cuenta("music")).toBe(1);
+    } finally { process.env.PATH = path; rmSync(dir, { recursive: true, force: true }); }
+  });
+
   it("al rehacer una escena", async () => {
     const m = motorCantor(), app = await m.abrir(), montajes = espiarMontaje(app);
     const id = await crear(app);
@@ -344,6 +448,20 @@ describe("canciones que no sirven", () => {
     expect([m.cuenta("text"), m.cuenta("music")]).toEqual([1, 4]);
   });
 
+  it.each([["basura", Buffer.from("esto no es audio".repeat(50))], ["un archivo sin sonido", null]])("%s se pide otra vez", async (_, datos) => {
+    const m = motorCantor(), app = await m.abrir();
+    let n = 0;
+    const { local } = app.ctx.storage;
+    app.ctx.storage.local = async (key) => {
+      if (!key.endsWith(".mp3") || n++) return local(key);
+      const ruta = join(app.dir, "mala.mp4");
+      if (datos) writeFileSync(ruta, datos); else await ffmpeg(["-f", "lavfi", "-i", "color=s=32x32:d=1", ruta]);
+      return ruta;
+    };
+    expect((await terminar(app, await crear(app))).estado).toBe("completado");
+    expect(m.cuenta("music")).toBe(2);
+  });
+
   it("una duración inutilizable se rechaza", async () => {
     const m = motorCantor();
     m.escala = 0.2;
@@ -389,6 +507,27 @@ describe("motor que no canta", () => {
     m.fallo = null;
     await app.json(`/api/videos/${id}/reintentar`, {});
     expect((await terminar(app, id)).estado).toBe("completado");
+    expect((await pedir(app)).status).toBe(201);
+  });
+
+  it("si solo no pudo cumplir un requisito, se pide de nuevo con el motivo y no se bloquea", async () => {
+    const m = motorCantor();
+    m.fallo = "unsupported: music: cannot make a song of exactly 22 seconds";
+    m.fallos = 1;
+    const app = await m.abrir(), id = await crear(app);
+    expect((await terminar(app, id)).estado).toBe("completado");
+    const musica = m.pedidos.filter((p) => p.kind === "music");
+    expect(musica[0]!.prompt).not.toContain("exactly 22 seconds");
+    expect(musica[1]!.prompt).toContain("cannot make a song of exactly 22 seconds");
+    expect((await pedir(app)).status).toBe(201);
+  });
+
+  it("si el motivo no está claro, falla ese pedido y los demás siguen", async () => {
+    const m = motorCantor();
+    m.fallo = "unsupported: music: something went wrong";
+    const app = await m.abrir(), id = await crear(app);
+    expect((await terminar(app, id)).error).toContain("something went wrong");
+    expect(m.cuenta("music")).toBe(1);
     expect((await pedir(app)).status).toBe(201);
   });
 
