@@ -11,7 +11,7 @@ import { comoTematica } from "../projects/contexto.ts";
 import type { Proyecto } from "../projects/tipos.ts";
 import { asignarLetras, CIERRE, FORMATOS_PERSONAS, hablantes, MAX_HABLA, planear, seDice, type FormatoPersonas, type PlanVideo, type Quien } from "./plan.ts";
 import type { Estimacion, PedidoProduccion, PlanProduccion, ProductorFormato } from "./tipos.ts";
-import { registrarTrabajos, TIPO_MONTAJE, TIPO_TOMA, TIPO_VOZ, type CargaMontaje, type CargaToma, type CargaVoz } from "./trabajos.ts";
+import { TIPO_MONTAJE, TIPO_TOMA, TIPO_VOZ, type CargaMontaje, type CargaToma, type CargaVoz } from "./trabajos.ts";
 
 const ESTILO = "Video publicitario realista, luz natural";
 const DETALLE: Partial<Record<FormatoPersonas, string>> = {
@@ -30,10 +30,19 @@ export function maxHabla(valor: string | undefined): number {
 
 const letrasDe = (p: Proyecto) => asignarLetras((p.leer("guiones")?.guiones ?? []).map((g) => g.guion), p.leer("avatar")?.nombres);
 
-export function crearProductorPersonas(ctx: Ctx): ProductorFormato {
-  registrarTrabajos(ctx);
+/** Un formato de otra carpeta que se filma como uno de estos. */
+export interface VarianteFormato {
+  formato: string;
+  /** Cómo se filma ese guion. Puede faltar algo todavía: entonces no falla, lo dice `faltan`. */
+  como(p: Proyecto, guion: Guion): { formato: FormatoPersonas; /** Encuadre propio, por número de escena. */ planos?: Record<number, string> };
+  estiloVisual(p: Proyecto): string;
+  detalle?(p: Proyecto): string;
+  faltan(p: Proyecto): string[];
+}
+
+export function crearProductorPersonas(ctx: Ctx, variante?: VarianteFormato): ProductorFormato {
   const planDe = (p: Proyecto, guion: Guion) => planear({
-    formato: p.datos.formato as FormatoPersonas, guion, conFotos: p.datos.brief.fotosProducto.length > 0, letras: letrasDe(p).letras,
+    ...(variante?.como(p, guion) ?? { formato: p.datos.formato as FormatoPersonas }), guion, conFotos: p.datos.brief.fotosProducto.length > 0, letras: letrasDe(p).letras,
     grabacion: p.datos.opciones.grabacion, vozFija: p.datos.opciones.modoVoz === "fija", maxHabla: maxHabla(ctx.config.env.CLIP_MAX_SEGUNDOS),
   });
   const { audio, avatares, catalogo, escenas: servicioEscenas, proyectos } = ctx.services;
@@ -116,11 +125,11 @@ export function crearProductorPersonas(ctx: Ctx): ProductorFormato {
   }
 
   return {
-    formatos: [...FORMATOS_PERSONAS], reutiliza: true,
+    formatos: variante ? [variante.formato] : [...FORMATOS_PERSONAS], reutiliza: true,
     faltan(p) {
       const formato = catalogo.formato(p.datos.formato);
       const guiones = p.leer("guiones")?.guiones ?? [];
-      const faltan: string[] = [];
+      const faltan: string[] = variante?.faltan(p) ?? [];
       if (p.datos.opciones.modoVoz === "clonada") faltan.push("Usar tu propia voz todavía no está disponible: elige otra opción de voz.");
       if (formato.personas === 2) for (const { guion } of guiones) {
         const n = hablantes(guion).length;
@@ -145,7 +154,6 @@ export function crearProductorPersonas(ctx: Ctx): ProductorFormato {
     },
     producir(p) {
       const { proyecto: { id: groupId, datos, motor }, prefijo, guion } = p;
-      const formato = datos.formato as FormatoPersonas;
       const plan = planDe(p.proyecto, guion);
       const voces = encolarVoces(p, plan);
       const { habla, idioma } = catalogo.pais(datos.brief.pais);
@@ -156,7 +164,8 @@ export function crearProductorPersonas(ctx: Ctx): ProductorFormato {
       const personas = avatares.personas(p.avatares);
       const comun = {
         motor, aspecto: plan.aspecto, sinReferencia: true,
-        estiloVisual: [comoTematica(catalogo, datos).estiloVisual || ESTILO, DETALLE[formato]].filter(Boolean).join(". "),
+        estiloVisual: [(variante ? variante.estiloVisual(p.proyecto) : comoTematica(catalogo, datos).estiloVisual) || ESTILO,
+          variante ? variante.detalle?.(p.proyecto) : DETALLE[datos.formato as FormatoPersonas]].filter(Boolean).join(". "),
         producto: { nombre: brief.marca, descripcion: [brief.queVende, brief.comoFunciona].filter(Boolean).join("\n"), fotos: brief.fotosProducto },
       };
       const escenas = plan.visuales.map(({ quien: _q, nombre: _n, ...v }): EscenaVisual => {

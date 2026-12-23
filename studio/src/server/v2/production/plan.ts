@@ -37,6 +37,9 @@ export const MAX_HABLA = 8;
 const SEGUNDOS_MUDA = 3;
 const SEGUNDOS_REACCION = 5;
 
+/** Encuadres en los que no se ven los labios de quien habla. */
+const SIN_CARA = /detalle|macro|cenital|desde arriba|de espaldas|por encima del hombro|\bmanos\b/i;
+
 export const seDice = (t: string) => palabras(t).length > 0;
 const duracion = (t: string) => palabras(t).length / PALABRAS_POR_SEGUNDO + 0.5;
 const frase = (t: string) => { const x = t.trim().replace(/[\s.]+$/, ""); return x && `${x}.`; };
@@ -91,6 +94,8 @@ interface Datos {
   formato: FormatoPersonas; guion: Guion; conFotos: boolean; grabacion?: string; vozFija: boolean;
   /** Las del proyecto; sin ellas, por orden de aparición. */
   letras?: Letras;
+  /** Encuadres que reemplazan a los de siempre, por número de escena. */
+  planos?: Record<number, string>;
   /** Segundos del clip hablado más largo. */
   maxHabla?: number;
 }
@@ -130,9 +135,13 @@ export function planear(datos: Datos): PlanVideo {
   const lugar = (i: number) => (!d.grabacion || d.grabacion === "automatico" || d.grabacion === "dinamico" ? `Si no se dijo dónde ocurre, es en ${turno(LUGARES, i)}.`
     : d.grabacion === "un-lugar" ? `Si no se dijo dónde ocurre, es en ${LUGARES[0]}, igual que las demás escenas.` : "");
   const moda = formato === "moda";
+  const encuadre = (e: Escena, i: number, planos: string[], habla = false) => {
+    const propio = d.planos?.[e.numero];
+    return `Encuadre: ${propio && !(habla && SIN_CARA.test(propio)) ? propio : turno(planos, i)}.`;
+  };
   const accion = (e: Escena, i: number, planos: string[]) => agregar({
     numero: e.numero, objetivo: e.objetivo, segundos: mudo(e), personas: ["A"],
-    queSeVe: texto(lee(e), "La persona A actúa sin hablar ni mirar a cámara.", moda && "Viste las prendas de las fotos.", `Encuadre: ${turno(planos, i)}.`, lugar(i)),
+    queSeVe: texto(lee(e), "La persona A actúa sin hablar ni mirar a cámara.", moda && "Viste las prendas de las fotos.", encuadre(e, i, planos), lugar(i)),
   });
 
   /** Producto en la mano de quien habla: necesita su propia imagen. Las demás comparten la del decorado. */
@@ -190,7 +199,7 @@ export function planear(datos: Datos): PlanVideo {
       const ensena = e.objetivo === "producto" || e.objetivo === "resultado" || e.objetivo === "oferta";
       agregar({
         numero: e.numero, objetivo: e.objetivo, personas: ["A"], ...conHabla(propia),
-        queSeVe: texto(lee(e), "La persona A está en cuadro y habla a cámara.", formato === "ugc-con-producto" && ensena && "Tiene el producto en la mano.", moda && "Viste las prendas de las fotos.", `Encuadre: ${turno(moda ? CAMARA_MODA : CAMARA, i)}.`, lugar(i)),
+        queSeVe: texto(lee(e), "La persona A está en cuadro y habla a cámara.", formato === "ugc-con-producto" && ensena && "Tiene el producto en la mano.", moda && "Viste las prendas de las fotos.", encuadre(e, i, moda ? CAMARA_MODA : CAMARA, true), lugar(i)),
       });
     } else accion(e, i, moda ? ACCION_MODA : ACCION);
     tomas.push({ numero: e.numero, segundos: mudo(e), cuadros });
