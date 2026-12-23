@@ -11,7 +11,11 @@ import { contradice } from "./fidelidad.ts";
 import { analizar, conAire, hablaEntre, recortar, type Onda, type Tramo } from "./sonido.ts";
 import { ajustar, alinear, estimarTiempos, palabrasDe, pesoTexto } from "./texto.ts";
 
-export interface AudioVoz { key: string; seconds: number; words: Palabra[] }
+export interface AudioVoz {
+  key: string; seconds: number; words: Palabra[];
+  /** Archivo que entregó el motor, del que salió este tramo. */
+  original?: string;
+}
 interface Locucion { /** Id de la voz en el catálogo. */ voz: string; pais: string; motor?: string }
 export interface PedidoVozEscena extends Locucion { texto: string }
 export interface PedidoNarracion extends Locucion { partes: { id: string; texto: string }[] }
@@ -41,7 +45,7 @@ export function pedidoVoz(ctx: Ctx, texto: string, { voz, pais }: Locucion, extr
   return { kind: "voice", prompt: texto, language: p.idioma, voice: voz, style: `${v.prompt} Español ${p.habla}.${extra && ` ${extra}`}` };
 }
 
-interface Entrega { ruta: string; onda: Onda & { habla: Tramo }; words?: Palabra[] }
+interface Entrega { key: string; ruta: string; onda: Onda & { habla: Tramo }; words?: Palabra[] }
 
 /** Pide la voz, o retoma la que ya estaba en marcha, y revisa que lo entregado se pueda usar. */
 async function pedir(ctx: Ctx, pedido: PedidoVoz, motor: string | undefined, previo: Externo | null | undefined, guardar: (e: Externo | null) => void, signal: AbortSignal): Promise<Entrega> {
@@ -60,11 +64,11 @@ async function pedir(ctx: Ctx, pedido: PedidoVoz, motor: string | undefined, pre
   if (palabrasDe(pedido.prompt).length > 3 && pesoTexto(pedido.prompt) / (habla.fin - habla.inicio) > RITMO_IMPOSIBLE)
     throw rechazar("es demasiado corta para el texto");
   if (contradice(pedido.prompt, r.words)) throw rechazar("no dice el texto pedido");
-  return { ruta, onda: { ...onda, habla }, words: r.words };
+  return { key: r.key, ruta, onda: { ...onda, habla }, words: r.words };
 }
 
 /** Guarda el tramo como audio propio, con sus palabras contadas desde su inicio. */
-async function guardarTramo(ctx: Ctx, ruta: string, texto: string, habla: Tramo, limite: Tramo, palabras: Palabra[] | null, signal: AbortSignal): Promise<AudioVoz> {
+async function guardarTramo(ctx: Ctx, { key: original, ruta }: Entrega, texto: string, habla: Tramo, limite: Tramo, palabras: Palabra[] | null, signal: AbortSignal): Promise<AudioVoz> {
   const dir = await mkdtemp(join(tmpdir(), "studio-voz-"));
   try {
     const tramo = conAire(habla, limite);
@@ -73,17 +77,25 @@ async function guardarTramo(ctx: Ctx, ruta: string, texto: string, habla: Tramo,
     const words = ajustar(palabras ?? estimarTiempos(texto, habla.inicio, habla.fin), tramo.inicio, seconds);
     const key = ctx.storage.nuevaClave("wav");
     await ctx.storage.put(key, { path: salida }, "audio/wav");
-    return { key, seconds, words };
+    return { key, seconds, words, original };
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
 async function vozCompleta(ctx: Ctx, p: PedidoVozEscena, previo: Externo | null | undefined, guardar: (e: Externo | null) => void, signal: AbortSignal) {
   const e = await pedir(ctx, pedidoVoz(ctx, p.texto, p), p.motor, previo, guardar, signal);
-  return guardarTramo(ctx, e.ruta, p.texto, e.onda.habla, { inicio: 0, fin: e.onda.duracion }, alinear(p.texto, e.words, e.onda.habla), signal);
+  return guardarTramo(ctx, e, p.texto, e.onda.habla, { inicio: 0, fin: e.onda.duracion }, alinear(p.texto, e.words, e.onda.habla), signal);
 }
 
 export const vozEscena = (ctx: Ctx) => (p: PedidoVozEscena, { job, save, signal }: ContextoTrabajo) =>
   vozCompleta(ctx, p, job.state as Externo | null, save, signal);
+
+/** Todo lo que guardó una narración, aunque no haya terminado. */
+export function archivosDeNarracion(ctx: Ctx, trabajoId: string): string[] {
+  const r = ctx.queue.get(trabajoId)?.result as ResultadoNarracion | null | undefined;
+  const sueltas = ctx.db.prepare("SELECT audio FROM narracion_partes WHERE trabajo = ? AND audio IS NOT NULL").all(trabajoId)
+    .map((f) => JSON.parse(f.audio as string) as AudioVoz);
+  return [...new Set([...(r?.partes ?? []), ...sueltas].flatMap((a) => (a.original ? [a.key, a.original] : [a.key])))];
+}
 
 export const narracion = (ctx: Ctx) => async (p: PedidoNarracion, { job, save, signal, progress }: ContextoTrabajo): Promise<ResultadoNarracion> => {
   const estado = (job.state as EstadoNarracion | null) ?? { partes: {} };
@@ -105,13 +117,14 @@ export const narracion = (ctx: Ctx) => async (p: PedidoNarracion, { job, save, s
       const partes = await Promise.all(p.partes.map(async ({ id, texto }, i) => {
         const limite = { inicio: bordes[i]!, fin: bordes[i + 1]! };
         const propias = palabras?.slice(n, (n += palabrasDe(texto).length));
-        return { id, ...await guardarTramo(ctx, e.ruta, texto, hablaEntre(e.onda, limite.inicio, limite.fin), limite, porPalabras ? propias! : null, signal) };
+        return { id, ...await guardarTramo(ctx, e, texto, hablaEntre(e.onda, limite.inicio, limite.fin), limite, porPalabras ? propias! : null, signal) };
       }));
       return { modo: "unica", partes };
     }
     // Un corte dudoso dejaría palabras en la escena equivocada: se pide cada parte por separado.
     const anotar = ctx.db.prepare("INSERT OR IGNORE INTO narracion_partes (trabajo, parte) VALUES (?, ?)");
     for (const { id } of p.partes) anotar.run(job.id, id);
+    await ctx.storage.delete(e.key).catch((err) => console.warn(`No se pudo borrar ${e.key}: ${(err as Error).message}`));
   }
 
   let hechas = 0;
