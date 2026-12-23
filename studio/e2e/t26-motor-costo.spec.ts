@@ -99,6 +99,34 @@ for (const [pantalla, width] of [["escritorio", 1280], ["movil", 375]] as const)
   });
 }
 
+for (const [pantalla, width] of [["escritorio", 1280], ["movil", 375]] as const)
+  test(`${pantalla}: continuar un video cancelado dice antes lo que cuesta, y sin el cálculo también se puede`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 812 });
+    await page.route("**/api/videos/v9", (r) => r.fulfill({ json: {
+      id: "v9", lote: "l9", creado: new Date().toISOString(), estado: "cancelado", progreso: 0.4, avisos: [], escenas: [], motor: { id: "fal", nombre: "fal.ai", deducido: true },
+      pedido: { brief: { marca: "LicuaMás" }, item: { tematica: "crochet", angulos: [] } },
+    } }));
+    let falla = false;
+    await page.route(/\/v9\/reintentar\?estimar=1$/, (r) => (falla ? r.fulfill({ status: 409, json: { error: "No se sabe cuánto cobra fal.ai por cada clip." } }) : r.fulfill({ json: {
+      minimo: 3, maximo: 5, puedeCorregir: true, escenas: [], costo: { motores: [
+        { motor: "fal", nombre: "fal.ai", pedidos: { minimo: 2, maximo: 3 }, usd: { minimo: 0.8, maximo: 1.2 } }, { motor: "grokbot", nombre: "Grok Bot", pedidos: { minimo: 1, maximo: 2 }, usd: null },
+      ] },
+    } })));
+    await page.goto("/videos/v9");
+    await expect(page.getByRole("region", { name: "Motor y gasto" })).toContainText("No hay gastos registrados.");
+    await page.getByRole("button", { name: "Continuar" }).click();
+    const dialogo = page.getByRole("dialog", { name: "¿Continuar este video?" });
+    await expect(dialogo).toContainText("fal.ai: de US$ 0.80 a 1.20 aproximados, 2 a 3 pedidos.");
+    await expect(dialogo).toContainText("Grok Bot: 1 a 2 ejecuciones.");
+    await cabe(page);
+    await captura(page, `continuar-${pantalla}`);
+    await dialogo.getByRole("button", { name: "Volver" }).click();
+    falla = true;
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await expect(dialogo).toContainText("No se pudo calcular el costo. No se sabe cuánto cobra fal.ai por cada clip.");
+    await expect(dialogo.getByRole("button", { name: "Continuar" })).toBeEnabled();
+  });
+
 test("si no se puede calcular el costo, igual se puede crear", async ({ page }) => {
   await page.route("**/api/costos/videos", (r) => r.fulfill({ status: 500, json: { error: "No se pudo calcular" } }));
   await hastaResumen(page);

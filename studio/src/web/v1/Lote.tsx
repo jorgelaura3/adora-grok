@@ -1,6 +1,8 @@
 // Avance de un pedido recién creado. La biblioteca completa es otra pantalla.
+import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { api, ApiError } from "../api.ts";
+import { ConfirmarReintento } from "../videos/Reintento.tsx";
 import { useAccion, useSeguir } from "./seguir.ts";
 import { anguloDe, Avance, Avisos, enlaceDescarga, terminado, useTemas, type Video } from "./video.tsx";
 
@@ -16,7 +18,9 @@ export function Lote() {
   const reintentar = (id: string) => accion.hacer(id, async () => {
     const nuevo = await api<Video>(`/videos/${id}/reintentar`, { method: "POST" });
     poner((vs) => vs.map((v) => (v.id === id ? nuevo : v)));
+    setPorReintentar(undefined);
   });
+  const [porReintentar, setPorReintentar] = useState<Video>();
 
   const listos = videos?.filter((v) => v.estado === "completado").length ?? 0;
   const activos = videos?.filter((v) => !terminado(v)).length ?? 0;
@@ -51,8 +55,7 @@ export function Lote() {
                   {v.estado === "completado" && v.error && <p role="status">{v.error}</p>}
                   {(v.estado === "fallido" || v.estado === "cancelado" || (v.estado === "completado" && v.error)) && (
                     <>
-                      <button type="button" aria-label={`Intentar otra vez el video ${i + 1}`} disabled={accion.activa} onClick={() => void reintentar(v.id)}>Intentar otra vez</button>
-                      {accion.en === v.id && accion.error && <p role="alert" className="error">{accion.error}</p>}
+                      <button type="button" aria-label={`Intentar otra vez el video ${i + 1}`} disabled={accion.activa} onClick={() => { accion.olvidar(); setPorReintentar(v); }}>Intentar otra vez</button>
                     </>
                   )}
                   {!terminado(v) && v.videoKey && <p className="muted">Este es el video anterior; se reemplazará cuando el nuevo esté listo.</p>}
@@ -69,6 +72,10 @@ export function Lote() {
             })}
           </ul>
         </>
+      )}
+      {porReintentar && (
+        <ConfirmarReintento id={porReintentar.id} cancelado={porReintentar.estado === "cancelado"} ocupado={accion.activa} error={accion.error}
+          alCerrar={() => setPorReintentar(undefined)} alConfirmar={() => void reintentar(porReintentar.id)} />
       )}
     </div>
   );

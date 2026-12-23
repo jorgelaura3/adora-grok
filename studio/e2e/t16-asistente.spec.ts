@@ -302,12 +302,18 @@ test("un cambio que no salió deja ver el video, y los avisos se leen", async ({
     ? { ...video, estado: "completado", progreso: 1, avisos: [] }
     : { ...video, estado: "completado", progreso: 1, error: "El último cambio no se pudo hacer; el video anterior sigue disponible.", avisos: ["Escena 2: durará más."] }] } }));
   await page.route("**/api/videos/v1/reintentar", (r) => { reintentado = true; return r.fulfill({ json: { ...video, estado: "produciendo", etapa: "clips", progreso: 0.5 } }); });
+  await page.route(/\/api\/videos\/v1\/reintentar\?estimar=1$/, (r) => r.fulfill({ json: { minimo: 1, maximo: 2, puedeCorregir: false, escenas: [], costo: { motores: [{ motor: "fal", nombre: "fal.ai", pedidos: { minimo: 1, maximo: 2 }, usd: { minimo: 0.4, maximo: 0.8 } }] } } }));
   await page.goto("/v1/lote/lote-2");
   await expect(page.locator("video")).toBeVisible();
   await expect(page.getByText("El último cambio no se pudo hacer")).toBeVisible();
   await expect(page.getByText("Un detalle para revisar")).toBeVisible();
   await expect(page.getByText("Escena 2: durará más.")).toBeVisible();
   await page.getByRole("button", { name: "Intentar otra vez" }).click();
+  const dialogo = page.getByRole("dialog", { name: "¿Intentar otra vez este video?" });
+  await expect(dialogo).toContainText("fal.ai: de US$ 0.40 a 0.80 aproximados, 1 a 2 pedidos.");
+  expect(reintentado).toBe(false);
+  await dialogo.getByRole("button", { name: "Intentar otra vez" }).click();
+  await expect(dialogo).toHaveCount(0);
   await expect(page.getByText("El último cambio no se pudo hacer")).toHaveCount(0);
   await expect(page.locator("video")).toBeVisible();
 });
