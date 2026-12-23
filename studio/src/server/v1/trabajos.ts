@@ -1,0 +1,176 @@
+// Los pasos de un video: el guion encola todo lo demás y el montaje junta las piezas.
+import { createHash } from "node:crypto";
+import type { Guion } from "../../shared/schemas.ts";
+import type { AudioVoz, ResultadoNarracion } from "../audio/module.ts";
+import { ErrorDefinitivo, type ContextoTrabajo, type Ctx, type Trabajo } from "../contracts.ts";
+import type { Lienzo } from "../montage/ffmpeg.ts";
+import type { EscenaVisual, ResultadoClipEscena } from "../scenes/tipos.ts";
+import { opcionesDeTrabajo } from "../script/pedir.ts";
+import { palabras } from "../script/reparto.ts";
+import { PALABRAS_POR_SEGUNDO } from "../script/revision.ts";
+import type { Tabla } from "./tabla.ts";
+import {
+  TIPO_GUION, TIPO_MONTAJE, TIPO_VOZ, type CargaGuion, type CargaMontaje, type CargaVoz, type FilaVideo, type PedidoVideoV1, type ResultadoMontaje,
+} from "./tipos.ts";
+
+const CIERRE = "cierre";
+const SEGUNDOS_MUDA = 3;
+
+/** Copias iguales: cada una se escribe sin ver las otras, así que se les reparte cómo empezar. En letras: una cifra aquí autorizaría a usarla en el guion. */
+const TOMAS: [orden: string, arranque: string][] = [
+  ["primera", "una pregunta directa al comprador"],
+  ["segunda", "una escena cotidiana que sale mal"],
+  ["tercera", "una afirmación que contradice lo que la gente cree"],
+  ["cuarta", "un detalle muy cercano que despierta curiosidad"],
+  ["quinta", "alguien que duda y pone una objeción"],
+  ["sexta", "el resultado ya logrado, para luego contar cómo se llegó"],
+  ["séptima", "una comparación entre lo de siempre y lo nuevo"],
+  ["octava", "una confesión en primera persona"],
+  ["novena", "un momento de apuro que se resuelve"],
+  ["décima", "una situación con humor"],
+];
+
+function indicaciones({ item, toma, tomas }: PedidoVideoV1): string {
+  const [orden, arranque] = TOMAS[toma % TOMAS.length]!;
+  const copia = tomas > 1
+    ? `Es la ${orden} versión de una serie sobre el mismo producto y debe distinguirse de las demás. Empieza con ${arranque} y usa situaciones, frases y planos propios de esta versión.` : "";
+  return [item.indicaciones.trim(), copia].filter(Boolean).join("\n");
+}
+
+const seDice = (t: string) => palabras(t).length > 0;
+
+/** `VIDEO_SALIDA=180x320` achica el resultado para pruebas. */
+function lienzo(ctx: Ctx): Lienzo | undefined {
+  const m = /^(\d+)x(\d+)$/.exec(ctx.config.env.VIDEO_SALIDA ?? "");
+  return m ? { ancho: Number(m[1]), alto: Number(m[2]) } : undefined;
+}
+
+/** Montaje de las versiones vigentes. Con las mismas piezas devuelve el que ya existe. */
+export function encolarMontaje(ctx: Ctx, videoId: string, guion: Guion): Trabajo {
+  const vigentes = ctx.services.escenas.vigentes(videoId, videoId);
+  const vozDe = new Map(ctx.queue.group(videoId).filter((t) => t.type === TIPO_VOZ).map((t) => [(t.payload as CargaVoz).parte, t.id]));
+  const escenas = guion.escenas.map(({ numero }) => ({
+    numero, clip: vigentes.find((v) => v.numero === numero)!.clip.id, voz: vozDe.get(String(numero)),
+  }));
+  const vozCierre = vozDe.get(CIERRE);
+  const huella = createHash("sha256").update(escenas.map((e) => e.clip).join()).digest("hex").slice(0, 16);
+  return ctx.queue.enqueue({
+    type: TIPO_MONTAJE, groupId: videoId, key: `${TIPO_MONTAJE}:${videoId}:${huella}`,
+    payload: { videoId, escenas, vozCierre } satisfies CargaMontaje,
+    dependsOn: [...escenas.flatMap((e) => [e.clip, ...(e.voz ? [e.voz] : [])]), ...(vozCierre ? [vozCierre] : [])],
+  });
+}
+
+export function registrarTrabajos(ctx: Ctx, tabla: Tabla) {
+  const video = (id: string): FilaVideo => {
+    const v = tabla.get(id);
+    if (!v) throw new ErrorDefinitivo("El video ya no existe");
+    return v;
+  };
+  function resultado<T>(id: string, que: string): T {
+    const r = ctx.queue.get(id)?.result;
+    if (!r) throw new ErrorDefinitivo(`Falta ${que}`);
+    return r as T;
+  }
+  async function leerReferencia(key: string | undefined): Promise<Record<string, unknown> | undefined> {
+    return key ? JSON.parse(new TextDecoder().decode(await ctx.storage.get(key))) : undefined;
+  }
+
+  /** Todas las piezas a la vez: la voz y las imágenes no se esperan entre sí. */
+  function encolarPiezas({ id, pedido: { brief, item, motor } }: FilaVideo, guion: Guion, estiloVisual: string) {
+    const { audio, catalogo, escenas } = ctx.services;
+    // En los diálogos habla el propio clip; el narrador pone lo demás.
+    const partes = [
+      ...guion.escenas.filter((e) => e.tipo === "narrador" && seDice(e.voz)).map((e) => ({ id: String(e.numero), texto: e.voz })),
+      ...(seDice(guion.cierre.voz) ? [{ id: CIERRE, texto: guion.cierre.voz }] : []),
+    ];
+    const voces = new Map<string, string>();
+    if (partes.length) {
+      const narracionId = audio.encolarNarracion({ groupId: id, clave: "v1", partes, voz: item.voz, pais: brief.pais, motor });
+      for (const { id: parte } of partes)
+        voces.set(parte, ctx.queue.enqueue({
+          type: TIPO_VOZ, groupId: id, key: `${TIPO_VOZ}:${id}:${parte}`, dependsOn: [narracionId], payload: { narracionId, parte } satisfies CargaVoz,
+        }).id);
+    }
+    const visual = ({ numero, queSeVe, objetivo, tipo, voz, hablante, inicio = 0, fin = 0 }: Guion["escenas"][number]): EscenaVisual => {
+      const base = { numero, queSeVe, objetivo };
+      const vozJobId = voces.get(String(numero));
+      if (vozJobId) return { ...base, vozJobId };
+      if (tipo === "mudo" || !seDice(voz)) return { ...base, segundos: Math.max(SEGUNDOS_MUDA, fin - inicio) };
+      return {
+        ...base, segundos: palabras(voz).length / PALABRAS_POR_SEGUNDO + 0.5,
+        speech: { text: voz, language: catalogo.pais(brief.pais).idioma, voice: item.voz, speaker: hablante },
+      };
+    };
+    escenas.encolar({
+      groupId: id, prefijo: id, escenas: guion.escenas.map(visual), estiloVisual, aspecto: "9:16", motor,
+      producto: { nombre: brief.marca, descripcion: [brief.queVende, brief.comoFunciona].filter(Boolean).join("\n"), fotos: brief.fotosProducto },
+    });
+    encolarMontaje(ctx, id, guion);
+  }
+
+  ctx.queue.register(TIPO_GUION, async ({ videoId }: CargaGuion, trabajo) => {
+    const v = video(videoId);
+    const { brief, item, motor } = v.pedido;
+    const tematica = ctx.services.catalogo.tematica(item.tematica);
+    const referencia = await leerReferencia(item.referencia);
+    const opts = { ...opcionesDeTrabajo(trabajo), motor };
+    const comun = { tematica: item.tematica, clips: item.clips };
+    // Si el servidor se cerró con el guion ya guardado, no se pide otro.
+    const { guion, avisos } = v.guion ? { guion: v.guion, avisos: v.avisos }
+      : item.guionPropio.trim()
+        ? await ctx.services.guion.guionPropio({
+          ...comun, texto: item.guionPropio, brief: { ...brief, indicaciones: [brief.indicaciones, item.indicaciones].filter(Boolean).join("\n") },
+        }, opts)
+        : await ctx.services.guion.escribirGuion({
+          ...comun, brief, angulo: item.angulos[0], indicaciones: indicaciones(v.pedido) || undefined, referencia,
+        }, opts);
+    trabajo.signal.throwIfAborted();
+    const propio = referencia?.estiloVisual;
+    tabla.atomico(() => {
+      tabla.guardarGuion(videoId, guion, avisos);
+      encolarPiezas(v, guion, tematica.estiloVisual || (typeof propio === "string" ? propio : "Video publicitario realista, luz natural"));
+    });
+  }, { concurrency: 6 });
+
+  ctx.queue.register(TIPO_VOZ, async ({ narracionId, parte }: CargaVoz): Promise<AudioVoz> => {
+    const voz = resultado<ResultadoNarracion>(narracionId, "la narración").partes.find((p) => p.id === parte);
+    if (!voz) throw new ErrorDefinitivo(`La narración no trae la parte «${parte}»`);
+    return { key: voz.key, seconds: voz.seconds, words: voz.words };
+  }, { concurrency: 8 });
+
+  ctx.queue.register(TIPO_MONTAJE, async (p: CargaMontaje, { job, signal, progress }: ContextoTrabajo): Promise<ResultadoMontaje | null> => {
+    const { pedido: { brief }, guion } = video(p.videoId);
+    const posteriores = () => {
+      const montajes = ctx.queue.group(p.videoId).filter((t) => t.type === TIPO_MONTAJE);
+      return montajes.slice(montajes.findIndex((t) => t.id === job.id) + 1);
+    };
+    // Se rehízo una escena antes de llegar aquí: este video ya no hace falta.
+    if (posteriores().length) return null;
+
+    const pista = ctx.services.audio.listarMusica().find((m) => m.origen === "carpeta");
+    const musicaKey = await ctx.services.audio.musicaDeFondo(pista?.id);
+    const clips = p.escenas.map((e) => resultado<ResultadoClipEscena>(e.clip, `el clip de la escena ${e.numero}`));
+    const { titular, oferta, detalle, llamado } = guion!.cierre;
+    const foto = brief.fotosProducto[0];
+    const r = await ctx.services.montaje.montar({
+      escenas: p.escenas.map((e, i) => {
+        const { voz, tipo } = guion!.escenas.find((x) => x.numero === e.numero)!;
+        const audio = e.voz ? resultado<AudioVoz>(e.voz, `la voz de la escena ${e.numero}`) : undefined;
+        return {
+          clipKey: clips[i]!.key, texto: voz,
+          ...(audio ? { vozKey: audio.key, words: audio.words } : { usarAudioClip: tipo !== "mudo" }),
+        };
+      }),
+      tarjeta: {
+        titular, oferta, detalle, llamado, marca: brief.marca, destino: brief.destino,
+        ...(foto ? { fotoKey: foto } : { fondoKey: clips.at(-1)!.keyImagen }),
+        vozKey: p.vozCierre && resultado<AudioVoz>(p.vozCierre, "la voz del cierre").key,
+      },
+      musicaKey: musicaKey ?? undefined, salida: lienzo(ctx),
+    }, { signal, onProgress: progress });
+    signal.throwIfAborted();
+    if (!posteriores().some((t) => t.status === "listo")) tabla.guardarVideo(p.videoId, r.key);
+    return r;
+  }, { concurrency: 2 });
+}
