@@ -542,3 +542,47 @@ it("el máximo estimado cubre una narración que hay que pedir por partes", asyn
   expect(s.de("voice")).toHaveLength(6);
   expect(e.maximo).toBe(s.espia.pedidos.length + 2 * e.imagenes * s.ctx.services.maxCorreccionesImagen!);
 }, 60_000);
+
+it("elegir otra opción de la persona desactualiza solo los videos de este proyecto, y lo que se rehace sale con la cara nueva", async () => {
+  const s = await abrir();
+  const rosa = await s.persona("Rosa"), { avatares } = s.ctx.services;
+  const mio = await s.listo("ugc-sin-producto", [rosa]), otro = await s.listo("ugc-sin-producto", [rosa]);
+  for (const id of [mio, otro]) { await s.producir(id); await s.terminar(id); await s.aprobar(id, "produccion"); }
+  const antes = avatares.persona(rosa).keys, primera = avatares.obtener(rosa).elegida!, nueva = primera === 2 ? 3 : 2;
+  const { version } = s.estado(mio, "avatar");
+
+  const r = await s.pedir(`${mio}/personas/A/elegir`, { opcion: nueva });
+  expect(r.status).toBe(202);
+  expect(s.estado(mio, "avatar")).toMatchObject({ estado: "listo", version: version + 1, datos: { personas: [{ avatarId: rosa, opcion: nueva }] } });
+  expect(s.estado(mio, "produccion").estado).toBe("desactualizado");
+  await expect(s.aprobar(mio, "avatar")).rejects.toThrow("aún no está lista");
+  await s.ctx.queue.idle(grupoDe(rosa));
+  const ahora = avatares.persona(rosa, "A", nueva).keys;
+  expect(ahora).not.toEqual(antes);
+
+  // El otro proyecto conserva su cara, su aprobación y sus videos.
+  expect(s.estado(otro, "avatar").datos).toMatchObject({ personas: [{ opcion: primera }] });
+  expect(s.estado(otro, "produccion").estado).toBe("aprobado");
+  const caras = async (id: string, hacer: () => Promise<unknown>) => {
+    s.espia.pedidos.length = 0;
+    await hacer();
+    await s.terminar(id);
+    return [...new Set([...s.de("image"), ...s.de("video")].map((p) => personasDe(p).map((i) => i.key).join()))];
+  };
+  const rehacer = (id: string, que: string) => async () => expect((await s.pedir(`${id}/produccion/g1/escenas/1/rehacer`, { que })).status).toBe(202);
+  expect(await caras(otro, rehacer(otro, "imagen"))).toEqual([antes.join()]);
+
+  // Aprobar los videos como están no impide que una escena rehecha use a la persona de ahora, aunque se pida solo el clip.
+  await s.aprobar(mio, "avatar");
+  expect((await s.pedir(`${mio}/produccion/g1/escenas/1/rehacer`, { que: "clip" })).status).toBe(409);
+  await s.aprobar(mio, "produccion");
+  expect(await caras(mio, rehacer(mio, "clip"))).toEqual([ahora.join()]);
+  expect(s.de("image")).toHaveLength(1);
+
+  // Al volver a la cara de antes, solo se rehace la escena que tenía la otra.
+  expect((await s.pedir(`${mio}/personas/A/elegir`, { opcion: primera })).status).toBe(202);
+  await s.aprobar(mio, "avatar");
+  expect(await caras(mio, () => s.producir(mio))).toEqual([antes.join()]);
+  expect(s.de("image")).toHaveLength(1);
+  expect((await s.pedir(`${mio}/personas/B/elegir`, { opcion: 1 })).status).toBe(404);
+}, 60_000);

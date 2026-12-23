@@ -9,6 +9,7 @@ import type { EscenaVisual } from "../../scenes/tipos.ts";
 import { palabras } from "../../script/reparto.ts";
 import { PALABRAS_POR_SEGUNDO, plano } from "../../script/revision.ts";
 import { tipoPorClave } from "../../storage/claves.ts";
+import { personasDe } from "../production/avatar.ts";
 import { maxHabla } from "../production/personas.ts";
 import { partirLargas } from "../production/plan.ts";
 import type { PedidoProduccion, PlanProduccion, ProductorFormato } from "../production/tipos.ts";
@@ -61,7 +62,7 @@ export function productorApp(ctx: Ctx): ProductorFormato {
   /** Con voz fija se narra todo; si no, solo lo que no dice la persona en su clip. */
   const narradas = (proyecto: PedidoProduccion["proyecto"], escenas: EscenaGuion[], enCelular: Set<number>) => escenas.filter((e) => vozFija(proyecto) || enCelular.has(e.numero));
   const vozDe = (p: PedidoProduccion) => ctx.services.catalogo.todo.voces.find((v) => v.id === p.proyecto.leer("avatar")!.personas[0]!.voz)!;
-  const personaDe = (p: PedidoProduccion) => ctx.services.avatares.personas(p.avatares.slice(0, 1))[0]!;
+  const personaDe = (p: PedidoProduccion) => personasDe(ctx, p.proyecto, p.avatares.slice(0, 1))[0]!;
   /** Lo que no cabe en un clip hablado se reparte en dos escenas. */
   const partir = (guion: Guion) => partirLargas(guion, maxHabla(ctx.config.env.CLIP_MAX_SEGUNDOS));
 
@@ -141,7 +142,7 @@ export function productorApp(ctx: Ctx): ProductorFormato {
     },
     rehacer(pedido, plan, escena) {
       const p = { ...pedido, guion: partir(pedido.guion).guion };
-      return armar(p, conGrabacion(p.guion.escenas), plan.voces!, repetirEscena(ctx, plan, p.proyecto.id, escena));
+      return armar(p, conGrabacion(p.guion.escenas), plan.voces!, repetirEscena(ctx, p, plan, escena));
     },
   };
 }

@@ -48,6 +48,8 @@ export interface PedidoRepetir {
   groupId: string; numero: number; que: "imagen" | "clip";
   /** Solo hace falta si el grupo tiene varios videos. */
   prefijo?: string;
+  /** Las del video ahora. Si la escena se hizo con otra cara, también se rehace su imagen. */
+  personas?: PersonaVisual[];
 }
 
 export interface PedidoCambio {

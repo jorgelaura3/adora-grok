@@ -15,6 +15,7 @@ import { cierreFiel } from "../../v1/cierre.ts";
 import type { PedidoVideoV1 } from "../../v1/tipos.ts";
 import type { Proyecto } from "../projects/tipos.ts";
 import type { Estimacion, PedidoProduccion, PlanProduccion, VideoTerminado } from "../production/tipos.ts";
+import { personasDe } from "../production/avatar.ts";
 import { TIPO_VOZ, type CargaVoz } from "../production/trabajos.ts";
 
 export const TIPO_MONTAJE = "grafico.montaje";
@@ -184,13 +185,13 @@ export function registrarComunes(ctx: Ctx) {
 }
 
 /** Rehace la imagen o el clip de una escena hecha por el motor. */
-export function repetirEscena(ctx: Ctx, plan: PlanProduccion, groupId: string, { numero, que }: { numero: number; que: "imagen" | "clip" }): Piezas {
-  const escena = plan.escenas.find((e) => e.numero === numero);
+export function repetirEscena(ctx: Ctx, p: PedidoProduccion, plan: PlanProduccion, { numero, que }: { numero: number; que: "imagen" | "clip" }): Piezas {
+  const groupId = p.proyecto.id, escena = plan.escenas.find((e) => e.numero === numero);
   if (!escena) throw new HTTPException(404, { message: `No existe la escena ${numero}` });
   if (!escena.imagenJobId) throw new HTTPException(409, { message: `La escena ${numero} muestra tu grabación: no se genera, así que no se puede rehacer.` });
   // Cada pieza guarda con qué prefijo y número se encargó: puede venir de una producción anterior.
   const suyo = cargaDe(ctx, escena.clipJobId)!;
-  const { imagen, clip } = ctx.services.escenas.repetir({ groupId, prefijo: suyo.prefijo, numero: suyo.escena.numero, que });
+  const { imagen, clip } = ctx.services.escenas.repetir({ groupId, prefijo: suyo.prefijo, numero: suyo.escena.numero, que, ...(p.avatares.length && { personas: personasDe(ctx, p.proyecto, p.avatares) }) });
   const listos = ctx.queue.group(groupId).filter((t) => t.type === TIPO_CLIP && t.status === "listo");
   return plan.escenas.map((e) => {
     if (e === escena) return { ...e, imagenJobId: imagen, clipJobId: clip };

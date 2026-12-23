@@ -1,6 +1,6 @@
 // Paso «produccion»: manda cada guion aprobado al productor de su formato y guarda lo que va terminando.
 import { createHash, randomUUID } from "node:crypto";
-import type { ResultadoClipEscena, ResultadoImagenEscena } from "../../scenes/tipos.ts";
+import type { CargaClip, ResultadoClipEscena, ResultadoImagenEscena } from "../../scenes/tipos.ts";
 import { ErrorDefinitivo, type Ctx, type Trabajo } from "../../contracts.ts";
 import { ESTILO_BASE } from "../../montage/styles/index.ts";
 import type {} from "../styles/servicio.ts";
@@ -9,6 +9,7 @@ import type { Previsto } from "../../costs/tipos.ts";
 import type { Guion } from "../../../shared/schemas.ts";
 import { guionSupuesto } from "../../v1/supuesto.ts";
 import { medidas } from "../projects/contexto.ts";
+import { personasDe } from "./avatar.ts";
 import { previstosDe } from "./costo.ts";
 import { ORDEN, type DefinicionPaso, type GuionProyecto, type Proyecto } from "../projects/tipos.ts";
 import type {
@@ -182,13 +183,19 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
       if (!v.versiones.length) throw error(409, "Primero reintenta el video; después podrás rehacer escenas.");
       const productor = productorDe(p);
       if (!productor.rehacer) throw error(409, "En este formato no se puede rehacer una escena suelta.");
+      // Un video aprobado como estaba, después de cambiar de persona, rehace sus escenas con la de ahora.
+      const avatares = v.avatares.length ? p.leer("avatar")!.personas.map((x) => x.avatarId) : [];
       ctx.db.exec("SAVEPOINT rehacer");
       try {
-        const { plan, trabajos } = encolar(conSuEstilo(p, v), g, v.prefijo, v.avatares, undefined, (pedido) => productor.rehacer!(pedido, v.plan, escena));
+        const { plan: pedido, trabajos } = encolar(conSuEstilo(p, v), g, v.prefijo, avatares, undefined, (pedido) => productor.rehacer!(pedido, v.plan, escena));
+        // Con otra persona, ni la pieza ni el video son ya los que dicen sus resúmenes: al volver a producir no se dan por buenos.
+        const quien = (x: PlanProduccion) => JSON.stringify((queue.get(x.escenas.find((e) => e.numero === escena.numero)?.clipJobId ?? "")?.payload as CargaClip | undefined)?.personas);
+        const otraCara = quien(pedido) !== quien(v.plan);
+        const plan = otraCara ? { ...pedido, escenas: pedido.escenas.map((e) => (e.numero === escena.numero ? { ...e, huellas: undefined } : e)) } : pedido;
         // Repetir un cambio que se canceló o falló retoma sus mismos trabajos, también el montaje.
         for (const t of trabajos) queue.retry(t);
         exigirPrecio(trabajos);
-        proyectos.guardar(id, "produccion", (antes) => ({ videos: antes!.videos.map((x) => (x.guionId === guionId ? { ...x, plan, trabajos } : x)) }));
+        proyectos.guardar(id, "produccion", (antes) => ({ videos: antes!.videos.map((x) => (x.guionId === guionId ? { ...x, avatares, plan, trabajos, ...(otraCara && { huella: "" }) } : x)) }));
         proyectos.seguir(id, "produccion", (antes) => ({
           ...Object.fromEntries(Object.entries(antes).filter(([parte]) => !parte.startsWith(parteDe(guionId, "")))),
           ...Object.fromEntries(trabajos.map((t) => [parteDe(guionId, t), t])),
@@ -228,8 +235,7 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
       const { guiones } = proyectos.exigir(p.id, "guiones");
       const elegidas = catalogo.formato(p.datos.formato).avatar ? proyectos.exigir(p.id, "avatar") : null;
       const avatares = (elegidas?.personas ?? []).map((x) => x.avatarId);
-      // Una persona pudo cambiar en su propia pantalla después de aprobarla aquí.
-      const caras = avatares.length ? ctx.services.avatares.personas(avatares) : [];
+      const caras = avatares.length ? personasDe(ctx, p, avatares) : [];
       const faltan = productor.faltan?.(p) ?? [];
       if (faltan.length) throw error(409, [...new Set(faltan)].join(" "));
 

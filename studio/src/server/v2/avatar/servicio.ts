@@ -47,15 +47,17 @@ export function crearAvatares(ctx: Ctx): Avatares {
     }
   }
 
-  function leer(id: string) {
+  /** Con `opcion` se mira esa en vez de la última elegida. */
+  function leer(id: string, opcion?: number) {
     const f = q.uno.get(id);
     if (!f) throw error(404, "No existe esa persona");
     const trabajos = queue.group(grupoDe(id));
     const pedido = JSON.parse(f.pedido as string) as PedidoAvatar;
-    let elegida = f.elegida as number | null;
+    let elegida = opcion ?? (f.elegida as number | null);
     const preparaciones = trabajos.filter((t) => t.type === TIPO_REFERENCIAS) as Trabajo<CargaReferencias, ResultadoReferencias>[];
     const rondas = trabajos.filter((t) => t.type === TIPO_RONDA) as Trabajo<CargaRonda, ResultadoRonda>[];
     let preparacion = preparaciones.find((t) => t.payload.opcion.numero === elegida);
+    if (!preparacion) elegida = null;
     // Una elección que no salió bien deja de contar cuando después se piden otras opciones.
     if (preparacion && !activo(preparacion) && !preparacion.result?.keys.length && rondas.at(-1)!.updatedAt > preparacion.updatedAt) {
       preparacion = undefined;
@@ -67,8 +69,8 @@ export function crearAvatares(ctx: Ctx): Avatares {
     };
   }
 
-  function ver(id: string): Avatar {
-    const { pedido, elegida, consentimientoEn, creadoEn, rondas: trabajos, preparacion } = leer(id);
+  function ver(id: string, opcion?: number): Avatar {
+    const { pedido, elegida, consentimientoEn, creadoEn, rondas: trabajos, preparacion } = leer(id, opcion);
     const ultima = trabajos.at(-1)!;
     const conOpciones = trabajos.findLast((t) => t.result?.opciones.length);
     const actual = preparacion && !activo(ultima) ? preparacion : ultima;
@@ -153,8 +155,8 @@ export function crearAvatares(ctx: Ctx): Avatares {
         return { jobId: t.id };
       });
     },
-    reintentar(id) {
-      const { rondas, preparacion } = leer(id);
+    reintentar(id, opcion) {
+      const { rondas, preparacion } = leer(id, opcion);
       const posibles = [rondas.at(-1), preparacion].filter((t) => !!t);
       if (posibles.some(activo)) throw error(409, "Todavía se está trabajando en esta persona");
       const [ultimo] = posibles.filter(detenido).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -163,16 +165,16 @@ export function crearAvatares(ctx: Ctx): Avatares {
       return { jobId: ultimo.id };
     },
     listar: () => q.elegidos.all().map((f) => ver(f.id as string)).filter((a) => a.referencias.length)
-      .map(({ id, nombre, etiqueta, origen, descripcion, referencias, creadoEn }) => ({ id, nombre, etiqueta, origen, descripcion, referencias, creadoEn })),
-    persona(id, label) {
-      const a = ver(id);
+      .map(({ id, nombre, etiqueta, origen, descripcion, referencias, creadoEn, elegida }) => ({ id, nombre, etiqueta, origen, descripcion, referencias, creadoEn, elegida: elegida! })),
+    persona(id, label, opcion) {
+      const a = ver(id, opcion);
       if (!a.referencias.length) throw error(409, "Esta persona aún no está lista: elige una opción y espera sus referencias");
       return { label: label ?? a.etiqueta, descripcion: a.descripcion, keys: a.referencias.map((r) => r.key) };
     },
-    personas(ids) {
+    personas(ids, opciones = []) {
       if (ids.length < 1 || ids.length > 2) throw error(400, "Un video admite una o dos personas");
       if (ids[0] === ids[1]) throw error(400, "Elige dos personas distintas");
-      return ids.map((id, i) => servicio.persona(id, "AB"[i]));
+      return ids.map((id, i) => servicio.persona(id, "AB"[i], opciones[i]));
     },
     referencias(id, label) {
       const p = servicio.persona(id, label);

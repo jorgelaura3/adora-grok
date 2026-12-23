@@ -63,7 +63,7 @@ export function crearEscenas(ctx: Ctx): Escenas {
     const c = imagen.payload;
     return encolarTrabajo(TIPO_IMAGEN, groupId, {
       // La imagen pudo prestarla otra escena: la nueva es de la escena del clip.
-      ...c, prefijo: clip.prefijo, escena: { ...escena, numero: clip.escena.numero }, correcciones, version: siguiente(TIPO_IMAGEN, groupId, clip),
+      ...c, prefijo: clip.prefijo, personas: c.personas.map((x) => clip.personas.find((y) => y.label === x.label) ?? x), escena: { ...escena, numero: clip.escena.numero }, correcciones, version: siguiente(TIPO_IMAGEN, groupId, clip),
       // Las demás escenas copiaron el producto de esta: su nueva versión también debe copiarlo.
       referenciaJobId: c.referenciaJobId ?? (c.esReferencia ? imagen.id : undefined),
     });
@@ -108,23 +108,26 @@ export function crearEscenas(ctx: Ctx): Escenas {
         return { imagenes, clips };
       });
     },
-    repetir({ groupId, numero, que, prefijo }) {
+    repetir({ groupId, numero, que: pedido, prefijo, personas = [] }) {
       const { imagen: ultima, clip } = vigente(groupId, numero, prefijo);
+      const actuales = clip.payload.personas.map((x) => personas.find((y) => y.label === x.label) ?? x);
+      const otraCara = JSON.stringify(actuales) !== JSON.stringify(clip.payload.personas), que = otraCara ? "imagen" : pedido;
       // Para otro clip no hace falta la imagen que no salió: sirve la que ya estaba hecha.
       const hecha = que === "clip" && detenido(ultima) ? imagenHecha(groupId, clip.payload, loQueSeVe(clip.payload.escena)) : undefined;
       const imagen = (hecha as typeof ultima | undefined) ?? ultima;
 
       return atomico(() => {
-        if (imagen.status !== "listo" || (que === "clip" && !hecha && clip.status !== "listo")) {
+        const enCurso = [imagen, clip].some((t) => t.status !== "listo" && !detenido(t));
+        if (otraCara ? enCurso : imagen.status !== "listo" || (que === "clip" && !hecha && clip.status !== "listo")) {
           revivir(clip.id);
           return { imagen: imagen.id, clip: clip.id };
         }
         const rechazos = ((imagen.state as EstadoImagen | null)?.intentos ?? []).filter((i) => !i.aprobada && i.motivo).map((i) => i.motivo);
         const imagenId = que === "imagen"
-          ? imagenNueva(imagen, groupId, clip.payload, imagen.payload.escena, [...new Set([...(imagen.payload.correcciones ?? []), ...rechazos])]) : imagen.id;
+          ? imagenNueva(imagen, groupId, { ...clip.payload, personas: actuales }, imagen.payload.escena, [...new Set([...(imagen.payload.correcciones ?? []), ...rechazos])]) : imagen.id;
         const c = clip.payload;
         const clipId = encolarTrabajo(TIPO_CLIP, groupId, {
-          ...c, version: siguiente(TIPO_CLIP, groupId, c), imagenJobId: imagenId, anteriorJobId: undefined,
+          ...c, personas: actuales, version: siguiente(TIPO_CLIP, groupId, c), imagenJobId: imagenId, anteriorJobId: undefined,
           dependsOn: c.dependsOn.map((d) => (d === c.imagenJobId ? imagenId : d)),
         });
         return { imagen: imagenId, clip: clipId };

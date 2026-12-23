@@ -86,7 +86,11 @@ export interface VideoProyecto {
 }
 export interface ProduccionProyecto { videos: VideoProyecto[] }
 
-export interface PersonaProyecto { etiqueta: "A" | "B"; avatarId: string; /** Id de la voz en el catálogo. */ voz: (typeof VOCES)[number] }
+export interface PersonaProyecto { etiqueta: "A" | "B"; avatarId: string;
+  /** Cuál de las opciones de esa persona. Se guarda aquí para que elegir otra en otro proyecto no cambie este. */
+  opcion?: number;
+  /** Id de la voz en el catálogo. */ voz: (typeof VOCES)[number];
+}
 export interface AvatarProyecto {
   personas: PersonaProyecto[];
   /** Nombre de `hablante` en los guiones → su letra. La misma en todos los guiones del proyecto. */
