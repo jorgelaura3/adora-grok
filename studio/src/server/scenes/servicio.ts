@@ -36,6 +36,8 @@ export function crearEscenas(ctx: Ctx): Escenas {
       const e = mapa.get(id) ?? ({ prefijo: c.prefijo, numero: c.escena.numero } as EscenaVigente);
       mapa.set(id, Object.assign(e, { [t.type === TIPO_IMAGEN ? "imagen" : "clip"]: t }));
     }
+    // Una escena puede usar la imagen de otra.
+    for (const e of mapa.values()) if (e.clip) e.imagen ??= ctx.queue.get(e.clip.payload.imagenJobId) as EscenaVigente["imagen"];
     return [...mapa.values()].sort((a, b) => a.numero - b.numero);
   }
 
@@ -56,15 +58,17 @@ export function crearEscenas(ctx: Ctx): Escenas {
         prefijo, version: 1, escena, producto, aspecto, motor, estiloVisual: p.estiloVisual,
         personas: (p.personas ?? []).filter((x) => escena.personas?.includes(x.label) ?? true),
       });
-      const guia = producto.fotos.length ? undefined : escenaDeReferencia(p.escenas, producto.nombre);
+      const conImagen = p.escenas.filter((e) => e.imagenDe === undefined);
+      const guia = producto.fotos.length || p.sinReferencia ? undefined : escenaDeReferencia(conImagen, producto.nombre);
 
       return atomico(() => {
         const imagen = (escena: EscenaVisual, referenciaJobId?: string) => encolarTrabajo(TIPO_IMAGEN, groupId, {
-          ...comun(escena), esReferencia: escena === guia, referenciaJobId,
+          ...comun({ ...escena, queSeVe: escena.fotograma ?? escena.queSeVe }), esReferencia: escena === guia, referenciaJobId,
           dependsOn: referenciaJobId ? [...dependsOn, referenciaJobId] : dependsOn,
         });
         const referencia = guia && imagen(guia);
-        const imagenes = p.escenas.map((e) => (e === guia ? referencia! : imagen(e, referencia)));
+        const propias = new Map(conImagen.map((e) => [e.numero, e === guia ? referencia! : imagen(e, referencia)]));
+        const imagenes = p.escenas.map((e) => propias.get(e.imagenDe ?? e.numero)!);
         const clips = p.escenas.map((escena, i) => encolarTrabajo(TIPO_CLIP, groupId, {
           ...comun(escena), imagenJobId: imagenes[i]!, referenciaJobId: referencia,
           dependsOn: [imagenes[i]!, ...(escena.vozJobId ? [escena.vozJobId] : [])],
@@ -90,7 +94,7 @@ export function crearEscenas(ctx: Ctx): Escenas {
           const referenciaJobId = c.referenciaJobId ?? (c.esReferencia ? imagen.id : undefined);
           const rechazos = ((imagen.state as EstadoImagen | null)?.intentos ?? []).filter((i) => !i.aprobada && i.motivo).map((i) => i.motivo);
           imagenId = encolarTrabajo(TIPO_IMAGEN, groupId, {
-            ...c, version: c.version + 1, referenciaJobId, correcciones: [...new Set([...(c.correcciones ?? []), ...rechazos])],
+            ...c, escena: { ...c.escena, numero }, version: c.version + 1, referenciaJobId, correcciones: [...new Set([...(c.correcciones ?? []), ...rechazos])],
           });
         }
         const c = clip.payload;
@@ -123,6 +127,8 @@ function validar({ escenas, producto, personas = [] }: PedidoEscenas) {
   for (const e of escenas) {
     if (!e.vozJobId && !((e.segundos ?? 0) > 0)) throw new Error(`La escena ${e.numero} necesita segundos o una voz`);
     const falta = e.personas?.find((l) => !labels.has(l));
+    if (e.imagenDe !== undefined && !escenas.some((x) => x.numero === e.imagenDe && x.imagenDe === undefined))
+      throw new Error(`La escena ${e.numero} usa la imagen de la ${e.imagenDe}, que no tiene una propia`);
     if (falta !== undefined) throw new Error(`La escena ${e.numero} usa la persona ${falta}, que no existe`);
   }
 }
