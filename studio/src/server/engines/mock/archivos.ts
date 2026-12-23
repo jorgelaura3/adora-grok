@@ -54,10 +54,32 @@ export async function crearArchivo(pedido: PedidoArchivo, destino: string, signa
     }
     case "music": {
       const duration = pedido.seconds;
+      if (pedido.lyrics?.trim()) {
+        const { words, tramos } = cantar(pedido.lyrics, duration);
+        const voz = tramos.map(([a, b]) => `between(t,${a.toFixed(3)},${b.toFixed(3)})`).join("+");
+        await ffmpeg("-f", "lavfi", "-i", `aevalsrc='0.03*sin(2*PI*${tono / 2}*t)+0.3*sin(2*PI*${tono * 2}*t)*(${voz})':s=44100:d=${duration}`, ...mp3);
+        return { duration, words };
+      }
       await ffmpeg("-f", "lavfi", "-i", `aevalsrc='0.2*sin(2*PI*${tono}*t)+0.2*sin(2*PI*${tono * 1.5}*t)*gt(sin(2*PI*2*t),0)':s=44100:d=${duration}`, ...mp3);
       return { duration };
     }
   }
+}
+
+/** Canta cada bloque de la letra (separados por una línea en blanco) con una pausa entre ellos, tras una entrada y antes de un final sin voz. */
+function cantar(letra: string, duracion: number): { words: Palabra[]; tramos: [number, number][] } {
+  const bloques = letra.split(/\n\s*\n/).map((b) => tiempos(b)).filter((b) => b.length);
+  const desde = duracion * 0.08, pausa = 0.4;
+  const escala = (duracion * 0.82 - pausa * (bloques.length - 1)) / bloques.reduce((s, b) => s + b.at(-1)!.end, 0);
+  let t = desde;
+  const words: Palabra[] = [], tramos: [number, number][] = [];
+  for (const b of bloques) {
+    words.push(...b.map((w) => ({ text: w.text, start: t + w.start * escala, end: t + w.end * escala })));
+    const fin = t + b.at(-1)!.end * escala;
+    tramos.push([t, fin]);
+    t = fin + pausa;
+  }
+  return { words, tramos };
 }
 
 /** Reparte ~2,4 palabras por segundo; las largas duran más. */

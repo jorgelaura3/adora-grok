@@ -54,13 +54,13 @@ const QUIEN_HABLA: Record<Escena["tipo"], string> = {
 const TEXTO_VOZ: Record<Escena["tipo"], string> = {
   narrador: "",
   dialogo: " `voz` lleva solo lo que dice, sin su nombre ni acotaciones.",
-  cancion: " `voz` es la letra de esa escena: versos cortos, rima sencilla y un coro que repite la marca.",
+  cancion: " `voz` es la letra de esa escena: versos cortos y fáciles de cantar, de 3 a 6 palabras cada uno, con un signo de puntuación al final de cada verso y rima sencilla. Es coro solo donde el hilo del relato lo pide; si hay más de un coro, repite sus versos con las mismas palabras y cambia, como mucho, uno. La letra es nueva: no copies ni adaptes canciones que existen, ni nombres o imites a un artista, aunque lo pidan las indicaciones. `cierre.voz` también se canta: es el último verso.",
   mudo: "",
 };
 
 const reglasDeVoz = (tipo: Escena["tipo"], segundos: number) => `# Cómo escribir \`voz\`
 - ${QUIEN_HABLA[tipo]}${TEXTO_VOZ[tipo]}
-- Tiempo: se dicen unas 2,4 palabras por segundo. Cada escena dura ${String(segundos).replace(".", ",")} s, así que \`voz\` tiene como MÁXIMO ${presupuesto(segundos)} palabras. \`cierre.voz\` tiene como máximo ${presupuesto(SEGUNDOS_CIERRE)}. Cuenta las palabras de cada escena antes de responder; si sobran, recorta la idea.
+- Tiempo: ${tipo === "cancion" ? "se cantan unas 1,8" : "se dicen unas 2,4"} palabras por segundo. Cada escena dura ${String(segundos).replace(".", ",")} s, así que \`voz\` tiene como MÁXIMO ${presupuesto(segundos, tipo)} palabras. \`cierre.voz\` tiene como máximo ${presupuesto(SEGUNDOS_CIERRE, tipo)}. Cuenta las palabras de cada escena antes de responder; si sobran, recorta la idea.
 - Una sola idea por escena. Leídas seguidas forman un relato: cada una continúa la anterior.
 - La primera escena engancha a la persona correcta sin saludar ni presentar la marca.
 - Escribe los números y símbolos con letras, como se pronuncian. Solo lo que se oye: sin emojis, corchetes, paréntesis, acotaciones, nombres de quien habla ni mayúsculas para gritar.`;

@@ -106,8 +106,8 @@ function ajustarAlCatalogo(b: Borrador, cat: Catalogo): Borrador {
 export const paraOtroPedido = (b: Borrador): Borrador =>
   ({ ...b, paso: "tematica", tematicas: [], modo: "ia", guionPropio: "", clips: {}, angulos: [], vistos: [], consulta: null, consultaPara: "", envio: null, cantidades: {} });
 
-/** Quedan fuera las cantadas, que aún no se producen (#21), y la que parte de un anuncio, que se elige aparte. */
-export const disponibles = (cat: Catalogo) => cat.tematicas.filter((t) => t.grupo !== "referencia" && t.grupo !== "musical");
+/** Queda fuera la que parte de un anuncio, que se elige aparte. */
+export const disponibles = (cat: Catalogo) => cat.tematicas.filter((t) => t.grupo !== "referencia");
 export const deReferencia = (cat: Catalogo) => cat.tematicas.find((t) => t.grupo === "referencia");
 export const elegidas = (b: Borrador, cat: Catalogo) =>
   [...disponibles(cat), ...(b.referencia ? [deReferencia(cat)] : [])].filter((t) => t !== undefined && b.tematicas.includes(t.id)) as Tematica[];

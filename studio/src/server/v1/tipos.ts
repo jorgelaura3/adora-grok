@@ -39,5 +39,7 @@ export interface CargaMontaje {
   /** Ids de los trabajos que dan cada pieza. */
   escenas: { numero: number; clip: string; voz?: string }[];
   vozCierre?: string;
+  /** En las temáticas cantadas, el trabajo de la canción; las voces son entonces sus tramos. */
+  cancion?: string;
 }
 export interface ResultadoMontaje { key: string; seconds: number }
