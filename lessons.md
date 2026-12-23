@@ -4,7 +4,7 @@ Una entrada por fallo corregido, para no repetirlo. Léelas antes de tocar la pa
 
 Cada entrada dice qué se vio (`Symptom`), por qué pasó (`Root cause`), qué lo evita (`Rule`) y qué prueba lo vigila (`Enforced by`). Sin una prueba o regla que la vigile, no se añade.
 
-Empiezan en L36 porque se escribieron primero en otro repositorio; se conserva el número porque los issues ya lo citan. La siguiente es L57. Nunca incluyas claves ni datos personales.
+Empiezan en L36 porque se escribieron primero en otro repositorio; se conserva el número porque los issues ya lo citan. La siguiente es el número que sigue a la última. Nunca incluyas claves ni datos personales.
 
 ## L36 — An ignore rule for generated files also hid source data (#5)
 - Symptom: the catalog tests passed locally and failed in CI with `ENOENT` on four JSON files that were never committed.
@@ -131,3 +131,9 @@ Empiezan en L36 porque se escribieron primero en otro repositorio; se conserva e
 - Root cause: any stored draft counted as pending work, without checking that its item was still on the page.
 - Rule: match stored drafts against the current items on every load, and drop orphans with a notice. Test with two tabs.
 - Enforced by: `studio/e2e/t25-paso-a-paso.spec.ts`
+
+## L57 — A test failed only on a slow machine because its fake really cancelled (#26)
+- Symptom: CI on `main` failed with 8 paid images instead of 4, although the change only touched documents.
+- Root cause: the test pretended that an order was still running, but the simulated engine underneath obeyed the cancellation. On a slow machine the image was not finished yet, so it was really cut and asking for another was correct.
+- Rule: a fake that claims a state must hold it in every call, including cancel. Repeat tests that depend on time with a slowed-down FFmpeg.
+- Enforced by: `studio/tests/t26-motor-costo.test.ts`
