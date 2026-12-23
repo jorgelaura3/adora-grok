@@ -503,8 +503,11 @@ it("un clip hablado al que le faltan palabras se pide otra vez diciendo por qué
   const { start } = motor;
   motor.start = async (p, signal) => {
     const corta = p.kind === "video" && p.speech?.text.startsWith("Yo salía") && cortos-- > 0;
-    const r = await start(corta ? { ...p, seconds: 4 } : p, signal);
-    if (corta) s.espia.pedidos[s.espia.pedidos.length - 1] = p;
+    if (!corta) return start(p, signal);
+    const corto = { ...p, seconds: 4 };
+    const r = await start(corto, signal);
+    // Por identidad: mientras tanto pudo entrar el pedido de otra escena.
+    s.espia.pedidos[s.espia.pedidos.indexOf(corto)] = p;
     return r;
   };
   await s.producir(id);
