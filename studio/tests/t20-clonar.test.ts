@@ -512,13 +512,12 @@ describe("producción", () => {
     expect(guiones[0]!.prompt).toContain("primer plano a la altura de los ojos");
   });
 
-  it("un archivo que no es un análisis falla con un motivo claro", async () => {
+  it("un archivo que no es un análisis se rechaza al crear, con un motivo claro", async () => {
     const app = await abrir();
     const { body } = await subir(app, normal);
     const res = await app.json("/api/videos", { brief, carrito: [{ tematica: "clonar", referencia: body.key }] });
-    const { videos: [v] } = await res.json() as any;
-    await app.ctx.queue.idle(v.id);
-    expect((await (await app.app.request(`/api/videos/${v.id}`)).json() as VistaVideo).error).toContain("no es el análisis de un anuncio");
+    expect(res.status).toBe(400);
+    expect((await res.json() as any).error).toContain("no es el análisis de un anuncio");
   });
 });
 

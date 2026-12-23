@@ -8,8 +8,9 @@ import { fecha } from "./Biblioteca.tsx";
 import { Escena } from "./Escena.tsx";
 import { explicar, useEstimacion } from "./estimar.ts";
 import { Confirmar, Copiable } from "./partes.tsx";
+import { ConfirmarReintento } from "./Reintento.tsx";
 
-type Pregunta = { que: "borrar" } | { que: "imagen" | "clip"; numero: number };
+type Pregunta = { que: "borrar" | "reintentar" } | { que: "imagen" | "clip"; numero: number };
 
 export function Detalle() {
   const { id = "" } = useParams();
@@ -23,7 +24,7 @@ export function Detalle() {
   const [enfocar, setEnfocar] = useState(0);
   useEffect(() => { if (enfocar) estado.current?.focus(); }, [enfocar]);
 
-  const rehacer = pregunta && pregunta.que !== "borrar" ? pregunta : undefined;
+  const rehacer = pregunta && "numero" in pregunta ? pregunta : undefined;
   const { estimacion, error: sinEstimar, calculando } = useEstimacion(`/videos/${id}/escenas/${rehacer?.numero}/rehacer`, "POST", rehacer ? { que: rehacer.que } : null, recargar);
 
   if (noExiste && accion.en !== "borrar") return (
@@ -76,7 +77,7 @@ export function Detalle() {
               <div className="row">
                 {enCurso
                   ? <button type="button" disabled={accion.activa} onClick={() => void enviar("estado", "/cancelar")}>{v.videoKey ? "Cancelar el cambio" : "Cancelar"}</button>
-                  : <button type="button" className="primary" disabled={accion.activa} onClick={() => void enviar("estado", "/reintentar")}>{v.estado === "cancelado" ? "Continuar" : "Intentar otra vez"}</button>}
+                  : <button type="button" className="primary" disabled={accion.activa} onClick={() => { accion.olvidar(); setPregunta({ que: "reintentar" }); }}>{v.estado === "cancelado" ? "Continuar" : "Intentar otra vez"}</button>}
               </div>
               {accion.error && (accion.en === "estado" || (enCurso && accion.en?.startsWith("escena-"))) && <p role="alert" className="error">{accion.error}</p>}
             </section>
@@ -132,13 +133,16 @@ export function Detalle() {
         <Confirmar titulo="¿Borrar este video?" boton="Borrar video" ocupado={accion.activa} error={errorDe("borrar")} alCerrar={() => setPregunta(undefined)} alConfirmar={() => void borrar()}>
           <p>Se borran el video, sus imágenes, clips y voces. No se puede recuperar.{enCurso && " También se detiene lo que está en marcha."}</p>
         </Confirmar>
-      ) : (
-        <Confirmar titulo={pregunta.que === "imagen" ? `¿Crear otra imagen para la escena ${pregunta.numero}?` : `¿Crear otro clip para la escena ${pregunta.numero}?`}
-          boton={pregunta.que === "imagen" ? "Crear imagen y clip" : "Crear clip"} ocupado={accion.activa} espera={calculando} error={errorDe("rehacer") ?? sinEstimar} alCerrar={() => setPregunta(undefined)}
-          alConfirmar={() => void enviar("rehacer", `/escenas/${pregunta.numero}/rehacer`, { que: pregunta.que })}>
-          <p>{pregunta.que === "imagen" ? "También se anima de nuevo, porque el clip sale de la imagen." : "Se anima otra vez la misma imagen."}</p>
+      ) : pregunta.que === "reintentar" ? (
+        <ConfirmarReintento id={id} cancelado={v.estado === "cancelado"} ocupado={accion.activa} error={errorDe("reintentar")}
+          alCerrar={() => setPregunta(undefined)} alConfirmar={() => void enviar("reintentar", "/reintentar")} />
+      ) : rehacer && (
+        <Confirmar titulo={rehacer.que === "imagen" ? `¿Crear otra imagen para la escena ${rehacer.numero}?` : `¿Crear otro clip para la escena ${rehacer.numero}?`}
+          boton={rehacer.que === "imagen" ? "Crear imagen y clip" : "Crear clip"} ocupado={accion.activa} espera={calculando} error={errorDe("rehacer") ?? sinEstimar} alCerrar={() => setPregunta(undefined)}
+          alConfirmar={() => void enviar("rehacer", `/escenas/${rehacer.numero}/rehacer`, { que: rehacer.que })}>
+          <p>{rehacer.que === "imagen" ? "También se anima de nuevo, porque el clip sale de la imagen." : "Se anima otra vez la misma imagen."}</p>
           <div role="status">
-            {estimacion ? explicar(estimacion, pregunta.numero, { imagen: pregunta.que === "imagen", voz: false }).map((t) => <p key={t}>{t}</p>) : calculando && <p>Calculando qué hay que rehacer…</p>}
+            {estimacion ? explicar(estimacion, rehacer.numero, { imagen: rehacer.que === "imagen", voz: false }).map((t) => <p key={t}>{t}</p>) : calculando && <p>Calculando qué hay que rehacer…</p>}
           </div>
           <p>El video actual sigue disponible hasta que el nuevo esté listo.</p>
         </Confirmar>

@@ -81,7 +81,7 @@ export interface OpcionesMotor {
 export interface Motores {
   register(motor: Motor): void;
   list(): Motor[];
-  /** El motor pedido; lo que ese no hace lo hace el de por defecto o, si tampoco puede, Grok Bot. Lanza ErrorDefinitivo si no hay. */
+  /** El motor pedido; lo que ese no hace lo hace el de por defecto o, si tampoco puede, Grok Bot. Nunca el simulado. Lanza ErrorDefinitivo si no hay. */
   resolve(kind: TipoMotor, motor?: string): Motor;
   /** Inicia, espera y devuelve el resultado. */
   run(pedido: PedidoMotor, opts?: OpcionesMotor): Promise<ResultadoMotor & { motor: string }>;

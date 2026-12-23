@@ -69,7 +69,6 @@ export function crearMotorGrokBot({ env, almacen, limites, esperaWebhookMs = ESP
     nombre: "Grok Bot",
     kinds: ["text", "image", "video", "voice", "music"],
     falta,
-    costo: () => null,
 
     async start(pedido, signal) {
       await limites().tomar("grokbot", Number(env.GROK_BOT_MAX_PER_HOUR) || MAX_POR_HORA, signal);

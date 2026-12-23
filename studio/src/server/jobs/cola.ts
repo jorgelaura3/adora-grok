@@ -244,7 +244,8 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
     start() {
       if (encendida) return;
       encendida = true;
-      for (const { id } of q.agotados.all()) fallar(id as string, "El servidor se cerró de golpe durante este paso");
+      // Se conserva su `state`: el pedido externo pudo seguir, y reintentar a mano debe recogerlo sin pagar otro.
+      for (const { id } of q.agotados.all()) fallar(id as string, "El servidor se cerró de golpe durante este paso", true);
       q.recuperar.run(ahora());
       despertar();
     },

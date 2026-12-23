@@ -128,6 +128,6 @@ export function ver(ctx: Ctx, tabla: Tabla, v: FilaVideo): VistaVideo {
     })),
     ...(catalogo.tematica(item.tematica).tipoEscena === "cancion" && { cantado: true }),
     pedido: { brief, item },
-    ...(v.pedido.motor && { motor: { id: v.pedido.motor, nombre: ctx.engines.list().find((m) => m.id === v.pedido.motor)?.nombre ?? v.pedido.motor } }),
+    ...(v.pedido.motor && { motor: { id: v.pedido.motor, nombre: ctx.engines.list().find((m) => m.id === v.pedido.motor)?.nombre ?? v.pedido.motor, ...(v.pedido.motorDeducido && { deducido: true as const }) } }),
   };
 }

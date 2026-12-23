@@ -192,12 +192,11 @@ export function crearMotorReplicate({ env, db, almacen, base = API, tiempos: t }
       return null;
     },
     costo(pedido) {
-      try {
-        const modelo = modeloDe(pedido);
-        const { input } = planificar(modelo, pedido as PedidoReplicate);
-        const cantidad = modelo.kind === "video" ? Number(input[modelo.segundos.campo]) : 1;
-        return Math.round(precioDe(modelo) * cantidad * 1e5) / 1e5;
-      } catch { return null; }
+      if (pedido.kind !== "image" && pedido.kind !== "video") return null;
+      const modelo = modeloDe(pedido);
+      const { input } = planificar(modelo, pedido);
+      const cantidad = modelo.kind === "video" ? Number(input[modelo.segundos.campo]) : 1;
+      return Math.round(precioDe(modelo) * cantidad * 1e5) / 1e5;
     },
 
     async start(pedido, signal) {
@@ -243,7 +242,7 @@ export function crearMotorReplicate({ env, db, almacen, base = API, tiempos: t }
     switch (p?.status) {
       case "starting": case "processing": return { status: "running" };
       case "succeeded": return terminada(id, p, pedido);
-      case "canceled": return fallo("el pedido se canceló en Replicate", false);
+      case "canceled": return { status: "failed", error: "el pedido se canceló en Replicate", retryable: false, anulado: true };
       case "aborted": return fallo("Replicate descartó el pedido antes de empezar");
       case "failed": {
         const motivo = api.limpiar(p.error);

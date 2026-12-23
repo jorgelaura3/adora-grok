@@ -11,9 +11,21 @@ const ESPERA_AL_PARAR_MS = 4000;
 const ULTIMA_CONSULTA_MS = 30_000;
 const CONSULTAS_TRAS_ANULAR = 3;
 
-/** Hace todos los tipos: completa a un motor por defecto que no los haga. */
-const COMPLETO = "grokbot";
-export const motorPorDefecto = (env: Config["env"]) => env.MOTOR?.trim() || "mock";
+/** Hace todos los tipos: completa a los motores que no los hagan. */
+export const COMPLETO = "grokbot";
+/** Solo para pruebas: nunca completa a otro motor, porque mezclaría piezas falsas con otras pagadas. */
+export const SIMULADO = "mock";
+export const motorPorDefecto = (env: Config["env"]) => env.MOTOR?.trim() || SIMULADO;
+
+/** Lo que impide hacer esos tipos con ese motor, antes de gastar. Primero lo suyo y después lo de quien lo completa. */
+export function comprobarMotor(motores: Pick<Motores, "list" | "resolve">, tipos: readonly TipoMotor[], motor?: string): void {
+  const suyos = motores.list().find((m) => m.id === motor)?.kinds ?? [];
+  for (const tipo of [...suyos, ...tipos]) motores.resolve(tipo, motor);
+}
+/** true si ese pedido se paga o podría pagarse. */
+function sePaga(motor: Motor, pedido: PedidoMotor): boolean {
+  try { return !!motor.costo && motor.costo(pedido) !== 0; } catch { return true; }
+}
 
 const positivo = (v: string | undefined, porDefecto: number) => (Number(v) > 0 ? Number(v) : porDefecto);
 
@@ -41,7 +53,8 @@ export function crearMotores(config: Pick<Config, "env">): Motores {
     const elegido = motores.get(id);
     const cual = pedido ? "El motor" : "El motor por defecto";
     if (!elegido) throw new ErrorDefinitivo(`${cual} «${id}» no existe. Disponibles: ${[...motores.keys()].join(", ") || "ninguno"}.`);
-    const motor = [elegido, motores.get(motorPorDefecto(env)), motores.get(COMPLETO)].find((m) => m?.kinds.includes(kind));
+    const porDefecto = motores.get(motorPorDefecto(env));
+    const motor = [elegido, porDefecto?.id === SIMULADO ? undefined : porDefecto, motores.get(COMPLETO)].find((m) => m?.kinds.includes(kind));
     if (!motor) throw new ErrorDefinitivo(`${cual} ${elegido.nombre} no genera ${NOMBRE_TIPO[kind]}. Elige otro motor.`);
     const falta = motor.falta();
     if (falta !== null && motor !== elegido) throw new ErrorDefinitivo(`${elegido.nombre} no genera ${NOMBRE_TIPO[kind]} y ${motor.nombre}, que lo haría, no está listo: ${falta}`);
@@ -107,9 +120,9 @@ export function crearMotores(config: Pick<Config, "env">): Motores {
         }
         if (estado.status === "done") return { ...estado.result, motor: motor.id };
         if (estado.status === "failed") {
-          if (estado.retryable === false) throw new ErrorDefinitivo(`${motor.nombre}: ${estado.error}`);
+          if (estado.retryable === false && !(retomado && estado.anulado)) throw new ErrorDefinitivo(`${motor.nombre}: ${estado.error}`);
           if (!retomado) throw new Error(`${motor.nombre}: ${estado.error}`);
-          // El intento guardado ya había fallado: seguir consultándolo no serviría, se pide de nuevo.
+          // El pedido guardado ya había fallado o se había anulado: seguir consultándolo no serviría, se pide de nuevo.
           retomado = false;
           espera = intervalo;
           id = await iniciar();
@@ -132,7 +145,7 @@ export function crearMotores(config: Pick<Config, "env">): Motores {
           return conSenal(motor.poll(actual, pedido), opts.signal ? AbortSignal.any([opts.signal, limite]) : limite).catch(() => null);
         };
         let ultimo = await mirar();
-        if (ultimo?.status === "failed" && ultimo.retryable === false) throw new ErrorDefinitivo(`${motor.nombre}: ${ultimo.error}`);
+        if (ultimo?.status === "failed" && ultimo.retryable === false && !ultimo.anulado) throw new ErrorDefinitivo(`${motor.nombre}: ${ultimo.error}`);
         if (ultimo?.status === "running") {
           await Promise.race([anular(id), dormir(Math.min(limiteMs, ULTIMA_CONSULTA_MS), undefined, { ref: false })]);
           // Anular puede tardar un momento en verse.
@@ -143,7 +156,7 @@ export function crearMotores(config: Pick<Config, "env">): Motores {
         }
         if (ultimo?.status === "done") return { ...ultimo.result, motor: motor.id };
         const sigue = ultimo?.status === "running";
-        if (sigue && (motor.costo?.(pedido) ?? 0) > 0)
+        if (sigue && sePaga(motor, pedido))
           throw marcarEnMarcha(new ErrorDefinitivo(`${motor.nombre} no terminó a tiempo y no se pudo anular: el pedido sigue en marcha y no se paga otro. Reintenta más tarde para recoger su resultado.`));
         if (ultimo) {
           opts.onStart?.("");

@@ -1,17 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
 import { AssetKey, MAX_VIDEOS_POR_PEDIDO, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
-import { ErrorDefinitivo, type Ctx, type Trabajo } from "../contracts.ts";
+import { ErrorDefinitivo, type Ctx } from "../contracts.ts";
 import { TEXTO } from "../costs/prever.ts";
 import type { Previsto } from "../costs/tipos.ts";
-import { motorPorDefecto } from "../engines/registry.ts";
+import { comprobarMotor, motorPorDefecto } from "../engines/registry.ts";
 import { ESTILOS } from "../montage/styles/index.ts";
 import type { Tabla } from "./tabla.ts";
 import { TIPO_CLIP, TIPO_IMAGEN } from "../scenes/servicio.ts";
 import type { CargaClip } from "../scenes/tipos.ts";
 import { conTiempos } from "../script/revision.ts";
 import { guionSupuesto } from "./supuesto.ts";
-import { TIPO_GUION, type CargaGuion, type Estimacion, type EstimacionPedido, type FilaVideo, type VistaVideo } from "./tipos.ts";
+import { TIPO_GUION, type CargaGuion, type Estimacion, type EstimacionPedido, type FilaVideo, type PedidoVideoV1, type VistaVideo } from "./tipos.ts";
 import { dicho, encolarMontaje, seDice, type EncolarPiezas } from "./trabajos.ts";
 import { TIPO_CANCION } from "../music/module.ts";
 import { actuales, estadoDe, ver } from "./vista.ts";
@@ -36,6 +36,8 @@ export interface ServicioVideos {
   cambiarEscena(id: string, numero: number, cambio: { voz?: string; queSeVe?: string }): VistaVideo;
   /** Qué haría de verdad ese cambio (una llamada a este mismo servicio), sin hacerlo. */
   estimar(id: string, cambio: (videos: ServicioVideos) => unknown): Estimacion;
+  /** Lo que pediría `reintentar`, sin hacerlo. Lo ya terminado o enviado no se vuelve a contar. */
+  estimarReintento(id: string): Promise<Estimacion>;
   borrar(id: string): Promise<void>;
 }
 
@@ -70,13 +72,43 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
     }
     for (const foto of brief.fotosProducto) if (!(await existe(foto))) throw error(400, "No se encontró una de las fotos del producto. Súbela otra vez.");
     const narrados = carrito.some((i) => !cantadas.has(i.tematica));
-    for (const kind of ["text", ...(narrados ? ["voice" as const] : []), "image", "video"] as const)
-      try { ctx.engines.resolve(kind, motor); } catch (e) { throw error(400, (e as Error).message); }
+    try { comprobarMotor(ctx.engines, ["text", ...(narrados ? ["voice" as const] : []), "image", "video"], motor); } catch (e) { throw error(400, (e as Error).message); }
   }
 
-  function costoDe(trabajos: Trabajo[]) {
-    try { return ctx.services.costos.calcular(ctx.services.costos.prever(trabajos)); }
+  /** Lo que pediría un video de esa idea después de su guion. */
+  async function piezasDe({ brief, item, motor }: Pick<PedidoVideoV1, "brief" | "item" | "motor">): Promise<Previsto[]> {
+    const ajeno = item.referencia ? await ctx.services.referencias.paraGuion(item.referencia, brief) : undefined;
+    return tabla.ensayar(() => {
+      const id = randomUUID();
+      tabla.crear(id, id, { brief, motor, item, toma: 0, tomas: 1 });
+      const { tipoEscena } = { ...ctx.services.catalogo.tematica(item.tematica), ...(ajeno && { tipoEscena: ajeno.referencia.tipoEscena }) };
+      encolarPiezas(tabla.get(id)!, guionSupuesto(item, tipoEscena, ajeno?.segundosPorEscena), "-");
+      return ctx.services.costos.prever(ctx.queue.group(id));
+    });
+  }
+  /** Rechaza el pedido si algo no se puede hacer o no se sabe cuánto cuesta. */
+  async function presupuestar({ brief, carrito, motor }: PedidoV1): Promise<EstimacionPedido> {
+    const previstos: Previsto[] = [];
+    try {
+      for (const item of carrito) {
+        // Las copias y los ángulos cambian lo que se dice, no cuánto se pide.
+        const veces = item.angulos.length || item.cantidad;
+        // Un guion con defectos se pide corregir una vez.
+        for (const p of [{ motor, pedido: TEXTO, minimo: 1, maximo: 2 }, ...await piezasDe({ brief, item, motor })])
+          previstos.push({ ...p, minimo: p.minimo * veces, maximo: p.maximo * veces });
+      }
+      return { videos: separar(carrito).length, costo: ctx.services.costos.calcular(previstos) };
+    } catch (e) { throw e instanceof ErrorDefinitivo ? error(400, e.message) : e; }
+  }
+
+  function costoDe(previstos: Previsto[]) {
+    try { return ctx.services.costos.calcular(previstos); }
     catch (e) { throw e instanceof ErrorDefinitivo ? error(409, e.message) : e; }
+  }
+
+  /** Al final de un cambio: si algo de lo encolado no se puede pedir o no tiene precio, se deshace todo. */
+  function exigirPrecio(id: string) {
+    costoDe(ctx.services.costos.prever(ctx.queue.group(id).filter((t) => t.status === "pendiente")));
   }
 
   /** En el orden de las etapas: lo que depende de otro paso revive con él. */
@@ -111,6 +143,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
       const previo = yaCreado();
       if (previo) return previo;
       await comprobar(pedido);
+      await presupuestar(pedido);
       // Otro envío igual pudo crearlo mientras se comprobaba.
       const simultaneo = yaCreado();
       if (simultaneo) return simultaneo;
@@ -128,23 +161,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
     },
     async estimarPedido(pedido) {
       await comprobar(pedido);
-      const { brief, carrito, motor } = pedido;
-      const previstos: Previsto[] = [];
-      for (const item of carrito) {
-        const ajeno = item.referencia ? await ctx.services.referencias.paraGuion(item.referencia, brief) : undefined;
-        const veces = item.angulos.length || item.cantidad;
-        // Las copias y los ángulos cambian lo que se dice, no cuánto se pide.
-        const uno = tabla.ensayar(() => {
-          const id = randomUUID();
-          tabla.crear(id, id, { brief, motor, item, toma: 0, tomas: 1 });
-          const { tipoEscena } = { ...ctx.services.catalogo.tematica(item.tematica), ...(ajeno && { tipoEscena: ajeno.referencia.tipoEscena }) };
-          encolarPiezas(tabla.get(id)!, guionSupuesto(item, tipoEscena, ajeno?.segundosPorEscena), "-");
-          return ctx.services.costos.prever(ctx.queue.group(id));
-        });
-        // Un guion con defectos se pide corregir una vez.
-        for (const p of [{ motor, pedido: TEXTO, minimo: 1, maximo: 2 }, ...uno]) previstos.push({ ...p, minimo: p.minimo * veces, maximo: p.maximo * veces });
-      }
-      return { videos: separar(carrito).length, costo: ctx.services.costos.calcular(previstos) };
+      return presupuestar(pedido);
     },
     ver: verId,
     deLote: (lote) => tabla.lote(lote).map((v) => ver(ctx, tabla, v)),
@@ -199,6 +216,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
         ctx.services.escenas.repetir({ groupId: id, prefijo: id, numero, que: que === "clip" ? "clip" : "imagen" });
         encolarMontaje(ctx, id, v.guion!);
         revivir(id);
+        exigirPrecio(id);
       });
       return verId(id);
     },
@@ -237,6 +255,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
         tabla.reanudar(id);
         encolarMontaje(ctx, id, cambiado);
         revivir(id);
+        exigirPrecio(id);
       });
       return verId(id);
     },
@@ -252,13 +271,22 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
         const conRevision = !!ctx.services.revisorImagen;
         const maximo = imagenes * (conRevision ? 2 : 1) + clips.length + de("voz.escena", "voz.narracion").length;
         return {
-          costo: costoDe([...nuevos.values()]),
+          costo: costoDe(ctx.services.costos.prever([...nuevos.values()])),
           minimo: maximo - clips.filter((c) => c.anteriorJobId).length, maximo, puedeCorregir: conRevision && imagenes > 0,
           escenas: clips.map((c) => ({
             numero: c.escena.numero, imagen: nuevos.has(c.imagenJobId), voz: !!c.escena.vozJobId && nuevos.has(c.escena.vozJobId), clip: !c.anteriorJobId,
           })).sort((a, b) => a.numero - b.numero),
         };
       });
+    },
+    async estimarReintento(id) {
+      const v = buscar(id), guion = actuales(ctx, id).porEtapa.guion[0];
+      const { estado } = estadoDe(v, actuales(ctx, id));
+      if (v.guion || !guion || (estado !== "fallido" && estado !== "cancelado")) return servicio.estimar(id, (videos) => videos.reintentar(id));
+      // Sin guion todavía no hay piezas encoladas: se suponen, como al crear.
+      const costo = costoDe([...ctx.services.costos.prever([guion]).map((p) => ({ ...p, motor: v.pedido.motor })), ...await piezasDe(v.pedido)]);
+      const sumar = (k: "minimo" | "maximo") => costo.motores.reduce((n, m) => n + m.pedidos[k], 0);
+      return { costo, minimo: sumar("minimo"), maximo: sumar("maximo"), puedeCorregir: !!ctx.services.revisorImagen, escenas: [] };
     },
     async borrar(id) {
       const { pedido } = buscar(id);

@@ -10,6 +10,8 @@ export interface PedidoVideoV1 {
   brief: Brief; item: ItemCarrito;
   /** Falta en los videos creados antes de guardarlo: usan el de por defecto. */
   motor?: string;
+  /** El video es anterior a guardarlo y se averiguó después. */
+  motorDeducido?: true;
   /** Con varias copias de la misma idea en el lote, cuál es esta (desde 0). */
   toma: number; tomas: number;
 }
@@ -35,7 +37,7 @@ export interface VistaVideo {
   cantado?: true;
   pedido: { brief: Brief; item: ItemCarrito };
   /** Con el que se hace todo lo del video. Falta en los que son anteriores a esta opción. */
-  motor?: { id: string; nombre: string };
+  motor?: { id: string; nombre: string; /** Se averiguó después: su cuenta de gastos puede estar incompleta. */ deducido?: true };
 }
 
 /** Lo que un cambio pondría en marcha de verdad, incluidos los cambios anteriores que no se terminaron. */

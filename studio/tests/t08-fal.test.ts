@@ -275,7 +275,7 @@ describe("consulta y resultado", () => {
       const { motor } = await preparar({ resultado });
       const { externalId } = await motor.start(PEDIDOS.image);
       const estado = await motor.poll(externalId, PEDIDOS.image);
-      expect(estado).toEqual({ status: "failed", error: expect.stringMatching(mensaje), retryable });
+      expect(estado).toEqual({ status: "failed", error: expect.stringMatching(mensaje), retryable, ...(/cancelado/.test(mensaje.source) && { anulado: true }) });
     }
   });
 
@@ -337,6 +337,13 @@ describe("cancelar y reiniciar", () => {
     const corte = new AbortController();
     await error(motores.run(PEDIDOS.image, { signal: corte.signal, onStart: () => setTimeout(() => corte.abort(new Error("cancelado")), 30) }));
     expect(fal.peticiones.at(-1)).toMatchObject({ method: "PUT", ruta: "/fal-ai/nano-banana-2/requests/req-00000001/cancel", auth: `Key ${CLAVE}` });
+  });
+
+  it("retomar un pedido ya anulado hace uno nuevo", async () => {
+    const { motores, fal } = await preparar({ resultado: [{ status: 499, json: { detail: "cancelled", error_type: "client_cancelled" } }] });
+    const ids: string[] = [];
+    await motores.run(PEDIDOS.image, { resumeId: (await motores.resolve("image").start(PEDIDOS.image)).externalId, onStart: (x) => ids.push(x) });
+    expect([ids.length, fal.creados().length]).toEqual([1, 2]);
   });
 
   describe("tras agotar el tiempo dos veces", () => {

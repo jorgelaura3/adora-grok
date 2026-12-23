@@ -2,8 +2,9 @@
 import { randomUUID } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
 import type { Ctx, Trabajo } from "../../contracts.ts";
+import { comprobarMotor } from "../../engines/registry.ts";
 import { edadPedida } from "./adultos.ts";
-import { POR_RONDA } from "./prompts.ts";
+import { pedidoOpcion, POR_RONDA } from "./prompts.ts";
 import {
   PedidoAvatar, PedidoOtras, type Avatar, type Avatares, type CargaReferencias, type CargaRonda,
   type ResultadoReferencias, type ResultadoRonda,
@@ -108,13 +109,17 @@ export function crearAvatares(ctx: Ctx): Avatares {
   const servicio: Avatares = {
     async crear(entrada) {
       const pedido = PedidoAvatar.parse(entrada);
-      if (pedido.motor) try { ctx.engines.resolve("image", pedido.motor); } catch (e) { throw error(400, (e as Error).message); }
+      const { motor } = pedido, carga = { pedido, nota: "", notas: [], anteriores: [] };
+      if (motor) try {
+        comprobarMotor(ctx.engines, ["image", "text"], motor);
+        ctx.services.costos.calcular([{ motor, pedido: pedidoOpcion({ ...carga, primera: 1 }, 0), minimo: POR_RONDA, maximo: POR_RONDA }]);
+      } catch (e) { throw error(400, (e as Error).message); }
       await exigirFotos([...pedido.fotosPropias, ...(pedido.fotoInspiracion ? [pedido.fotoInspiracion] : [])]);
       const id = randomUUID();
       const ahora = new Date().toISOString();
       return atomico(() => {
         q.crear.run(id, JSON.stringify(pedido), pedido.fotosPropias.length ? ahora : null, ahora);
-        return { id, ...encolarRonda(id, 1, { pedido, nota: "", notas: [], anteriores: [] }) };
+        return { id, ...encolarRonda(id, 1, carga) };
       });
     },
     obtener: ver,

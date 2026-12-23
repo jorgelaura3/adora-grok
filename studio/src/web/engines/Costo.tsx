@@ -46,7 +46,7 @@ export interface PropsUsoMotores {
   /** Id del video o del proyecto. */
   grupo: string;
   /** El motor guardado, tal como viene en el video o el proyecto. Falta en los que se crearon antes de guardarlo. */
-  motor?: { id: string; nombre: string };
+  motor?: { id: string; nombre: string; deducido?: true };
   /** Cuando cambia, se vuelve a preguntar. */
   refrescar?: string | number;
 }
@@ -74,9 +74,9 @@ export function UsoMotores({ grupo, motor, refrescar }: PropsUsoMotores) {
               return <Fila key={m.motor} nombre={m.nombre} principal={m.usd ? dolares({ minimo: m.usd, maximo: m.usd }) : veces(rango, "ejecución", "ejecuciones")} detalle={contarPiezas(m.pedidos)} />;
             })}
           </dl>
-          <p className="muted">Cuenta todo lo pedido, también lo que falló.{uso.motores.some((m) => m.usd) && " El precio es aproximado."}{!motor && " Falta lo anterior a que existiera esta cuenta."}</p>
+          <p className="muted">Cuenta todo lo pedido, también lo que falló.{uso.motores.some((m) => m.usd) && " El precio es aproximado."}{(!motor || motor.deducido) && " Falta lo anterior a que existiera esta cuenta."}</p>
         </>
-      ) : <p className="muted">Todavía no se ha pedido nada.</p>}
+      ) : <p className="muted">{motor?.deducido ? "No hay gastos registrados." : "Todavía no se ha pedido nada."}</p>}
     </section>
   );
 }

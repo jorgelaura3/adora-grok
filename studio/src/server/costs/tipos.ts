@@ -21,10 +21,12 @@ export interface Previsto extends Rango { motor?: string; pedido: PedidoMotor }
 export interface ServicioCostos {
   /** Los pedidos que haría cada trabajo de la cola. Los que no usan motores no suman. */
   prever(trabajos: Trabajo[]): Previsto[];
-  /** Precio según cada motor. Lanza ErrorDefinitivo si alguno no puede atender lo suyo. */
+  /** Precio según cada motor. Lanza ErrorDefinitivo si alguno no puede atender lo suyo o no se sabe cuánto cobra. */
   calcular(previstos: Previsto[]): Costo;
   /** `grupo` es el de la cola: el id del video, el del proyecto o `avatar-<id>`. */
   uso(grupo: string): Uso;
   olvidar(grupo: string): void;
+  /** Para lo creado antes de guardar el motor: con cuál debe seguir. undefined = el de por defecto ya es el suyo. */
+  motorAnterior(grupo: string): string | undefined;
 }
 declare module "../contracts.ts" { interface Servicios { costos: ServicioCostos } }

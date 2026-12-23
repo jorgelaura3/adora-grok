@@ -5,10 +5,14 @@ import { ErrorDefinitivo, type Ctx, type Trabajo } from "../../contracts.ts";
 import { ESTILO_BASE } from "../../montage/styles/index.ts";
 import type {} from "../styles/servicio.ts";
 import { error } from "../projects/errores.ts";
+import type { Previsto } from "../../costs/tipos.ts";
+import type { Guion } from "../../../shared/schemas.ts";
+import { guionSupuesto } from "../../v1/supuesto.ts";
+import { medidas } from "../projects/contexto.ts";
 import { previstosDe } from "./costo.ts";
 import { ORDEN, type DefinicionPaso, type GuionProyecto, type Proyecto } from "../projects/tipos.ts";
 import type {
-  PedidoProduccion, PlanProduccion, ProduccionProyecto, ProductorFormato, ServicioProduccion, VideoProyecto, VideoTerminado, VistaVideoProyecto,
+  Estimacion, PedidoProduccion, PlanProduccion, ProduccionProyecto, ProductorFormato, ServicioProduccion, VideoProyecto, VideoTerminado, VistaVideoProyecto,
 } from "./tipos.ts";
 
 const TIPO_ENTREGA = "produccion.entrega";
@@ -110,6 +114,22 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
     };
   }
 
+  function previstos(p: Proyecto, guion: Guion, e: Estimacion): Previsto[] {
+    const { archivo, avatar } = catalogo.formato(p.datos.formato);
+    return previstosDe(e, guion, {
+      motor: p.motor, maxCorrecciones: ctx.services.maxCorreccionesImagen ?? 0, conPersona: avatar,
+      // Con grabación de pantalla, las fotos solo salen en la tarjeta final.
+      fotos: archivo?.tipo === "video" && !e.detalleClips ? [] : p.datos.brief.fotosProducto,
+    });
+  }
+  const o409 = <T>(calcular: () => T): T => {
+    try { return calcular(); } catch (e) { throw e instanceof ErrorDefinitivo ? error(409, e.message) : e; }
+  };
+  /** Con todo ya encolado: si algo no se puede pedir o no tiene precio, no queda nada en marcha. */
+  const exigirPrecio = (trabajos: string[]) => o409(() => ctx.services.costos.calcular(ctx.services.costos.prever(
+    trabajos.flatMap((id) => queue.get(id) ?? []).filter((t) => t.status !== "listo"),
+  )));
+
   const servicio: ServicioProduccion = {
     registrar(productor) {
       for (const f of productor.formatos) if (productores.has(f)) throw new Error(`El formato «${f}» ya tiene productor`);
@@ -121,11 +141,24 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
       const { guiones } = p.leer("guiones") ?? { guiones: [] };
       if (!guiones.length) throw error(409, "Primero genera los guiones.");
       const productor = productorDe(p);
-      const videos = guiones.map((g) => ({ guionId: g.id, titulo: g.guion.titulo, estimacion: productor.estimar?.(p, g.guion) ?? null }));
+      const pedidos: Previsto[] = [];
+      const videos = guiones.map((g) => {
+        const e = productor.estimar?.(p, g.guion);
+        if (!e) return { guionId: g.id, titulo: g.guion.titulo, estimacion: null };
+        pedidos.push(...previstos(p, g.guion, e));
+        const { detalleClips: _, ...estimacion } = e;
+        return { guionId: g.id, titulo: g.guion.titulo, estimacion };
+      });
       const sumar = (k: "minimo" | "maximo") => videos.reduce((s, v) => s + (v.estimacion?.[k] ?? 0), 0);
-      const previstos = videos.flatMap(({ estimacion }, i) => (estimacion ? previstosDe(estimacion, guiones[i]!.guion, ctx.services.maxCorreccionesImagen ?? 0, p.motor) : []));
-      try { return { videos, minimo: sumar("minimo"), maximo: sumar("maximo"), costo: ctx.services.costos.calcular(previstos) }; }
-      catch (e) { throw e instanceof ErrorDefinitivo ? error(409, e.message) : e; }
+      return { videos, minimo: sumar("minimo"), maximo: sumar("maximo"), costo: o409(() => ctx.services.costos.calcular(pedidos)) };
+    },
+    comprobarPrecio(p) {
+      const { clips, segundosPorEscena } = medidas(catalogo.formato(p.datos.formato), p.datos.duracion);
+      const { personas, avatar } = catalogo.formato(p.datos.formato);
+      const guion = guionSupuesto({ clips, guionPropio: "" }, avatar ? "dialogo" : "narrador", segundosPorEscena);
+      if (personas === 2) guion.escenas.forEach((x, i) => { x.hablante = i % 2 ? "Luis" : "Ana"; });
+      const e = productores.get(p.datos.formato)?.estimar?.(p, guion);
+      if (e) ctx.services.costos.calcular(previstos(p, guion, e));
     },
     ver(id) {
       const p = proyectos.proyecto(id);
@@ -154,6 +187,7 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
         const { plan, trabajos } = encolar(conSuEstilo(p, v), g, v.prefijo, v.avatares, undefined, (pedido) => productor.rehacer!(pedido, v.plan, escena));
         // Repetir un cambio que se canceló o falló retoma sus mismos trabajos, también el montaje.
         for (const t of trabajos) queue.retry(t);
+        exigirPrecio(trabajos);
         proyectos.guardar(id, "produccion", (antes) => ({ videos: antes!.videos.map((x) => (x.guionId === guionId ? { ...x, plan, trabajos } : x)) }));
         proyectos.seguir(id, "produccion", (antes) => ({
           ...Object.fromEntries(Object.entries(antes).filter(([parte]) => !parte.startsWith(parteDe(guionId, "")))),
@@ -207,6 +241,7 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
         const base = productor.reutiliza && !repetir ? previo : undefined;
         const prefijo = base?.prefijo ?? randomUUID();
         const hecho = encolar(p, g, prefijo, avatares, base?.plan, (pedido) => productor.producir(pedido));
+        exigirPrecio(hecho.trabajos);
         // Un montaje que ya existía se entrega aquí: su trabajo de entrega no vuelve a correr.
         const versiones = hecho.plan.versiones.flatMap(({ nombre, jobId }) =>
           queue.get(jobId)!.status === "listo" ? [versionDe(nombre, jobId)] : previo?.versiones.filter((x) => x.nombre === nombre) ?? []);

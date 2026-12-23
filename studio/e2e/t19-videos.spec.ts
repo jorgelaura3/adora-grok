@@ -116,7 +116,11 @@ test("un video que falla muestra el motivo y se puede reintentar", async ({ page
   await expect(page.getByText(/No se pudo crear\. No se pudo escribir el guion: .*fallo simulado/)).toBeVisible();
   const pedido = page.waitForRequest(`**/api/videos/${id}/reintentar`);
   await page.getByRole("button", { name: "Intentar otra vez" }).click();
+  const dialogo = page.getByRole("dialog", { name: "¿Intentar otra vez este video?" });
+  await expect(dialogo).toContainText(/Simulado: \d+ a \d+ ejecuciones\./);
+  await dialogo.getByRole("button", { name: "Intentar otra vez" }).click();
   await pedido;
+  await expect(dialogo).toHaveCount(0);
   await expect(page.getByText(/fallo simulado/)).toBeVisible();
 });
 
