@@ -7,12 +7,15 @@ import { TIPO_GUION, type CargaGuion, type FilaVideo, type VistaVideo } from "./
 import { encolarMontaje } from "./trabajos.ts";
 import { actuales, estadoDe, ver } from "./vista.ts";
 
+export const FILTROS = ["en_curso", "completado", "fallido", "cancelado"] as const;
+export type FiltroVideos = (typeof FILTROS)[number];
+
 export interface ServicioVideos {
   crear(pedido: PedidoV1): Promise<{ lote: string; videos: Pick<VistaVideo, "id" | "estado">[] }>;
   ver(id: string): VistaVideo;
   deLote(lote: string): VistaVideo[];
   /** Los más nuevos primero; `siguiente` se pasa como `antes` para seguir. */
-  recientes(p: { antes?: number; limite: number }): { videos: VistaVideo[]; siguiente: number | null };
+  recientes(p: { antes?: number; limite: number; estado?: FiltroVideos }): { videos: VistaVideo[]; siguiente: number | null };
   /** Sin trabajo en marcha no cambia nada. */
   cancelar(id: string): VistaVideo;
   /** Continúa un video fallido o cancelado conservando lo terminado. */
@@ -92,10 +95,22 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
     },
     ver: verId,
     deLote: (lote) => tabla.lote(lote).map((v) => ver(ctx, tabla, v)),
-    recientes({ antes = Number.MAX_SAFE_INTEGER, limite }) {
-      const filas = tabla.recientes(antes, limite + 1);
-      const pagina = filas.slice(0, limite);
-      return { videos: pagina.map((v) => ver(ctx, tabla, v)), siguiente: filas.length > limite ? pagina.at(-1)!.seq : null };
+    recientes({ antes = Number.MAX_SAFE_INTEGER, limite, estado }) {
+      const pasa = (v: VistaVideo) => !estado || estado === (v.estado === "en_cola" || v.estado === "dirigiendo" || v.estado === "produciendo" ? "en_curso" : v.estado);
+      const videos: VistaVideo[] = [];
+      let ultimo = antes;
+      // El estado sale de los trabajos, no de la tabla: se avanza por tandas hasta llenar la página.
+      for (;;) {
+        const filas = tabla.recientes(ultimo, limite + 1);
+        for (const fila of filas) {
+          const v = ver(ctx, tabla, fila);
+          if (!pasa(v)) { ultimo = fila.seq; continue; }
+          if (videos.length === limite) return { videos, siguiente: ultimo };
+          videos.push(v);
+          ultimo = fila.seq;
+        }
+        if (filas.length <= limite) return { videos, siguiente: null };
+      }
     },
     cancelar(id) {
       const { estado } = estadoDe(buscar(id), actuales(ctx, id));

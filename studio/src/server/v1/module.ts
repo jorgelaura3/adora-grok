@@ -1,14 +1,17 @@
 import { z } from "zod";
 import { PedidoV1 } from "../../shared/schemas.ts";
 import type { Modulo } from "../contracts.ts";
-import { crearVideos, type ServicioVideos } from "./servicio.ts";
+import { crearVideos, FILTROS, type ServicioVideos } from "./servicio.ts";
 import { crearTabla, ESQUEMA } from "./tabla.ts";
 import { registrarTrabajos } from "./trabajos.ts";
 
 export type { VistaVideo } from "./tipos.ts";
 declare module "../contracts.ts" { interface Servicios { videos: ServicioVideos } }
 
-const Pagina = z.object({ lote: z.string().optional(), antes: z.coerce.number().int().positive().optional(), limite: z.coerce.number().int().min(1).max(100).default(20) });
+const Pagina = z.object({
+  lote: z.string().optional(), estado: z.enum(FILTROS).optional(),
+  antes: z.coerce.number().int().positive().optional(), limite: z.coerce.number().int().min(1).max(100).default(20),
+});
 const Rehacer = z.object({ que: z.enum(["imagen", "clip", "ambos"]) });
 const Numero = z.coerce.number().int().min(1);
 
