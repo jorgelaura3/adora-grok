@@ -141,7 +141,7 @@ export function noEsEspanol(texto: string, marca = ""): boolean {
 }
 
 /** Cifras sin respaldo, palabras prohibidas, promesas de salud y otros idiomas en un texto que verá el público. */
-export function revisarTexto(lugar: string, texto: string, brief: Brief, fuentes: string[] = []): string[] {
+export function revisarTexto(lugar: string, texto: string, brief: Brief, fuentes: string[] = [], { salud = true }: { /** false = son palabras del comprador, no una promesa. */ salud?: boolean } = {}): string[] {
   const conocidas = valoresDe([hechosDe(brief), ...fuentes].join("\n"));
   const precio = brief.mostrarPrecio ? new Set<number>() : valoresDe(brief.precio);
   return [
@@ -149,7 +149,7 @@ export function revisarTexto(lugar: string, texto: string, brief: Brief, fuentes
       ? `${lugar}: dice el precio («${c.texto}») y pediste no mostrarlo.`
       : `${lugar}: la cifra «${c.texto}» no está en la ficha.`)),
     ...terminosProhibidos(brief.prohibido).filter((t) => contiene(texto, t)).map((t) => `${lugar}: usa «${t}», que está en lo prohibido.`),
-    ...[promesaDeSalud(texto)].filter(Boolean).map((p) => `${lugar}: promete un efecto en la salud («${p}»).`),
+    ...[salud && promesaDeSalud(texto)].filter(Boolean).map((p) => `${lugar}: promete un efecto en la salud («${p}»).`),
     ...(noEsEspanol(texto, brief.marca) ? [`${lugar}: no está en español.`] : []),
   ];
 }
