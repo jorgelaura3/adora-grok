@@ -263,7 +263,7 @@ An `unsupported:` error is a valid answer: write it down, so that the studio can
 | `text` | | | | | | | |
 | `text` + image | | | | | | | |
 | `text` + video | | | | | | | |
-| `image` | | | | | | | |
+| `image` | 2026-12-23 | Yes | 55 s | 720x1280 PNG (9:16) | 1203 KB | Grok Imagine (generateImage), converted to PNG with ffmpeg | `npm run probar-motor -- --motor grokbot --tipo imagen`, default prompt, no product input. A first try failed in about 1 s with `Grok Bot rechazó el pedido (HTTP 401)` because the signing secret did not match the routine; after setting a new shared secret in the routine and the app, it worked. Product and person inputs not tested yet. |
 | `video` silent | | | | | | | |
 | `video` + speech | | | | | | | |
 | `voice` | | | | | | | |
