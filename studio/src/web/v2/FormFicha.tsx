@@ -3,12 +3,12 @@ import type { Catalogo, Formato } from "../../shared/catalog.ts";
 import { LIMITE, MAX, type Errores } from "../v1/borrador.ts";
 import { Campo } from "../v1/campos.tsx";
 import { Fotos, Video } from "./Archivos.tsx";
-import { duracionesDe, esTendencia, gruposDe, maxFotos, minFotos, opcionesDe, type Ficha } from "./ficha.ts";
+import { duracionesDe, esTendencia, maxFotos, minFotos, opcionesDe, type Ficha } from "./ficha.ts";
 import { Tendencia } from "./Tendencia.tsx";
 
 export const GRUPO: Record<Formato["opciones"][number], [nombre: string, vacio: string]> = {
   tipoAnuncio: ["Tipo de anuncio", "Venta directa"], gancho: ["Cómo empieza", "Que lo elija la IA"], grabacion: ["Dónde se graba", "Que lo elija la IA"], acabado: ["Acabado de la imagen", "Que lo elija la IA"],
-  modoVoz: ["Voz", "La del clip"], estiloAnimacion: ["Tipo de animación", "Animación 3D familiar"], estiloGrafico: ["Aspecto de los gráficos", "Plano"], estilo: ["Edición", "Normal"],
+  modoVoz: ["Voz", "La del clip"], estiloAnimacion: ["Tipo de animación", "Animación 3D familiar"], estiloGrafico: ["Aspecto de los gráficos", "Plano"], estilo: ["Estilo de edición", "Clásico"],
 };
 
 export function FormFicha({ x, f, cat, errores, cambiar, alSubir, proyecto }: {
@@ -24,7 +24,7 @@ export function FormFicha({ x, f, cat, errores, cambiar, alSubir, proyecto }: {
   const largos: [string, number | null][] = comoOriginal ? [["Como el original", null], ...base] : base;
   const duracion = largos.some(([, s]) => s === x.duracion) ? x.duracion : comoOriginal ? null : base[1]![1];
   // «Voz del clip» es lo mismo que no elegir.
-  const listas = gruposDe(f).map((g) => [g, opcionesDe(cat, g).filter((o) => o.id !== "original")] as const);
+  const listas = f.opciones.map((g) => [g, opcionesDe(cat, g).filter((o) => o.id !== "original")] as const);
   return (
     <>
       <div className="v1-dos">

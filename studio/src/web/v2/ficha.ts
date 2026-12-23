@@ -26,8 +26,7 @@ export function duracionesDe({ duracion: [min, max] }: Formato, actual: number |
   const base: [string, number][] = [["Corto", min], ["Medio", mitad([min, max])], ["Largo", max]];
   return actual && !base.some(([, s]) => s === actual) && actual >= min && actual <= max ? [...base, ["Actual", actual] as [string, number]] : base;
 }
-/** El estilo de edición se elige sobre el resultado, y la voz propia todavía no se puede producir. */
-export const gruposDe = (f: Formato) => f.opciones.filter((g) => g !== "estilo");
+/** La voz propia todavía no se puede producir. */
 export const opcionesDe = (cat: Catalogo, grupo: Formato["opciones"][number]) => cat.opciones[grupo].filter((o) => !(grupo === "modoVoz" && o.id === "clonada"));
 
 const usaFotos = (f: Formato) => f.archivo !== null;

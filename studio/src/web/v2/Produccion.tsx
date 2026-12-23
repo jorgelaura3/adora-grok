@@ -5,6 +5,7 @@ import { useSeguir } from "../v1/seguir.ts";
 import { Avisos } from "../v1/video.tsx";
 import { Confirmar, Copiable } from "../videos/partes.tsx";
 import { pasoDe, useCarga, type PropsPaso } from "./comun.ts";
+import { Estilos } from "./Estilos.tsx";
 import { Pie } from "./Pie.tsx";
 
 type C = PropsPaso<"produccion">;
@@ -53,8 +54,7 @@ export function PasoProduccion(c: C) {
         </div>
       )}
       {c.error("cancelar") && <p role="alert" className="error">{c.error("cancelar")}</p>}
-      {/* Lugar del selector de estilo de edición: cambia todos los videos sin volver a grabar nada. */}
-      {videos.map((v, i) => <Video key={v.guionId} v={v} n={videos.length > 1 ? i + 1 : 0} c={c} alDia={alDia && paso.estado !== "desactualizado"} enMarcha={enMarcha} pedir={pedir} producir={() => producir()} />)}
+      {videos.map((v, i) => <Video key={v.guionId} v={v} n={videos.length > 1 ? i + 1 : 0} c={c} alDia={alDia && paso.estado !== "desactualizado"} enMarcha={enMarcha} pedir={pedir} producir={() => producir()} alCambiar={() => { recargar(); c.recargar(); }} />)}
       {detenidos && !porHacer && errorProducir}
       {alDia && listos > 0 && !enMarcha && !porHacer && (
         <div className="row"><button type="button" disabled={c.ocupado} onClick={() => setOtraVez(true)}>Producir todo de nuevo</button></div>
@@ -94,8 +94,8 @@ function Cuanto({ p }: Pick<C, "p">) {
 const ETAPA = { imagenes: "Imágenes", clips: "Clips", voz: "Voz y música", montaje: "Montaje" } as const;
 const nombreArchivo = (...x: string[]) => x.map((t) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")).filter(Boolean).join("-");
 
-function Video({ v, n, c, alDia, enMarcha, pedir, producir }: {
-  v: VistaVideoProyecto; n: number; c: C; alDia: boolean; enMarcha: boolean; pedir(en: string, ruta: string, body?: unknown): Promise<boolean>; producir(): Promise<boolean>;
+function Video({ v, n, c, alDia, enMarcha, pedir, producir, alCambiar }: {
+  v: VistaVideoProyecto; n: number; c: C; alDia: boolean; enMarcha: boolean; pedir(en: string, ruta: string, body?: unknown): Promise<boolean>; producir(): Promise<boolean>; alCambiar(): void;
 }) {
   const [pregunta, setPregunta] = useState<{ numero: number; que: "imagen" | "clip"; nombre: string }>();
   const { p, ocupado } = c, id = `video-${v.guionId}`, conVideo = v.versiones.length > 0;
@@ -136,6 +136,7 @@ function Video({ v, n, c, alDia, enMarcha, pedir, producir }: {
           {conVideo && <Avisos avisos={[...new Set(v.versiones.flatMap((x) => x.avisos))]} />}
         </div>
         <div className="vid-resto">
+          {conVideo && <Estilos proyecto={p.id} v={v} aprobado={c.paso.estado === "aprobado"} ocupado={enMarcha} alCambiar={alCambiar} />}
           {conVideo && guion && (
             <section className="panel vid-anuncio" aria-label="Texto para tu anuncio">
               <h4>Texto para tu anuncio</h4>

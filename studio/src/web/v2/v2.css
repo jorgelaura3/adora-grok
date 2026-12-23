@@ -72,3 +72,10 @@
 
 @media (max-width: 720px) { .v2-escenas > li { grid-template-columns: minmax(0, 1fr); } }
 .v2-tendencia { display: grid; gap: 12px; justify-items: start; grid-template-columns: minmax(0, 1fr); }
+.v2-estilos { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.v2-lista-estilos { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); }
+.v2 .v2-lista-estilos button { display: grid; gap: 2px; align-content: start; justify-self: stretch; text-align: left; padding: 10px 12px; }
+.v2 .v2-lista-estilos small { font-weight: 400; }
+.v2 .v2-anteriores { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.v2-anteriores li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.v2 .v2-anteriores button { padding: 4px 12px; }

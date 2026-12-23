@@ -1,6 +1,6 @@
 import type { FormEvent } from "react";
 import type { PropsPaso } from "./comun.ts";
-import { aDatos, aFicha, esTendencia, gruposDe, opcionesDe, type Ficha } from "./ficha.ts";
+import { aDatos, aFicha, esTendencia, opcionesDe, type Ficha } from "./ficha.ts";
 import { FormFicha, GRUPO } from "./FormFicha.tsx";
 import { useRevision } from "./Nuevo.tsx";
 import { Pie } from "./Pie.tsx";
@@ -44,7 +44,7 @@ function Resumen({ x, c: { cat, paso, p } }: { x: Ficha; c: PropsPaso<"datos"> }
     ["Cómo funciona", x.comoFunciona], ["Beneficios", x.beneficios.split("\n").join(", ")], ["No decir", x.prohibido], ["Indicaciones", x.indicaciones],
     ["País", cat.paises.find((p) => p.id === x.pais)?.nombre ?? ""], ["Lleva a", cat.destinos.find((d) => d.id === x.destino)?.nombre ?? ""],
     ["Duración", `${x.duracion} s`],
-    ...gruposDe(f).flatMap((g): [string, string][] => { const o = opcionesDe(cat, g).find((y) => y.id === x.opciones[g]); return o ? [[GRUPO[g][0], o.nombre]] : []; }),
+    ...f.opciones.flatMap((g): [string, string][] => { const o = opcionesDe(cat, g).find((y) => y.id === x.opciones[g]); return o ? [[GRUPO[g][0], o.nombre]] : []; }),
   ];
   return (
     <section className="panel v1-tema" aria-label="Datos del proyecto">
