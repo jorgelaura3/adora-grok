@@ -92,11 +92,9 @@ export function crearTrabajos(ctx: Ctx) {
     }
   }
 
-  /** El motor elegido para las imágenes puede no saber leerlas: entonces mira el de por defecto. */
   async function mirar<S extends z.ZodType>(motor: string | undefined, pedido: PedidoJson<S>): Promise<z.output<S>> {
-    const lee = ctx.engines.list().some((m) => m.id === motor && m.kinds.includes("text"));
     try {
-      return await pedirJson(ctx, { ...pedido, motor: lee ? motor : undefined });
+      return await pedirJson(ctx, { ...pedido, motor });
     } catch (e) {
       if (pedido.signal?.aborted) throw e;
       const texto = `${SIN_REVISION}: ${mensaje(e)}`;

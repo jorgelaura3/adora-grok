@@ -1,6 +1,6 @@
 # Usar fal.ai en el estudio
 
-fal.ai es un motor opcional y **de pago por uso**. Hace imágenes y videos; los textos, las voces, la música y la revisión de imágenes los hace el motor por defecto o, si `MOTOR=fal`, Grok Bot. Sin `FAL_KEY` queda desactivado y nada falla.
+fal.ai es un motor opcional y **de pago por uso**. Hace imágenes y videos; los textos, las voces, la música y la revisión de imágenes los hace el motor por defecto o, si ese no puede o es el simulado (`MOTOR=mock`), Grok Bot, que también debe estar configurado. Sin `FAL_KEY` queda desactivado y nada falla.
 
 ## Preparación
 

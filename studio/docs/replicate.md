@@ -7,7 +7,7 @@ Motor opcional y de pago: hace imágenes y clips. Sin clave no aparece como disp
 | Variable | Valor |
 |---|---|
 | `REPLICATE_API_TOKEN` | La clave de tu cuenta de Replicate |
-| `MOTOR` | `replicate` solo si quieres que sea el motor por defecto. Los textos, las voces y la música los hace entonces Grok Bot |
+| `MOTOR` | `replicate` solo si quieres que sea el motor por defecto. Los textos, las voces y la música los hace entonces Grok Bot. El motor simulado (`mock`) nunca completa a uno de pago |
 | `REPLICATE_MODEL_VIDEO` | Opcional. Vacío = `pixverse/pixverse-v7` |
 | `REPLICATE_MODEL_IMAGE` | Opcional. Vacío = `google/nano-banana-2` |
 

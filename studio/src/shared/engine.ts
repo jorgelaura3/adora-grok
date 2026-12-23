@@ -33,7 +33,7 @@ export interface ResultadoMotor {
 export type EstadoMotor =
   | { status: "running" }
   | { status: "done"; result: ResultadoMotor }
-  | { status: "failed"; error: string; /** false = repetir no sirve */ retryable?: boolean };
+  | { status: "failed"; error: string; /** false = repetir no sirve */ retryable?: boolean; /** Lo anuló la persona o el estudio: retomarlo es pedir otro. */ anulado?: true };
 
 export interface Motor {
   id: string;
@@ -47,6 +47,6 @@ export interface Motor {
   start(pedido: PedidoMotor, signal?: AbortSignal): Promise<{ externalId: string }>;
   poll(externalId: string, pedido: PedidoMotor): Promise<EstadoMotor>;
   cancel?(externalId: string): Promise<void>;
-  /** Costo estimado en USD, o null si no se conoce o no aplica. */
+  /** Costo estimado en USD, o null si no se conoce. Lanza ErrorDefinitivo si no admite el pedido. Sin este método, no cobra por pedido. */
   costo?(pedido: PedidoMotor): number | null;
 }

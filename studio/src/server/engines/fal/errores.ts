@@ -35,7 +35,7 @@ export function errorDelModelo(estado: any, r: Respuesta, clave: string): Estado
   if (tipos.includes("content_policy_violation")) return fallo(con("refused: el modelo rechazó el contenido", detalle), false);
   if (tipos.includes("no_media_generated")) return fallo(con("el modelo no generó nada con este pedido", detalle), false);
   const tipo = r.cuerpo?.error_type ?? r.headers.get("x-fal-error-type") ?? estado?.error_type;
-  if (r.status === 499 || tipo === "client_cancelled") return fallo("el pedido fue cancelado", false);
+  if (r.status === 499 || tipo === "client_cancelled") return { status: "failed", error: "el pedido fue cancelado", retryable: false, anulado: true };
   // fal.ai no cobra los errores 5xx, así que repetir no paga dos veces.
   if (r.status >= 500) return fallo(con("falló al generar", detalle), r.headers.get("x-fal-needs-retry") !== "0");
   return fallo(con("no aceptó el pedido", detalle), false);

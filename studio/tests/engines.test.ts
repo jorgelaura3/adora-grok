@@ -89,6 +89,15 @@ describe("elección de motor", () => {
     const sinClave = motorGuiado("grokbot", { kinds: ["text"], falta: () => "falta CLAVE" });
     expect(() => sinMotor({ MOTOR: "otro" }, otro, sinClave).resolve("text")).toThrow(/OTRO no genera texto y GROKBOT.*falta CLAVE/);
   });
+  it("el simulado nunca completa a otro, pero solo o elegido sigue sirviendo", () => {
+    const pago = motorGuiado("pago"), mock = motorGuiado("mock", { kinds: ["text", "image"] }), grok = motorGuiado("grokbot", { kinds: ["text"] });
+    for (const env of [{}, { MOTOR: "mock" }] as Record<string, string>[]) {
+      expect(sinMotor(env, pago, mock, grok).resolve("text", "pago")).toBe(grok);
+      expect(() => sinMotor(env, pago, mock).resolve("text", "pago")).toThrow(/PAGO no genera texto/);
+      expect(sinMotor(env, pago, mock).resolve("text")).toBe(mock);
+    }
+    expect(sinMotor({ MOTOR: "pago" }, pago, mock).resolve("text", "mock")).toBe(mock);
+  });
   it("no admite dos motores con el mismo id", () => expect(() => sinMotor({}, motorGuiado("a"), motorGuiado("a"))).toThrow(/ya está/));
 });
 
@@ -332,7 +341,7 @@ describe("texto simulado", () => {
 it("GET /api/engines describe cada motor", async () => {
   const s = await appDePrueba();
   const lista = (await (await s.app.request("/api/engines")).json()) as { id: string }[];
-  expect(lista.find((m) => m.id === "fal")).toMatchObject({ disponible: false, falta: expect.stringContaining("FAL_KEY"), completa: { nombre: "Simulado", falta: null } });
+  expect(lista.find((m) => m.id === "fal")).toMatchObject({ disponible: false, falta: expect.stringContaining("FAL_KEY"), completa: { nombre: null, falta: expect.stringMatching(/Grok Bot, que lo haría, no está listo/) } });
   expect(lista).toContainEqual({
     id: "mock", nombre: "Simulado", kinds: ["text", "image", "video", "voice", "music"], disponible: true, falta: null, porDefecto: true,
   });
