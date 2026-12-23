@@ -255,10 +255,10 @@ it("el límite por hora espera cupo, se puede abortar y sobrevive a reinicios", 
   corte.abort();
   await expect(abortada).rejects.toThrow();
   // El uso más antiguo caduca dentro de 60 ms.
-  b.db.prepare("UPDATE limites_uso SET at = ? WHERE rowid = (SELECT MIN(rowid) FROM limites_uso WHERE clave = 'bot')").run(Date.now() - 3_600_000 + 60);
-  const inicio = Date.now();
+  const caduca = Date.now() + 60;
+  b.db.prepare("UPDATE limites_uso SET at = ? WHERE rowid = (SELECT MIN(rowid) FROM limites_uso WHERE clave = 'bot')").run(caduca - 3_600_000);
   await limites.tomar("bot", 2);
-  expect(Date.now() - inicio).toBeGreaterThanOrEqual(50);
+  expect(Date.now()).toBeGreaterThanOrEqual(caduca);
   const alCerrar = expect(limites.tomar("bot", 2)).rejects.toThrow();
   await b.cerrar();
   await alCerrar;
