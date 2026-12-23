@@ -195,6 +195,40 @@ it("las personas llegan con su etiqueta y el habla pide audio", async () => {
   expect(img!.prompt).toContain("Persona B: Hombre con barba");
   expect(img!.prompt).not.toContain("Mujer de 30");
   expect(clip).toMatchObject({ audio: true, speech });
+  expect(clip!.inputs!.filter((i) => i.role === "person")).toEqual(img!.inputs!.filter((i) => i.role === "person"));
+});
+
+it("en un clip con dos personas habla solo la suya", async () => {
+  const { q, servicio, espia, start } = await montar();
+  servicio.encolar(pedido({
+    personas: ["A", "B"].map((label) => ({ label, descripcion: `Persona ${label}`, keys: [`${label}.png`] })),
+    escenas: [{ ...escenas[0]!, tono: "Voz suave.", speech: { text: "Hola", language: "es", speaker: "B" } }],
+  }));
+  start();
+  await q.idle("g");
+  expect(espia.clips()[0]!.prompt).toContain("La persona B habla con gestos naturales y los labios sincronizados. Su voz: Voz suave. La persona A escucha");
+});
+
+it("varias escenas pueden partir de la misma imagen, y rehacer una no cambia las demás", async () => {
+  const { ctx, q, servicio, espia, start } = await montar();
+  start();
+  const base = escenas[0]!;
+  const { imagenes, clips } = servicio.encolar(pedido({
+    producto: sinFotos, sinReferencia: true,
+    escenas: [{ ...base, fotograma: "Estudio con dos micrófonos" }, { ...base, numero: 2, imagenDe: 1 }],
+  }));
+  await q.idle("g");
+  expect(new Set(imagenes).size).toBe(1);
+  expect(espia.imagenes()).toHaveLength(1);
+  expect(espia.imagenes()[0]!.prompt).toContain("ESCENA: Estudio con dos micrófonos");
+  expect(espia.clips().map((p) => p.prompt.includes(base.queSeVe))).toEqual([true, true]);
+  expect(servicio.vigentes("g").map((e) => e.imagen.id)).toEqual([imagenes[0], imagenes[0]]);
+
+  const nueva = servicio.repetir({ groupId: "g", numero: 2, que: "imagen" });
+  await q.idle("g");
+  expect(servicio.vigentes("g").map((e) => [e.imagen.id, e.clip.id])).toEqual([[imagenes[0], clips[0]], [nueva.imagen, nueva.clip]]);
+  expect(resultado<ResultadoClipEscena>(ctx, nueva.clip).keyImagen).toBe(claveImagen(ctx, nueva.imagen));
+  expect(() => servicio.encolar(pedido({ prefijo: "x", escenas: [{ ...base, imagenDe: 9 }] }))).toThrow("no tiene una propia");
 });
 
 it("un archivo equivocado se vuelve a pedir, sin retomar el malo", async () => {

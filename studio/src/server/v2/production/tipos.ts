@@ -1,8 +1,9 @@
 // Contrato entre el paso de producción y los formatos. Cada carpeta registra los suyos:
 //   ctx.services.produccion.registrar({ formatos: ["podcast"], producir })
 // El módulo que lo hace necesita `order` mayor que 21, que es el de producción.
-import type { Guion } from "../../../shared/schemas.ts";
-import type { NuevoTrabajo } from "../../contracts.ts";
+import type { Guion, VOCES } from "../../../shared/schemas.ts";
+import type { NuevoTrabajo, Trabajo } from "../../contracts.ts";
+import type { EntradaMontaje } from "../../montage/montar.ts";
 import type { Proyecto } from "../projects/tipos.ts";
 
 export interface PedidoProduccion {
@@ -21,24 +22,90 @@ export interface PlanProduccion {
   /** Videos terminados que se entregan, p. ej. con voz original y con voz fija. El resultado de cada trabajo es `VideoTerminado`. */
   versiones: { nombre: string; jobId: string }[];
   /** Piezas por escena, para mostrarlas y rehacerlas. */
-  escenas: { numero: number; imagenJobId?: string; clipJobId?: string }[];
+  escenas: {
+    numero: number; imagenJobId?: string; clipJobId?: string;
+    /** Para las tomas de apoyo, que no son una escena del guion y se numeran después de la última. */
+    nombre?: string;
+  }[];
 }
-export interface VideoTerminado { key: string; seconds: number; avisos: string[] }
+export interface VideoTerminado {
+  key: string; seconds: number; avisos: string[];
+  /** Con esto se vuelve a montar el mismo video, p. ej. con otro estilo, sin generar nada. */
+  entrada?: EntradaMontaje;
+}
+
+/** Pedidos al motor para un video. Cada uno es una ejecución de Grok Bot. */
+export interface Estimacion {
+  imagenes: number; clips: number; voces: number;
+  /** Revisiones de las imágenes. */
+  revisiones: number;
+  /** Si todo sale a la primera. */
+  minimo: number;
+  /** Si la revisión hace corregir todas las imágenes. No cuenta los reintentos por fallos del motor. */
+  maximo: number;
+}
 
 export interface ProductorFormato {
   /** Ids de formatos.json. */
   formatos: string[];
   /** Lo que impide producir, en español. Se comprueba antes de gastar. */
   faltan?(proyecto: Proyecto): string[];
+  /** Ejecuciones que usará un video. Solo lee: no crea trabajos. */
+  estimar?(proyecto: Proyecto, guion: Guion): Estimacion;
   /** Encola todo el video. Síncrona y todo o nada. */
   producir(p: PedidoProduccion): PlanProduccion;
   /** Rehace una escena y vuelve a montar. Sin ella, la escena no se puede rehacer. */
   rehacer?(p: PedidoProduccion, plan: PlanProduccion, escena: { numero: number; que: "imagen" | "clip" }): PlanProduccion;
 }
 
+export interface VideoProyecto {
+  guionId: string;
+  /** Resume el guion, las personas y los datos con que se hizo. */
+  huella: string;
+  prefijo: string; avatares: string[];
+  plan: PlanProduccion;
+  /** Trabajos de la última producción o del último cambio. */
+  trabajos: string[];
+  /** Lo último terminado de cada versión. Sigue aquí mientras se rehace. */
+  versiones: (VideoTerminado & { nombre: string; jobId: string })[];
+}
+export interface ProduccionProyecto { videos: VideoProyecto[] }
+
+export interface PersonaProyecto { etiqueta: "A" | "B"; avatarId: string; /** Id de la voz en el catálogo. */ voz: (typeof VOCES)[number] }
+export interface AvatarProyecto { personas: PersonaProyecto[] }
+
+declare module "../projects/tipos.ts" { interface Pasos { avatar: AvatarProyecto; produccion: ProduccionProyecto } }
+
+type EstadoPieza = Trabajo["status"];
+export interface VistaVideoProyecto {
+  guionId: string; titulo: string;
+  estado: "produciendo" | "listo" | "fallido" | "cancelado";
+  progreso: number;
+  /** Si ya hay `versiones`, habla del último cambio: el video anterior sigue valiendo. */
+  error: string | null;
+  etapas: Record<"imagenes" | "clips" | "voz" | "montaje", { hechas: number; total: number }>;
+  versiones: Omit<VideoProyecto["versiones"][number], "entrada">[];
+  escenas: { numero: number; nombre?: string; estado: EstadoPieza; progreso: number; error: string | null; imagenKey?: string; clipKey?: string }[];
+  /** false si el formato no permite rehacer una escena suelta. */
+  rehacible: boolean;
+}
+export interface VistaProduccion { videos: VistaVideoProyecto[]; avisos: string[] }
+export interface EstimacionProyecto {
+  /** null si el formato no la calcula. */
+  videos: { guionId: string; titulo: string; estimacion: Estimacion | null }[];
+  minimo: number; maximo: number;
+}
+
 export interface ServicioProduccion {
   /** Falla si el formato ya tiene productor. */
   registrar(productor: ProductorFormato): void;
+  /** Hace falta tener guiones, aprobados o no. */
+  estimar(proyectoId: string): EstimacionProyecto;
+  ver(proyectoId: string): VistaProduccion;
+  /** Detiene todo lo que esté en marcha. Ejecutar otra vez el paso continúa desde lo terminado. */
+  cancelar(proyectoId: string): VistaProduccion;
+  /** Una imagen nueva trae su clip nuevo. El video anterior sigue hasta que el nuevo está listo. */
+  rehacer(proyectoId: string, guionId: string, escena: { numero: number; que: "imagen" | "clip" }): VistaProduccion;
 }
 
 declare module "../../contracts.ts" { interface Servicios { produccion: ServicioProduccion } }

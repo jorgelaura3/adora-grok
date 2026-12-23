@@ -239,6 +239,14 @@ export function crearProyectos(ctx: Ctx, tabla: Tabla): ServicioProyectos {
       });
       return ver(id);
     },
+    seguir(id, paso, cambiar) {
+      tabla.atomico(() => {
+        const { p, d, f } = abrir(id, paso);
+        exigirAnteriores(p, d);
+        tabla.guardarPaso(id, paso, { ...f, trabajos: cambiar(f.trabajos) });
+      });
+      return ver(id);
+    },
     editar(id, paso, { version, cambio }) {
       tabla.atomico(() => {
         const { p, d, f } = abrir(id, paso);

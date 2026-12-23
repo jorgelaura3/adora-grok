@@ -37,17 +37,17 @@ export function crearAudio(ctx: Ctx, carpetaMusica?: string): ServicioAudio & { 
   return {
     musica,
     encolarNarracion(p) {
-      const { partes, voz, pais, motor } = p;
+      const { partes, voz, pais, motor, quien } = p;
       if (!partes.length) throw new ErrorDefinitivo("La narración no tiene partes.");
       if (new Set(partes.map((x) => x.id)).size < partes.length) throw new ErrorDefinitivo("Hay partes de la narración con el mismo id.");
       // Se revisa antes de encolar para que el error llegue a quien lo pide.
       for (const x of partes) pedidoVoz(ctx, x.texto, p);
-      return encolar("voz.narracion", p, { partes, voz, pais, motor } satisfies PedidoNarracion);
+      return encolar("voz.narracion", p, { partes, voz, pais, motor, quien } satisfies PedidoNarracion);
     },
     encolarVoz(p) {
-      const { texto, voz, pais, motor } = p;
+      const { texto, voz, pais, motor, quien } = p;
       pedidoVoz(ctx, texto, p);
-      return encolar("voz.escena", p, { texto, voz, pais, motor } satisfies PedidoVozEscena);
+      return encolar("voz.escena", p, { texto, voz, pais, motor, quien } satisfies PedidoVozEscena);
     },
     encolarMusica(p) {
       const { descripcion, segundos, motor } = p;

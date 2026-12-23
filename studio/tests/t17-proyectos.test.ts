@@ -91,7 +91,8 @@ describe("recorrido", () => {
     const id = await s.crear();
     await s.hasta(id, "guiones");
     const v = await s.ver(id);
-    expect(v).toMatchObject({ actual: null, nombre: "Licuamás", pasos: [{ estado: "aprobado" }, { estado: "aprobado" }, { estado: "aprobado" }, { estado: "aprobado" }] });
+    expect(v).toMatchObject({ actual: "avatar", nombre: "Licuamás" });
+    expect(v.pasos.slice(0, 4).map((p) => p.estado)).toEqual(Array(4).fill("aprobado"));
     const { guiones } = (await s.paso(id, "guiones")).datos!;
     const { elegidos } = (await s.paso(id, "angulos")).datos!;
     expect(guiones.map((g) => g.id)).toEqual(elegidos);
@@ -360,7 +361,7 @@ describe("cambios en un paso anterior", () => {
     await s.bien(s.editar(id, "estrategia", { supuesto: { id: supuestos[0]!.id, estado: "confirmado" } }));
     const v = await s.ver(id);
     expect(v.actual).toBe("estrategia");
-    expect(v.pasos.map((p) => p.estado)).toEqual(["aprobado", "listo", "desactualizado", "desactualizado"]);
+    expect(v.pasos.slice(0, 4).map((p) => p.estado)).toEqual(["aprobado", "listo", "desactualizado", "desactualizado"]);
     expect((await s.paso(id, "guiones")).datos).toEqual(antes);
     await s.bien(s.aprobar(id, "estrategia"));
     await s.quieto(id);
@@ -383,7 +384,7 @@ describe("cambios en un paso anterior", () => {
     await s.hasta(id, "guiones", 1);
     expect((await s.bien(s.pedir(`/${id}/pasos/estrategia/volver`))).actual).toBe("estrategia");
     expect((await s.pedir(`/${id}/pasos/guiones/ejecutar`)).status).toBe(409);
-    expect((await s.bien(s.aprobar(id, "estrategia"))).actual).toBeNull();
+    expect((await s.bien(s.aprobar(id, "estrategia"))).actual).toBe("avatar");
   });
 
   it("cambiar un ángulo elegido solo escribe el guion nuevo y conserva los otros", async () => {
@@ -525,7 +526,7 @@ describe("ángulos y ajustes", () => {
     expect(p).toMatchObject({ estado: "fallido", error: expect.stringContaining("fallo simulado"), partes: { [b!.id]: { estado: "fallido" } } });
     expect(p.datos!.guiones[1]).toEqual(b);
     expect(p.datos!.guiones[0]!.version).toBeGreaterThan(a!.version);
-    expect(await s.bien(s.aprobar(id, "guiones"))).toMatchObject({ actual: null });
+    expect(await s.bien(s.aprobar(id, "guiones"))).toMatchObject({ actual: "avatar" });
     expect((await s.paso(id, "guiones")).error).toBeNull();
   });
 
@@ -623,21 +624,21 @@ describe("pasos de otras carpetas", () => {
   it("se registran con su lugar, sus trabajos y su condición", async () => {
     const s = await abrir();
     const { proyectos } = s.ctx.services;
-    proyectos.registrarTrabajo("avatar" as any, "prueba.avatar", async ({ carga }) => ((antes: any) => ({ opciones: [...(antes?.opciones ?? []), (carga as any).nota] })) as any);
+    proyectos.registrarTrabajo("prueba" as any, "prueba.paso", async ({ carga }) => ((antes: any) => ({ opciones: [...(antes?.opciones ?? []), (carga as any).nota] })) as any);
     proyectos.registrarPaso({
-      id: "avatar" as any, nombre: "Persona", orden: ORDEN.avatar, aplica: (d) => s.ctx.services.catalogo.formato(d.formato).avatar,
+      id: "prueba" as any, nombre: "Persona", orden: ORDEN.guiones + 1, aplica: (d) => s.ctx.services.catalogo.formato(d.formato).avatar,
       parametros: z.object({ nota: z.string().default("") }),
-      ejecutar: ({ parametros, encolar }) => { encolar("opciones", { type: "prueba.avatar", payload: parametros }); },
+      ejecutar: ({ parametros, encolar }) => { encolar("opciones", { type: "prueba.paso", payload: parametros }); },
     });
     const id = await s.crear();
-    expect((await s.pedir(`/${id}/pasos/avatar/ejecutar`)).status).toBe(409);
+    expect((await s.pedir(`/${id}/pasos/prueba/ejecutar`)).status).toBe(409);
     await s.hasta(id, "guiones", 1);
-    expect((await s.ver(id)).actual).toBe("avatar");
-    await s.generar(id, "avatar", { parametros: { nota: "con gorra" } });
-    await s.generar(id, "avatar", { parametros: { nota: "con gorra" } });
-    expect(proyectos.leer(id, "avatar" as any)).toEqual({ opciones: ["con gorra"] });
+    expect((await s.ver(id)).actual).toBe("prueba");
+    await s.generar(id, "prueba", { parametros: { nota: "con gorra" } });
+    await s.generar(id, "prueba", { parametros: { nota: "con gorra" } });
+    expect(proyectos.leer(id, "prueba" as any)).toEqual({ opciones: ["con gorra"] });
     const sin = await s.crear({ formato: "historia-simple" });
-    expect((await s.ver(sin)).pasos.map((p) => p.id)).toEqual(["datos", "estrategia", "angulos", "guiones"]);
+    expect((await s.ver(sin)).pasos.map((p) => p.id)).toEqual(["datos", "estrategia", "angulos", "guiones", "produccion"]);
   });
   it("todos los formatos caben en su duración", async () => {
     const { catalogo } = (await appDePrueba(env)).ctx.services;
