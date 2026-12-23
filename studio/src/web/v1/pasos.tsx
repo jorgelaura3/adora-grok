@@ -1,7 +1,8 @@
 // Pasos con opciones y datos: temática, guion, negocio, duración y voz.
 import { useState } from "react";
+import { Link } from "react-router";
 import type { Catalogo, Tematica } from "../../shared/catalog.ts";
-import { disponibles, duraciones, clipsDe, elegidas, LIMITE, MAX, medirGuion, segundos } from "./borrador.ts";
+import { deReferencia, disponibles, duraciones, clipsDe, elegidas, LIMITE, MAX, medirGuion, segundos } from "./borrador.ts";
 import { Campo, Hilo, LeyendaHilo, MensajeError, type PropsPaso } from "./campos.tsx";
 
 type ConCatalogo = PropsPaso & { cat: Catalogo };
@@ -16,6 +17,7 @@ export function PasoTematica({ b, cambiar, errores, cat }: ConCatalogo) {
   const todas = disponibles(cat);
   const vistas = todas.filter((t) => !grupo || t.grupo === grupo).sort((x, y) => Number(y.recomendada) - Number(x.recomendada));
   const marcadas = elegidas(b, cat);
+  const propia = deReferencia(cat);
   const alternar = (id: string) =>
     cambiar((a) => ({ tematicas: a.tematicas.includes(id) ? a.tematicas.filter((x) => x !== id) : [...a.tematicas, id] }));
   return (
@@ -46,6 +48,15 @@ export function PasoTematica({ b, cambiar, errores, cat }: ConCatalogo) {
               </span>
             </label>
           ))}
+          {!grupo && propia && (
+            <div className="panel v1-tarjeta v1-referencia">
+              {b.referencia
+                ? <label className="v1-check"><span className="v1-titulo">{propia.nombre}</span><input type="checkbox" checked={b.tematicas.includes(propia.id)} onChange={() => alternar(propia.id)} /></label>
+                : <span className="v1-titulo">{propia.nombre}</span>}
+              <span className="v1-texto">{b.referencia ? `${b.referencia.nombre}. Unos ${b.referencia.segundos} s en ${b.referencia.clips} escenas.` : propia.resumen}</span>
+              <Link className="btn" to={b.referencia ? `/clonar?anuncio=${b.referencia.id}` : "/clonar"}>{b.referencia ? "Ver o cambiar el anuncio" : "Subir un anuncio"}</Link>
+            </div>
+          )}
         </div>
       </fieldset>
       <p role="status" className="muted">{marcadas.length ? `Elegidas: ${marcadas.map((t) => t.nombre).join(", ")}.` : "Todavía no eliges ninguna."}</p>
@@ -167,7 +178,9 @@ export function PasoVoz({ b, cambiar, cat }: ConCatalogo) {
     <>
       {b.modo === "propio"
         ? <p className="panel">La duración sale de tu texto: unos {m.segundos} segundos de voz en {m.clips} escenas, más el cierre. Para cambiarla, acorta o alarga el guion.</p>
-        : elegidas(b, cat).map((t) => (
+        : elegidas(b, cat).map((t) => (t.grupo === "referencia" ? (
+          <p key={t.id} className="panel">«{t.nombre}» sigue al anuncio que subiste: unos {b.referencia!.segundos} s en {b.referencia!.clips} escenas.</p>
+        ) : (
           <fieldset key={t.id} className="v1-grupo">
             <legend>Duración de «{t.nombre}»</legend>
             <div className="v1-opciones">
@@ -180,7 +193,7 @@ export function PasoVoz({ b, cambiar, cat }: ConCatalogo) {
               ))}
             </div>
           </fieldset>
-        ))}
+        )))}
       <fieldset className="v1-grupo">
         <legend>Tono de la voz</legend>
         <div className="v1-opciones">

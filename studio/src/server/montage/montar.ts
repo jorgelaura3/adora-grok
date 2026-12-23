@@ -21,12 +21,16 @@ export interface EscenaMontaje {
   /** Conserva el sonido del clip (personas que hablan). */
   usarAudioClip?: boolean;
 }
-export interface TarjetaMontaje extends TextosTarjeta { fotoKey?: string; fondoKey?: string; vozKey?: string }
+export interface TarjetaMontaje extends TextosTarjeta { fotoKey?: string; fondoKey?: string; vozKey?: string; /** Duración cuando no hay voz. */ seconds?: number }
+/** Es el sonido de todo el video: suena desde el inicio hasta `seconds` y se apaga en los últimos `fundido` segundos. */
+export interface CancionMontaje { key: string; seconds: number; fundido: number }
 /** Solo datos: se puede guardar como JSON y volver a montar con otro estilo. */
 export interface EntradaMontaje {
   escenas: EscenaMontaje[];
   tarjeta: TarjetaMontaje;
   musicaKey?: string;
+  /** Con ella no hay narrador ni música de fondo: cada escena lleva `seconds`, y sus `words` cuentan desde el inicio de la escena. */
+  cancion?: CancionMontaje;
   /** false = sin subtítulos. */
   subtitulos?: boolean;
   /** Clave de ESTILOS. */
@@ -73,6 +77,8 @@ export function crearMontaje(storage: () => Almacen): Montaje {
       const { escenas, tarjeta } = entrada;
       const lienzo = entrada.salida ?? { ancho: 1080, alto: 1920 };
       const estilo = ESTILOS[entrada.estilo ?? ESTILO_BASE];
+      if (entrada.cancion && (entrada.musicaKey || tarjeta.vozKey || escenas.some((e) => e.vozKey || e.usarAudioClip)))
+        throw new ErrorDefinitivo("Un video cantado solo lleva el sonido de la canción");
       if (!escenas.length) throw new ErrorDefinitivo("El montaje necesita al menos una escena");
       if (!estilo) throw new ErrorDefinitivo(`Estilo desconocido: ${entrada.estilo}`);
       if (![lienzo.ancho, lienzo.alto].every((n) => Number.isInteger(n) && n > 0 && n % 2 === 0)) throw new ErrorDefinitivo("Las medidas del video deben ser pares");
@@ -86,7 +92,7 @@ export function crearMontaje(storage: () => Almacen): Montaje {
         onProgress?.(0, "Preparando archivos");
         const alm = storage();
         const local = (key?: string) => (key ? alm.local(key) : undefined);
-        const [partes, vozFinal, foto, fondo, musica] = await Promise.all([
+        const [partes, vozFinal, foto, fondo, musica, cancion] = await Promise.all([
           Promise.all(escenas.map(async (e) => {
             const [clip, voz] = await Promise.all([alm.local(e.clipKey), local(e.vozKey)]);
             const [m, v] = await Promise.all([sondear(clip, "video", signal), voz ? sondear(voz, "audio", signal) : undefined]);
@@ -95,11 +101,11 @@ export function crearMontaje(storage: () => Almacen): Montaje {
             return { e, clip, voz, m, dura, velocidad: Math.min(ACELERAR, Math.max(FRENAR, m.duracion / dura)) };
           })),
           (async () => { const r = await local(tarjeta.vozKey); return r ? { ruta: r, dura: (await sondear(r, "audio", signal)).duracion } : undefined; })(),
-          local(tarjeta.fotoKey), local(tarjeta.fondoKey), local(entrada.musicaKey),
+          local(tarjeta.fotoKey), local(tarjeta.fondoKey), local(entrada.musicaKey), local(entrada.cancion?.key),
         ]);
 
         // Los cortes se redondean sobre el tiempo acumulado para que imagen y sonido no se separen.
-        const duraciones = [...partes.map((p) => p.dura), vozFinal?.dura ?? SEGUNDOS_TARJETA];
+        const duraciones = [...partes.map((p) => p.dura), vozFinal?.dura ?? tarjeta.seconds ?? SEGUNDOS_TARJETA];
         let t = 0;
         const cortes = [0, ...duraciones.map((d) => Math.round((t += d) * FPS))];
         const cuadros = duraciones.map((_, i) => Math.max(1, cortes[i + 1]! - cortes[i]!));
@@ -119,10 +125,15 @@ export function crearMontaje(storage: () => Almacen): Montaje {
         });
         if (vozFinal) voces.push({ ruta: vozFinal.ruta, inicio: cortes[partes.length]! / FPS, duracion: vozFinal.dura });
 
+        if (cancion) {
+          const { seconds, fundido } = entrada.cancion!;
+          voces.push({ ruta: cancion, inicio: 0, duracion: Math.min(seconds, total), fundido });
+        }
+
         const tareas = partes.map((p, i) => async () => {
           const carpeta = join(dir, `e${i}`);
           await mkdir(carpeta);
-          const dura = cuadros[i]! / FPS, ritmo = p.voz ? 1 : p.velocidad;
+          const dura = cuadros[i]! / FPS, ritmo = p.voz || cancion ? 1 : p.velocidad;
           // Los tiempos se refieren a la fuente completa, que puede durar más que la escena.
           const fuente = p.voz ? dura : Math.max(dura, p.e.usarAudioClip ? p.m.duracion / ritmo : dura);
           const words = p.e.words?.map((w) => ({ text: w.text, start: w.start / ritmo, end: w.end / ritmo })) ?? [];
