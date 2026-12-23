@@ -83,6 +83,8 @@
 .v1-enlinea select { width: auto; max-width: 100%; }
 .v1 .v1-fallo { border-color: var(--danger); }
 .v1-fallo p { margin: 0 0 10px; }
+.v1-cambio p { margin: 0 0 10px; }
+.v1-viejo { color: var(--muted); font-weight: 400; }
 
 .v1-total { font-size: 1.15rem; }
 .v1-tema p { margin: 2px 0 0; }
@@ -106,6 +108,11 @@
 .v1-lote p { margin: 0; overflow-wrap: anywhere; }
 .v1-lote video { width: 100%; aspect-ratio: 9 / 16; background: #000; border-radius: 9px; }
 .v1-lote .btn { justify-self: start; }
+.v1-revisar { border-top: 1px solid var(--line); padding-top: 10px; font-size: .94rem; }
+.v1-revisar summary { cursor: pointer; }
+.v1-revisar p { margin-top: 8px; }
+.v1-revisar ul { margin: 6px 0 0; padding-left: 18px; }
+.v1-revisar li { display: list-item; overflow-wrap: anywhere; }
 .v1-estado { display: flex; justify-content: space-between; gap: 12px; font-size: .94rem; }
 
 @media (max-width: 720px) {

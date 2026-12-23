@@ -16,7 +16,7 @@ export function PasoResumen({ b, cambiar, errores, cat, ir }: PropsPaso & { cat:
   ];
   return (
     <>
-      <p className="v1-total" role="status">Vas a crear <strong>{cuenta(total)}</strong>.</p>
+      <p className="v1-total" role="status">Vas a crear <strong>{cuenta(total)}</strong>.{total > MAX.videos && ` El máximo por pedido es ${MAX.videos}: quita ${total - MAX.videos}.`}</p>
       {elegidas(b, cat).map((t) => (
         <section key={t.id} className="panel v1-tema" aria-labelledby={`tema-${t.id}`}>
           <h3 id={`tema-${t.id}`}>{t.nombre}</h3>

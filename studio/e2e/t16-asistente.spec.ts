@@ -225,6 +225,90 @@ test("si no se puede crear, avisa y conserva el pedido", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Crear 1 video" })).toBeVisible();
 });
 
+test("si se pierde la respuesta y se recarga, no se crea dos veces", async ({ page }) => {
+  const enviados: { id: string; lote: string }[] = [];
+  await page.route("**/api/videos", async (ruta) => {
+    const r = await ruta.fetch();
+    enviados.push({ id: ruta.request().postDataJSON().pedidoId, lote: (await r.json()).lote });
+    if (enviados.length === 1) return ruta.abort();
+    return ruta.fulfill({ response: r });
+  });
+  await hastaAngulos(page);
+  await page.getByRole("checkbox", { name: "Por dentro" }).check();
+  await seguir(page);
+  await page.getByRole("button", { name: "Crear 1 video" }).click();
+  await expect(page.getByRole("alert")).toContainText("No hay conexión");
+  await page.reload();
+  await page.getByRole("button", { name: "Crear 1 video" }).click();
+  await expect(page).toHaveURL(/\/v1\/lote\/.+/);
+  expect(enviados).toHaveLength(2);
+  expect(enviados[1]).toEqual(enviados[0]);
+  await page.request.post(`/api/videos/${(await (await page.request.get(`/api/videos?lote=${enviados[0]!.lote}`)).json()).videos[0].id}/cancelar`);
+});
+
+test("cambiar de producto pide revisar los ángulos elegidos", async ({ page }) => {
+  await hastaAngulos(page);
+  await page.getByRole("checkbox", { name: "Por dentro" }).check();
+  await page.getByRole("button", { name: "Negocio" }).click();
+  await campo(page, "Marca o producto").fill("Zapatos Rex");
+  await page.getByRole("button", { name: "Ángulos", exact: true }).click();
+  await expect(page.getByText("Cambiaste los datos de tu negocio.")).toBeVisible();
+  await seguir(page);
+  await expect(page.getByText("se pensaron para otros datos")).toBeVisible();
+  await page.getByRole("button", { name: "Pedir ideas nuevas" }).click();
+  await expect(page.getByText("Zapatos Rex").first()).toBeVisible();
+  await expect(page.getByText("LicuaMás")).toHaveCount(0);
+  await expect(page.getByText("Cambiaste los datos de tu negocio.")).toHaveCount(0);
+});
+
+test("con el servidor caído, el pedido de ángulos sigue en espera", async ({ page }) => {
+  const caidas: string[] = [];
+  await page.route("**/api/consultas/*", (r) => {
+    caidas.push(r.request().url());
+    return caidas.length % 2 ? r.abort() : r.fulfill({ status: 502, body: "caído" });
+  });
+  await hastaAngulos(page);
+  await expect(page.getByText("sigue en espera")).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => caidas.length, { timeout: 25_000 }).toBeGreaterThan(5);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.unroute("**/api/consultas/*");
+  await expect(page.getByRole("checkbox", { name: "Por dentro" })).toBeVisible({ timeout: 15_000 });
+  expect(new Set(caidas).size).toBe(1);
+});
+
+test("un borrador guardado con datos rotos se abre igual", async ({ page }) => {
+  await hastaAngulos(page);
+  await page.getByRole("checkbox", { name: "Por dentro" }).check();
+  await page.goto("/");
+  await page.evaluate(() => {
+    const clave = "studio.v1.borrador", b = JSON.parse(localStorage.getItem(clave)!);
+    b.angulos.push(null, { id: "x", elegido: true });
+    b.fotos = [null, {}];
+    localStorage.setItem(clave, JSON.stringify(b));
+  });
+  await page.goto("/v1");
+  await paso(page, "Elige los ángulos");
+  await expect(page.getByRole("checkbox", { name: "Por dentro" })).toBeChecked();
+});
+
+test("un cambio que no salió deja ver el video, y los avisos se leen", async ({ page }) => {
+  const { key } = await simularProduccion(page);
+  const video = { id: "v1", lote: "lote-2", etapa: "montaje", videoKey: key, pedido: { brief: { marca: "LicuaMás" }, item: { tematica: "crochet", angulos: [] } } };
+  let reintentado = false;
+  await page.route("**/api/videos?lote=lote-2", (r) => r.fulfill({ json: { videos: [reintentado
+    ? { ...video, estado: "completado", progreso: 1, avisos: [] }
+    : { ...video, estado: "completado", progreso: 1, error: "El último cambio no se pudo hacer; el video anterior sigue disponible.", avisos: ["Escena 2: durará más."] }] } }));
+  await page.route("**/api/videos/v1/reintentar", (r) => { reintentado = true; return r.fulfill({ json: { ...video, estado: "produciendo", etapa: "clips", progreso: 0.5 } }); });
+  await page.goto("/v1/lote/lote-2");
+  await expect(page.locator("video")).toBeVisible();
+  await expect(page.getByText("El último cambio no se pudo hacer")).toBeVisible();
+  await expect(page.getByText("Un detalle para revisar")).toBeVisible();
+  await expect(page.getByText("Escena 2: durará más.")).toBeVisible();
+  await page.getByRole("button", { name: "Intentar otra vez" }).click();
+  await expect(page.getByText("El último cambio no se pudo hacer")).toHaveCount(0);
+  await expect(page.locator("video")).toBeVisible();
+});
+
 test("cabe en un teléfono en todos los pasos", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 700 });
   const cabe = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);

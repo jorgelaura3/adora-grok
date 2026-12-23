@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import type { Catalogo } from "../../shared/catalog.ts";
 import { api } from "../api.ts";
 import { PasoAngulos } from "./Angulos.tsx";
-import { armarPedido, guardar, leer, lineas, MAX, paraOtroPedido, pasosDe, totalVideos, VACIO, validar, type Borrador, type Paso } from "./borrador.ts";
+import { desactualizado, guardar, leer, lineas, MAX, paraOtroPedido, pasosDe, prepararEnvio, totalVideos, VACIO, validar, type Borrador, type Paso } from "./borrador.ts";
 import type { PropsPaso } from "./campos.tsx";
 import { mensaje, useIdeas } from "./ideas.ts";
 import { PasoGuion, PasoNegocio, PasoTematica, PasoVoz, type Subida } from "./pasos.tsx";
@@ -82,15 +82,19 @@ function Recorrido({ cat }: { cat: Catalogo }) {
     }
     if (paso === "resumen") return crear();
     const siguiente = pasos[indice + 1]!.id;
-    if (siguiente === "angulos" && !b.angulos.length) void ideas.pedir();
+    if (siguiente === "angulos" && !b.angulos.some((a) => a.elegido || !desactualizado(a, b))) void ideas.pedir();
     ir(siguiente);
   }
 
   async function crear() {
     setCreando(true);
     setFallo(null);
+    const envio = prepararEnvio(b, cat);
+    cambiar({ envio });
+    // Antes de enviar: si se pierde la respuesta o se recarga, el reintento lleva el mismo id.
+    guardar({ ...b, paso, envio });
     try {
-      const { lote } = await api<{ lote: string }>("/videos", { method: "POST", body: armarPedido(b, cat) });
+      const { lote } = await api<{ lote: string }>("/videos", { method: "POST", body: { ...JSON.parse(envio.pedido), pedidoId: envio.id } });
       // Se guarda aquí: al salir de la pantalla el efecto ya no corre.
       guardar(paraOtroPedido(b));
       navegar(`/v1/lote/${lote}`);

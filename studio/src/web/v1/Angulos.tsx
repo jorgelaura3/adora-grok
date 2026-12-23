@@ -1,9 +1,9 @@
 import { useState } from "react";
 import type { Catalogo } from "../../shared/catalog.ts";
-import { elegidas, type AnguloEditable } from "./borrador.ts";
+import { desactualizado, elegidas, negocioDe, type AnguloEditable } from "./borrador.ts";
 import { Campo, MensajeError, type PropsPaso } from "./campos.tsx";
 
-export interface EstadoIdeas { cargando: boolean; error: string | null; pedir(tematica?: string): void }
+export interface EstadoIdeas { cargando: boolean; error: string | null; avisos: string[]; sinConexion: boolean; pedir(tematica?: string): void }
 
 export function PasoAngulos({ b, cambiar, errores, cat, ideas }: PropsPaso & { cat: Catalogo; ideas: EstadoIdeas }) {
   const temas = elegidas(b, cat);
@@ -21,6 +21,7 @@ export function PasoAngulos({ b, cambiar, errores, cat, ideas }: PropsPaso & { c
     setEnfocar(id);
   };
   const cuantos = b.angulos.filter((a) => a.elegido).length;
+  const viejos = b.angulos.filter((a) => desactualizado(a, b)).length;
 
   return (
     <>
@@ -33,8 +34,18 @@ export function PasoAngulos({ b, cambiar, errores, cat, ideas }: PropsPaso & { c
           <button type="button" onClick={() => ideas.pedir(tema)}>Intentar otra vez</button>
         </div>
       )}
+      {viejos > 0 && !ideas.cargando && (
+        <div role="status" className="panel v1-cambio">
+          <p><strong>Cambiaste los datos de tu negocio.</strong> {viejos === 1 ? "Un ángulo se pensó" : `${viejos} ángulos se pensaron`} para los datos anteriores.</p>
+          <div className="row">
+            <button type="button" onClick={() => ideas.pedir(tema)}>Pedir ideas nuevas</button>
+            <button type="button" onClick={() => cambiar((x) => ({ angulos: x.angulos.map((a) => (desactualizado(a, x) ? { ...a, para: negocioDe(x) } : a)) }))}>Todavía sirven</button>
+          </div>
+        </div>
+      )}
+      {ideas.avisos.map((t) => <p key={t} className="muted">{t}</p>)}
       <p role="status" className="muted">
-        {ideas.cargando ? "Pensando ángulos para tu negocio. Suele tardar menos de un minuto; puedes ir escribiendo el tuyo."
+        {ideas.cargando && ideas.sinConexion ? "No hay conexión con el servidor. Tu pedido de ideas sigue en espera y aparecerá aquí cuando vuelva." : ideas.cargando ? "Pensando ángulos para tu negocio. Suele tardar menos de un minuto; puedes ir escribiendo el tuyo."
           : b.angulos.length ? `${cuantos} de ${b.angulos.length} marcados.` : ""}
       </p>
       <ul className="v1-lista" aria-busy={ideas.cargando}>
@@ -45,7 +56,7 @@ export function PasoAngulos({ b, cambiar, errores, cat, ideas }: PropsPaso & { c
             <li key={a.id} className="panel v1-angulo" data-elegido={a.elegido || undefined}>
               <label className="v1-check">
                 <input type="checkbox" checked={a.elegido} onChange={(e) => editar(a.id, { elegido: e.target.checked })} />
-                <span>{nombre}</span>
+                <span>{nombre}{desactualizado(a, b) && <small className="v1-viejo"> De tus datos anteriores</small>}</span>
               </label>
               {abierto ? (
                 <div className="v1-edicion">

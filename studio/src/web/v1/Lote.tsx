@@ -8,7 +8,7 @@ import { mensaje, pausa } from "./ideas.ts";
 
 interface Video {
   id: string; lote: string; estado: EstadoVideo; etapa: Etapa | null; progreso: number;
-  etiqueta?: string; error?: string; videoKey?: string; pedido: { brief: Brief; item: ItemCarrito };
+  etiqueta?: string; error?: string; videoKey?: string; avisos?: string[]; pedido: { brief: Brief; item: ItemCarrito };
 }
 const ESTADO: Record<EstadoVideo, string> = {
   en_cola: "En espera", dirigiendo: "Escribiendo el guion", produciendo: "En producción", completado: "Listo", fallido: "Falló", cancelado: "Cancelado",
@@ -29,13 +29,15 @@ export function Lote() {
   const [aviso, setAviso] = useState<string | null>(null);
   const [noExiste, setNoExiste] = useState(false);
   const [cat, setCat] = useState<Catalogo>();
+  /** Aumenta para volver a consultar cuando ya no quedaba nada en marcha. */
+  const [vuelta, setVuelta] = useState(0);
+  const [reintento, setReintento] = useState<{ id: string; error?: string }>();
 
   useEffect(() => { api<Catalogo>("/catalog").then(setCat, () => { /* sin catálogo se muestra el id */ }); }, []);
+  useEffect(() => { setVideos(undefined); setNoExiste(false); }, [lote]);
   useEffect(() => {
     const corte = new AbortController();
     const { signal } = corte;
-    setVideos(undefined);
-    setNoExiste(false);
     void (async () => {
       for (; !signal.aborted; await pausa(2000, signal)) {
         try {
@@ -53,7 +55,17 @@ export function Lote() {
       }
     })();
     return () => corte.abort();
-  }, [lote]);
+  }, [lote, vuelta]);
+
+  async function reintentar(id: string) {
+    setReintento({ id });
+    try {
+      const nuevo = await api<Video>(`/videos/${id}/reintentar`, { method: "POST" });
+      setVideos((vs) => vs?.map((v) => (v.id === id ? nuevo : v)));
+      setReintento(undefined);
+      setVuelta((n) => n + 1);
+    } catch (e) { setReintento({ id, error: mensaje(e) }); }
+  }
 
   const listos = videos?.filter((v) => v.estado === "completado").length ?? 0;
   const activos = videos?.filter((v) => !terminado(v)).length ?? 0;
@@ -93,12 +105,26 @@ export function Lote() {
                   )}
                   {v.estado === "fallido" && <p className="error"><strong>No se pudo crear.</strong> {v.error || "No tenemos más detalles."}</p>}
                   {v.estado === "cancelado" && <p>Cancelado</p>}
-                  {v.estado === "completado" && (v.videoKey ? (
+                  {v.estado === "completado" && v.error && <p role="status">{v.error}</p>}
+                  {(v.estado === "fallido" || v.estado === "cancelado" || (v.estado === "completado" && v.error)) && (
                     <>
+                      <button type="button" aria-label={`Intentar otra vez el video ${i + 1}`} disabled={reintento?.id === v.id && !reintento.error} onClick={() => void reintentar(v.id)}>Intentar otra vez</button>
+                      {reintento?.id === v.id && reintento.error && <p role="alert" className="error">{reintento.error}</p>}
+                    </>
+                  )}
+                  {!terminado(v) && v.videoKey && <p className="muted">Este es el video anterior; se reemplazará cuando el nuevo esté listo.</p>}
+                  {(v.estado === "completado" || v.videoKey) && (v.videoKey ? (                    <>
                       <video controls playsInline preload="metadata" src={`/api/files/${v.videoKey}`} aria-label={`Video ${i + 1}: ${tema}`} />
                       <a className="btn primary" download href={`/api/files/${v.videoKey}?download=${encodeURIComponent(nombreArchivo(v, i + 1))}`}>Descargar</a>
                     </>
                   ) : <p className="error">El video terminó, pero no se encontró su archivo.</p>)}
+                  {v.videoKey && !!v.avisos?.length && (
+                    <details className="v1-revisar" open={v.avisos.length <= 3}>
+                      <summary>{v.avisos.length === 1 ? "Un detalle para revisar" : `${v.avisos.length} detalles para revisar`}</summary>
+                      <p className="muted">El video se puede usar. Míralo antes de publicarlo:</p>
+                      <ul>{v.avisos.map((t) => <li key={t}>{t}</li>)}</ul>
+                    </details>
+                  )}
                 </li>
               );
             })}

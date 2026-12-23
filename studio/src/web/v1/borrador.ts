@@ -1,6 +1,7 @@
 // Datos del asistente: borrador guardado, validación por paso y armado del pedido. Sin React.
 import type { Catalogo, Tematica } from "../../shared/catalog.ts";
-import type { Angulo, Brief, ItemCarrito, PedidoV1 } from "../../shared/schemas.ts";
+import { z } from "zod";
+import { AssetKey, MAX_VIDEOS_POR_PEDIDO, type Angulo, type Brief, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
 import { dividirTexto, palabras } from "../../server/script/reparto.ts";
 import { PALABRAS_POR_SEGUNDO, SEGUNDOS_CIERRE, SEGUNDOS_POR_ESCENA } from "../../server/script/revision.ts";
 
@@ -14,9 +15,13 @@ export const LIMITE = {
   marca: 100, queVende: 500, publico: 200, dolor: 800, oferta: 300, comoFunciona: 1200,
   precio: 100, prohibido: 800, indicaciones: 1500, guionPropio: 2500, beneficio: 120,
 } as const;
-export const MAX = { fotos: 4, beneficios: 6, porLinea: 10, angulosPorItem: 10, items: 20, vistos: 40 } as const;
+export const MAX = { fotos: 4, beneficios: 6, porLinea: 10, angulosPorItem: 10, items: 20, videos: MAX_VIDEOS_POR_PEDIDO, vistos: 40 } as const;
 
-export interface AnguloEditable extends Angulo { id: string; elegido: boolean }
+export interface AnguloEditable extends Angulo {
+  id: string; elegido: boolean;
+  /** Huella del negocio para el que se pensó. Los escritos por la persona no la llevan. */
+  para?: string;
+}
 export interface Borrador {
   paso: Paso;
   tematicas: string[];
@@ -35,6 +40,10 @@ export interface Borrador {
   vistos: string[];
   /** Pedido de ángulos en curso; permite retomarlo al recargar. */
   consulta: string | null;
+  /** Huella del negocio con el que se pidió `consulta`. */
+  consultaPara: string;
+  /** Último pedido enviado sin respuesta: si se envía otra vez igual, lleva el mismo id y no se crea dos veces. */
+  envio: { id: string; pedido: string } | null;
   /** Copias por línea del carrito; si falta, es 1. */
   cantidades: Record<string, number>;
 }
@@ -42,7 +51,7 @@ export const VACIO: Borrador = {
   paso: "tematica", tematicas: [], modo: "ia", guionPropio: "",
   marca: "", queVende: "", publico: "", dolor: "", oferta: "", comoFunciona: "", beneficios: "",
   precio: "", mostrarPrecio: false, prohibido: "", indicaciones: "", pais: "LA", destino: "whatsapp", voz: "cercano",
-  fotos: [], clips: {}, angulos: [], vistos: [], consulta: null, cantidades: {},
+  fotos: [], clips: {}, angulos: [], vistos: [], consulta: null, consultaPara: "", envio: null, cantidades: {},
 };
 
 const CLAVE = "studio.v1.borrador";
@@ -54,12 +63,31 @@ export function leer(cat: Catalogo): Borrador {
   try { previo = JSON.parse(localStorage.getItem(CLAVE) ?? "null"); } catch { /* dañado o bloqueado */ }
   return ajustarAlCatalogo(combinar(previo), cat);
 }
-/** Conserva solo los campos con el tipo esperado: un borrador de otra versión no rompe la pantalla. */
+const texto = z.string().catch("");
+/** Quita de la lista solo los elementos que no sirven. */
+const lista = <T extends z.ZodType>(elemento: T) => z.array(z.unknown()).catch([])
+  .transform((xs) => xs.flatMap((x): z.output<T>[] => { const r = elemento.safeParse(x); return r.success ? [r.data] : []; }));
+const numeros = (min: number, max: number) => z.record(z.string(), z.unknown()).catch({})
+  .transform((r) => Object.fromEntries(Object.entries(r).filter((e): e is [string, number] => Number.isInteger(e[1]) && (e[1] as number) >= min && (e[1] as number) <= max)));
+const Guardado = z.object({
+  paso: z.enum(PASOS.map((p) => p.id)).catch(VACIO.paso), tematicas: lista(z.string()), modo: z.enum(["ia", "propio"]).catch(VACIO.modo), guionPropio: texto,
+  marca: texto, queVende: texto, publico: texto, dolor: texto, oferta: texto, comoFunciona: texto, beneficios: texto,
+  precio: texto, mostrarPrecio: z.boolean().catch(false), prohibido: texto, indicaciones: texto,
+  pais: z.string().catch(VACIO.pais), destino: z.string().catch(VACIO.destino), voz: z.string().catch(VACIO.voz),
+  fotos: lista(z.object({ key: AssetKey, nombre: z.string().catch("sin nombre") })),
+  clips: numeros(3, 15),
+  angulos: lista(z.object({
+    id: z.string().min(1).catch(() => crypto.randomUUID()), elegido: z.boolean().catch(false),
+    nombre: texto, gancho: texto, motivacion: texto, situacion: texto, para: z.string().optional().catch(undefined),
+  })),
+  vistos: lista(z.string().max(1000)),
+  consulta: z.string().min(1).nullable().catch(null), consultaPara: texto,
+  envio: z.object({ id: z.string().min(1).max(100), pedido: z.string() }).nullable().catch(null),
+  cantidades: numeros(0, MAX.porLinea),
+});
+/** Un borrador dañado o de otra versión no rompe la pantalla: se pierde solo la parte que no se entiende. */
 export function combinar(previo: unknown): Borrador {
-  const p = (previo && typeof previo === "object" ? previo : {}) as Record<string, unknown>;
-  const clase = (v: unknown) => (Array.isArray(v) ? "lista" : v === null ? "nulo" : typeof v);
-  const validos = Object.entries(VACIO).filter(([k, v]) => clase(p[k]) === clase(v) || (k === "consulta" && typeof p[k] === "string"));
-  return { ...VACIO, ...Object.fromEntries(validos.map(([k]) => [k, p[k]])) };
+  return Guardado.parse(previo && typeof previo === "object" ? previo : {});
 }
 function ajustarAlCatalogo(b: Borrador, cat: Catalogo): Borrador {
   const uno = (lista: { id: string }[], id: string, base: string) => [id, base].find((x) => lista.some((o) => o.id === x)) ?? lista[0]?.id ?? "";
@@ -71,7 +99,7 @@ function ajustarAlCatalogo(b: Borrador, cat: Catalogo): Borrador {
 }
 /** Tras crear se conservan los datos del negocio, que suelen servir para el próximo pedido. */
 export const paraOtroPedido = (b: Borrador): Borrador =>
-  ({ ...b, paso: "tematica", tematicas: [], modo: "ia", guionPropio: "", clips: {}, angulos: [], vistos: [], consulta: null, cantidades: {} });
+  ({ ...b, paso: "tematica", tematicas: [], modo: "ia", guionPropio: "", clips: {}, angulos: [], vistos: [], consulta: null, consultaPara: "", envio: null, cantidades: {} });
 
 /** Quedan fuera las que aún no se producen: partir de un anuncio ajeno (#20) y las cantadas (#21). */
 export const disponibles = (cat: Catalogo) => cat.tematicas.filter((t) => t.grupo !== "referencia" && t.grupo !== "musical");
@@ -101,6 +129,10 @@ export function clipsDe(b: Borrador, t: Tematica) {
   const ops = duraciones(t);
   return ops.find((o) => o.clips === b.clips[t.id])?.clips ?? ops[(ops.length - 1) >> 1]!.clips;
 }
+
+/** Cambia cuando los ángulos ya pensados pueden hablar de otro producto o de otra gente. */
+export const negocioDe = (b: Borrador) => JSON.stringify([b.marca, b.queVende, b.publico].map((t) => t.trim()));
+export const desactualizado = (a: AnguloEditable, b: Borrador) => a.para !== undefined && a.para !== negocioDe(b);
 
 export const listaBeneficios = (b: Borrador) => b.beneficios.split("\n").map((l) => l.trim()).filter(Boolean);
 
@@ -136,10 +168,13 @@ export function validar(paso: Paso, b: Borrador, cat: Catalogo, subiendo = 0): E
   if (paso === "angulos") {
     const dentro = b.angulos.filter((a) => a.elegido);
     if (!dentro.length) e.angulos = "Marca al menos un ángulo o escribe el tuyo.";
+    else if (dentro.some((a) => desactualizado(a, b))) e.angulos = "Hay ángulos marcados que se pensaron para otros datos. Pide ideas nuevas, desmárcalos o confirma que sirven.";
     for (const a of dentro) if (!a.gancho.trim()) e[`gancho-${a.id}`] = "Escribe la frase con la que empieza el video.";
   }
   if (paso === "resumen") {
-    if (!totalVideos(lineas(b, cat))) e.carrito = "Deja al menos un video en el pedido.";
+    const total = totalVideos(lineas(b, cat));
+    if (!total) e.carrito = "Deja al menos un video en el pedido.";
+    else if (total > MAX.videos) e.carrito = `Un pedido admite hasta ${MAX.videos} videos. Quita ${total - MAX.videos}.`;
     else if (armarPedido(b, cat).carrito.length > MAX.items) e.carrito = "Son demasiados videos para un solo pedido. Quita algunos.";
   }
   return e;
@@ -170,4 +205,10 @@ export function armarPedido(b: Borrador, cat: Catalogo): Pick<PedidoV1, "brief" 
       ({ ...base, angulos: angulos.slice(i * MAX.angulosPorItem, (i + 1) * MAX.angulosPorItem) }));
   });
   return { brief: armarBrief(b), carrito };
+}
+
+/** El mismo pedido conserva su id aunque se recargue la página; si cambió algo, es otro pedido. */
+export function prepararEnvio(b: Borrador, cat: Catalogo): NonNullable<Borrador["envio"]> {
+  const pedido = JSON.stringify(armarPedido(b, cat));
+  return b.envio?.pedido === pedido ? b.envio : { id: crypto.randomUUID(), pedido };
 }
