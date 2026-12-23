@@ -62,8 +62,8 @@ export function Fotos({ id, etiqueta, ayuda, min = 0, max, fotos, error, cambiar
   );
 }
 
-export function Video({ id, etiqueta, video, error, cambiar, alSubir }: {
-  id: string; etiqueta: string; video: Foto | null; error?: string; cambiar(v: Foto | null): void; alSubir?(n: number): void;
+export function Video({ id, etiqueta, ayuda, video, error, cambiar, alSubir }: {
+  id: string; etiqueta: string; ayuda?: string; /** `archivo`: lo que se reproduce, si no es `key`. */ video: (Foto & { archivo?: string }) | null; error?: string; cambiar(v: Foto | null): void; alSubir?(n: number): void;
 }) {
   const [subida, setSubida] = useState<{ nombre: string; parte: number }>();
   const [fallo, setFallo] = useState<string>();
@@ -89,10 +89,10 @@ export function Video({ id, etiqueta, video, error, cambiar, alSubir }: {
   return (
     <section aria-labelledby={`${id}-titulo`} className="v1-campo">
       <strong id={`${id}-titulo`}>{etiqueta}</strong>
-      <span id={`${id}-ayuda`} className="muted v1-ayuda">MP4, MOV o WebM, hasta {MAX_MB} MB.</span>
+      <span id={`${id}-ayuda`} className="muted v1-ayuda">MP4, MOV o WebM, hasta {MAX_MB} MB. {ayuda}</span>
       {video && !subida && (
         <div className="v2-grabacion">
-          <video controls playsInline preload="metadata" src={`/api/files/${video.key}`} aria-label={`${etiqueta}: ${video.nombre}`} />
+          <video controls playsInline preload="metadata" src={`/api/files/${video.archivo ?? video.key}`} aria-label={`${etiqueta}: ${video.nombre}`} />
           <button type="button" onClick={() => cambiar(null)}>Quitar video</button>
         </div>
       )}

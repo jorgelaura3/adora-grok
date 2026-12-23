@@ -1,9 +1,10 @@
 import type { FormEvent } from "react";
 import type { PropsPaso } from "./comun.ts";
-import { aDatos, aFicha, gruposDe, opcionesDe, type Ficha } from "./ficha.ts";
+import { aDatos, aFicha, esTendencia, gruposDe, opcionesDe, type Ficha } from "./ficha.ts";
 import { FormFicha, GRUPO } from "./FormFicha.tsx";
 import { useRevision } from "./Nuevo.tsx";
 import { Pie } from "./Pie.tsx";
+import { VideoSeguido } from "./Tendencia.tsx";
 
 export function PasoDatos(c: PropsPaso<"datos">) {
   const { paso, cat, bor } = c, datos = paso.datos!;
@@ -24,7 +25,7 @@ export function PasoDatos(c: PropsPaso<"datos">) {
   const siguiente = c.p.pasos[1]!;
   return (
     <form ref={revision.formulario} noValidate onSubmit={enviar}>
-      <FormFicha x={x} f={f} cat={cat} errores={errores} cambiar={cambiar} alSubir={revision.alSubir} />
+      <FormFicha proyecto={c.p.id} x={x} f={f} cat={cat} errores={errores} cambiar={cambiar} alSubir={revision.alSubir} />
       {error && <p role="alert" className="panel v1-fallo"><strong>No se pudo aprobar.</strong> {error}</p>}
       <div className="v1-pie">
         {borrador && <button type="button" onClick={() => bor.poner("ficha", undefined)}>Descartar cambios</button>}
@@ -35,7 +36,7 @@ export function PasoDatos(c: PropsPaso<"datos">) {
   );
 }
 
-function Resumen({ x, c: { cat, paso } }: { x: Ficha; c: PropsPaso<"datos"> }) {
+function Resumen({ x, c: { cat, paso, p } }: { x: Ficha; c: PropsPaso<"datos"> }) {
   const f = cat.formatos.find((y) => y.id === paso.datos!.formato)!;
   const filas: [string, string][] = [
     ["Marca", x.marca], ["Vendes", x.queVende], ["Público", x.publico], ["Problema", x.dolor], ["Oferta", x.oferta],
@@ -48,7 +49,7 @@ function Resumen({ x, c: { cat, paso } }: { x: Ficha; c: PropsPaso<"datos"> }) {
   return (
     <section className="panel v1-tema" aria-label="Datos del proyecto">
       <dl className="v1-ficha">{filas.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      {x.video && <video className="v2-mini" controls playsInline preload="metadata" src={`/api/files/${x.video.key}`} aria-label="Video que subiste" />}
+      {x.video && esTendencia(f) ? <VideoSeguido proyecto={p.id} /> : x.video && <video className="v2-mini" controls playsInline preload="metadata" src={`/api/files/${x.video.key}`} aria-label="Video que subiste" />}
       {x.fotos.length > 0 && <ul className="v1-fotos">{x.fotos.map((y) => <li key={y.key}><img src={`/api/files/${y.key}`} alt={`Foto ${y.nombre}`} /></li>)}</ul>}
     </section>
   );

@@ -71,3 +71,4 @@
 .v2 .v2-piezas .vid-pieza { width: 100%; }
 
 @media (max-width: 720px) { .v2-escenas > li { grid-template-columns: minmax(0, 1fr); } }
+.v2-tendencia { display: grid; gap: 12px; justify-items: start; grid-template-columns: minmax(0, 1fr); }

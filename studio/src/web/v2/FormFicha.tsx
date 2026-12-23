@@ -3,21 +3,26 @@ import type { Catalogo, Formato } from "../../shared/catalog.ts";
 import { LIMITE, MAX, type Errores } from "../v1/borrador.ts";
 import { Campo } from "../v1/campos.tsx";
 import { Fotos, Video } from "./Archivos.tsx";
-import { duracionesDe, gruposDe, maxFotos, minFotos, opcionesDe, type Ficha } from "./ficha.ts";
+import { duracionesDe, esTendencia, gruposDe, maxFotos, minFotos, opcionesDe, type Ficha } from "./ficha.ts";
+import { Tendencia } from "./Tendencia.tsx";
 
 export const GRUPO: Record<Formato["opciones"][number], [nombre: string, vacio: string]> = {
   tipoAnuncio: ["Tipo de anuncio", "Venta directa"], gancho: ["Cómo empieza", "Que lo elija la IA"], grabacion: ["Dónde se graba", "Que lo elija la IA"], acabado: ["Acabado de la imagen", "Que lo elija la IA"],
   modoVoz: ["Voz", "La del clip"], estiloAnimacion: ["Tipo de animación", "Animación 3D familiar"], estiloGrafico: ["Aspecto de los gráficos", "Plano"], estilo: ["Edición", "Normal"],
 };
 
-export function FormFicha({ x, f, cat, errores, cambiar, alSubir }: {
+export function FormFicha({ x, f, cat, errores, cambiar, alSubir, proyecto }: {
+  /** El que se está editando; sin él, es uno nuevo. */
+  proyecto?: string;
   x: Ficha; f: Formato; cat: Catalogo; errores: Errores; cambiar(parte: Partial<Ficha> | ((x: Ficha) => Partial<Ficha>)): void; alSubir(que: "fotos" | "video", n: number): void;
 }) {
   const texto = (id: keyof typeof LIMITE & keyof Ficha) =>
     ({ id, max: LIMITE[id], valor: x[id] as string, error: errores[id], alCambiar: (v: string) => cambiar({ [id]: v }) });
   const [extras, setExtras] = useState(!!(x.comoFunciona || x.beneficios || x.prohibido || x.indicaciones));
   const moneda = cat.paises.find((p) => p.id === x.pais)?.moneda ?? "$";
-  const largos = duracionesDe(f, x.duracion), duracion = largos.some(([, s]) => s === x.duracion) ? x.duracion : largos[1]![1];
+  const comoOriginal = esTendencia(f), base = duracionesDe(f, x.duracion);
+  const largos: [string, number | null][] = comoOriginal ? [["Como el original", null], ...base] : base;
+  const duracion = largos.some(([, s]) => s === x.duracion) ? x.duracion : comoOriginal ? null : base[1]![1];
   // «Voz del clip» es lo mismo que no elegir.
   const listas = gruposDe(f).map((g) => [g, opcionesDe(cat, g).filter((o) => o.id !== "original")] as const);
   return (
@@ -30,7 +35,8 @@ export function FormFicha({ x, f, cat, errores, cambiar, alSubir }: {
         </div>
       </div>
       <Campo {...texto("queVende")} etiqueta="Qué vendes" filas={3} placeholder="Una licuadora portátil que se carga por USB" />
-      {f.archivo?.tipo === "video" && <Video id="video" etiqueta={f.archivo.etiqueta} video={x.video} error={errores.video} cambiar={(video) => cambiar({ video })} alSubir={(n) => alSubir("video", n)} />}
+      {esTendencia(f) ? <Tendencia etiqueta={f.archivo!.etiqueta} video={x.video} error={errores.video} proyecto={proyecto} cambiar={cambiar} alSubir={(n) => alSubir("video", n)} />
+        : f.archivo?.tipo === "video" && <Video id="video" etiqueta={f.archivo.etiqueta} video={x.video} error={errores.video} cambiar={(video) => cambiar({ video })} alSubir={(n) => alSubir("video", n)} />}
       {f.archivo && (
         <Fotos id="fotos" etiqueta={f.archivo.tipo === "imagen" ? f.archivo.etiqueta : "Fotos del producto o la marca"} min={minFotos(f)} max={maxFotos(f)} fotos={x.fotos} error={errores.fotos}
           ayuda={`${maxFotos(f) === 1 ? "Una imagen" : `Hasta ${maxFotos(f)} imágenes`} JPG, PNG o WebP, de 12 MB como máximo.`}
@@ -66,7 +72,7 @@ export function FormFicha({ x, f, cat, errores, cambiar, alSubir }: {
           {largos.map(([nombre, s]) => (
             <label key={nombre} className="panel v1-opcion">
               <input type="radio" name="duracion" checked={duracion === s} onChange={() => cambiar({ duracion: s })} />
-              <span>{nombre}<small className="muted">unos {s} s</small></span>
+              <span>{nombre}{s !== null && <small className="muted">unos {s} s</small>}</span>
             </label>
           ))}
         </div>
