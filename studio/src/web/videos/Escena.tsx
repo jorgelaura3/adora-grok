@@ -6,15 +6,15 @@ export interface Cambio { voz?: string; queSeVe?: string }
 const OBJETIVO: Record<DatosEscena["objetivo"], string> = { gancho: "Gancho", problema: "Problema", producto: "Producto", resultado: "Resultado", oferta: "Oferta" };
 const conPalabras = (t: string) => /[\p{L}\p{N}]/u.test(t);
 
-/** Qué se hace otra vez y cuánto usa de Grok Bot, aproximado: una ejecución por imagen, clip o voz. */
+/** Qué se hace otra vez y cuánto usa de Grok Bot, aproximado: una ejecución por imagen, revisión de imagen, clip o voz. */
 function costo(e: DatosEscena, { voz, queSeVe }: Cambio): string {
   const narrada = e.tipo === "narrador";
   if (voz === undefined && queSeVe === undefined) return "Cambia un texto para poder guardar.";
-  if (voz === undefined) return "Se harán otra vez la imagen y el clip de esta escena: unas 2 ejecuciones de Grok Bot.";
+  if (voz === undefined) return "Se harán otra vez la imagen y el clip de esta escena: unas 3 ejecuciones de Grok Bot, o más si la imagen necesita correcciones.";
   if (queSeVe === undefined) return narrada
     ? "Se grabará otra vez solo esta frase, con la misma voz; el tono puede variar un poco. Si dura distinto, también se hará otro clip: 1 o 2 ejecuciones de Grok Bot."
     : "Se hará otro clip de esta escena con el texto nuevo: 1 ejecución de Grok Bot.";
-  return narrada ? "Se harán otra vez la voz, la imagen y el clip de esta escena: unas 3 ejecuciones de Grok Bot." : "Se harán otra vez la imagen y el clip de esta escena: unas 2 ejecuciones de Grok Bot.";
+  return narrada ? "Se harán otra vez la voz, la imagen y el clip de esta escena: unas 4 ejecuciones de Grok Bot, o más si la imagen necesita correcciones." : "Se harán otra vez la imagen y el clip de esta escena: unas 3 ejecuciones de Grok Bot, o más si la imagen necesita correcciones.";
 }
 
 export function Escena({ e, imagenKey, clipKey, editable, ocupado, error, alCambiar, alRehacer }: {

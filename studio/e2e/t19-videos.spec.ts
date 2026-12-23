@@ -129,7 +129,7 @@ test("un cambio que no sale conserva el video, explica el motivo y se corrige ed
   const ve = page.getByRole("textbox", { name: "Qué se ve" });
   await escena(page, 1).getByRole("button", { name: "Editar" }).click();
   await ve.fill("Una mesa [[fallo]]");
-  await expect(page.getByText("unas 2 ejecuciones")).toBeVisible();
+  await expect(page.getByText("unas 3 ejecuciones")).toBeVisible();
   await page.getByRole("button", { name: "Guardar y rehacer" }).click();
   await expect(page.getByText(/video anterior sigue disponible\. .*imagen de la escena 1.*fallo simulado/)).toBeVisible({ timeout: 20_000 });
   await expect(player(page, marca)).toHaveAttribute("src", src);

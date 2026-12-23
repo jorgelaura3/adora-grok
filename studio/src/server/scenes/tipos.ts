@@ -1,5 +1,5 @@
 import type { Aspecto, PedidoVideo } from "../../shared/engine.ts";
-import type { Trabajo } from "../contracts.ts";
+import type { OpcionesMotor, Trabajo } from "../contracts.ts";
 
 export interface EscenaVisual {
   numero: number;
@@ -56,11 +56,26 @@ interface CargaComun {
   referenciaJobId?: string;
   dependsOn: string[];
 }
-export interface CargaImagen extends CargaComun { esReferencia: boolean }
+export interface CargaImagen extends CargaComun {
+  esReferencia: boolean;
+  /** Lo que la revisión rechazó en versiones anteriores de esta imagen. */
+  correcciones?: string[];
+}
 export interface CargaClip extends CargaComun {
   imagenJobId: string;
   /** Clip de la misma imagen: si la voz nueva pide los mismos segundos, se aprovecha en vez de generar otro. */
   anteriorJobId?: string;
+}
+
+/** `puntaje` es null si no se pudo revisar. */
+export interface IntentoImagen { key: string; aprobada: boolean; puntaje: number | null; motivo: string }
+export interface EstadoImagen {
+  externalId?: string;
+  /** Imagen válida que aún no pasó por el revisor. */
+  porRevisar?: string;
+  /** Pedido de revisión de `porRevisar` ya enviado. */
+  revisionId?: string;
+  intentos: IntentoImagen[];
 }
 
 export interface EscenaVigente {
@@ -86,11 +101,19 @@ export interface Escenas {
   vigentes(groupId: string, prefijo?: string): EscenaVigente[];
 }
 
-/** `producto.fotos` trae la imagen de referencia si no hay fotos reales; vacío en la propia escena de referencia. */
-export type RevisorImagen = (args: {
-  key: string; escena: EscenaVisual; producto: ProductoVisual; personas: PersonaVisual[]; signal: AbortSignal;
+/**
+ * `producto.fotos` trae la imagen de referencia si no hay fotos reales; vacío en la propia escena de referencia.
+ * Las opciones del motor permiten retomar tras un reinicio una revisión ya pedida.
+ */
+export type RevisorImagen = (args: OpcionesMotor & {
+  key: string; escena: EscenaVisual; estiloVisual: string; producto: ProductoVisual; personas: PersonaVisual[]; signal: AbortSignal;
 }) => Promise<{ aprobada: boolean; puntaje: number; motivo: string }>;
 
 declare module "../contracts.ts" {
-  interface Servicios { escenas: Escenas; revisorImagen?: RevisorImagen }
+  interface Servicios {
+    escenas: Escenas;
+    revisorImagen?: RevisorImagen;
+    /** Imágenes nuevas que se piden, como máximo, si la revisión rechaza la primera. Por defecto, 2. */
+    maxCorreccionesImagen?: number;
+  }
 }

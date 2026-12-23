@@ -1,5 +1,5 @@
 import type { Ctx, Trabajo } from "../contracts.ts";
-import type { CargaClip, CargaImagen, Escenas, EscenaVigente, EscenaVisual, PedidoEscenas } from "./tipos.ts";
+import type { CargaClip, CargaImagen, Escenas, EscenaVigente, EscenaVisual, EstadoImagen, PedidoEscenas } from "./tipos.ts";
 
 export const TIPO_IMAGEN = "escena.imagen";
 export const TIPO_CLIP = "escena.clip";
@@ -58,10 +58,11 @@ export function crearEscenas(ctx: Ctx): Escenas {
   /** Número libre: la vigente no siempre es la última si después hubo un intento que no salió. */
   const siguiente = (tipo: string, groupId: string, c: CargaImagen | CargaClip) => versiones(tipo, groupId, c).length + 1;
 
-  const imagenNueva = (imagen: EscenaVigente["imagen"], escena: EscenaVisual) => {
+  /** Sin `correcciones` si cambió lo que se ve: los rechazos hablaban de la escena anterior. */
+  const imagenNueva = (imagen: EscenaVigente["imagen"], escena: EscenaVisual, correcciones?: string[]) => {
     const c = imagen.payload;
     return encolarTrabajo(TIPO_IMAGEN, imagen.groupId, {
-      ...c, escena, version: siguiente(TIPO_IMAGEN, imagen.groupId, c),
+      ...c, escena, correcciones, version: siguiente(TIPO_IMAGEN, imagen.groupId, c),
       // Las demás escenas copiaron el producto de esta: su nueva versión también debe copiarlo.
       referenciaJobId: c.referenciaJobId ?? (c.esReferencia ? imagen.id : undefined),
     });
@@ -108,7 +109,9 @@ export function crearEscenas(ctx: Ctx): Escenas {
           revivir(clip.id);
           return { imagen: imagen.id, clip: clip.id };
         }
-        const imagenId = que === "imagen" ? imagenNueva(imagen, imagen.payload.escena) : imagen.id;
+        const rechazos = ((imagen.state as EstadoImagen | null)?.intentos ?? []).filter((i) => !i.aprobada && i.motivo).map((i) => i.motivo);
+        const imagenId = que === "imagen"
+          ? imagenNueva(imagen, imagen.payload.escena, [...new Set([...(imagen.payload.correcciones ?? []), ...rechazos])]) : imagen.id;
         const c = clip.payload;
         const clipId = encolarTrabajo(TIPO_CLIP, groupId, {
           ...c, version: siguiente(TIPO_CLIP, groupId, c), imagenJobId: imagenId, anteriorJobId: undefined,

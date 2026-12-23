@@ -6,11 +6,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { afterEach, describe, expect, it } from "vitest";
+import { TAREA_REVISION } from "../src/server/review/imagen.ts";
 import type { VistaVideo } from "../src/server/v1/tipos.ts";
 import type { Motor, PedidoMotor } from "../src/shared/engine.ts";
 import { appDePrueba } from "./helpers.ts";
 // @ts-expect-error: script sin tipos de la app actual
 import * as bot from "../../scripts/fake-studio-bot.mjs";
+
+/** Las revisiones de imagen también son pedidos de texto; se cuentan aparte de los guiones. */
+const tipoDe = (p: PedidoMotor) => (p.kind === "text" && p.prompt.startsWith(TAREA_REVISION) ? "revision" as const : p.kind);
 
 const env = { ENGINE_POLL_MS: "10", JOBS_BACKOFF_MS: "5", VIDEO_SALIDA: "180x320" };
 const brief = {
@@ -29,7 +33,7 @@ function motorEspia() {
     pedidos: [] as PedidoMotor[],
     fallar: (_: PedidoMotor): boolean => false,
     retener: (_: PedidoMotor): boolean => false,
-    cuenta: (kind: PedidoMotor["kind"]) => espia.pedidos.filter((p) => p.kind === kind).length,
+    cuenta: (tipo: ReturnType<typeof tipoDe>) => espia.pedidos.filter((p) => tipoDe(p) === tipo).length,
     conectar(app: App) {
       const mock = app.ctx.engines.resolve("text", "mock");
       app.ctx.engines.register({
@@ -103,7 +107,7 @@ describe("producción", () => {
     }
     expect(a!.videoKey).not.toBe(b!.videoKey);
     // Cada copia recibe una consigna distinta para que no salga el mismo guion.
-    const guiones = espia.pedidos.filter((p) => p.kind === "text").map((p) => p.prompt);
+    const guiones = espia.pedidos.filter((p) => tipoDe(p) === "text").map((p) => p.prompt);
     expect(new Set(guiones).size).toBe(2);
     expect(guiones.some((p) => p.includes("primera versión")) && guiones.some((p) => p.includes("segunda versión"))).toBe(true);
 
@@ -260,7 +264,7 @@ it("tras un reinicio a la mitad continúa sin generar nada dos veces", async () 
     const b = await abrir(espia, dir);
     expect((await ver(b, v!.id)).progreso).toBeGreaterThanOrEqual(antes.progreso);
     expect(await terminar(b, v!.id)).toMatchObject({ estado: "completado", guion: antes.guion });
-    expect((["text", "voice", "image", "video"] as const).map(espia.cuenta)).toEqual([1, 1, 3, 3]);
+    expect((["text", "voice", "image", "revision", "video"] as const).map(espia.cuenta)).toEqual([1, 1, 3, 3, 3]);
     await b.cerrar();
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -413,7 +417,7 @@ it("las copias de un guion propio piden imágenes distintas", async () => {
   const app = await abrir(espia);
   const { videos } = await crear(app, [{ ...item, cantidad: 3, guionPropio: "Hola.\n\nEsto es nuevo.\n\nPídelo." }]);
   await Promise.all(videos.map((v) => terminar(app, v.id)));
-  const distintos = (k: string) => new Set(espia.pedidos.filter((p) => p.kind === k).map((p) => p.prompt)).size;
+  const distintos = (k: string) => new Set(espia.pedidos.filter((p) => tipoDe(p) === k).map((p) => p.prompt)).size;
   expect([distintos("text"), distintos("image"), distintos("voice")]).toEqual([3, 9, 1]);
 });
 

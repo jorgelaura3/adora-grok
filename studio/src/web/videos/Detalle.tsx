@@ -126,7 +126,7 @@ export function Detalle() {
         <Confirmar titulo={pregunta.que === "imagen" ? `¿Crear otra imagen para la escena ${pregunta.numero}?` : `¿Crear otro clip para la escena ${pregunta.numero}?`}
           boton={pregunta.que === "imagen" ? "Crear imagen y clip" : "Crear clip"} ocupado={accion.activa} error={errorDe("rehacer")} alCerrar={() => setPregunta(undefined)}
           alConfirmar={() => void enviar("rehacer", `/escenas/${pregunta.numero}/rehacer`, { que: pregunta.que })}>
-          <p>{pregunta.que === "imagen" ? "También se anima de nuevo, porque el clip sale de la imagen. Usa unas 2 ejecuciones de Grok Bot." : "Se anima otra vez la misma imagen. Usa 1 ejecución de Grok Bot, más o menos."}</p>
+          <p>{pregunta.que === "imagen" ? "También se anima de nuevo, porque el clip sale de la imagen. Usa unas 3 ejecuciones de Grok Bot, o más si la imagen necesita correcciones." : "Se anima otra vez la misma imagen. Usa 1 ejecución de Grok Bot, más o menos."}</p>
           {v.error && <p>Si lo que no salió fue un cambio del guion, también se intentará otra vez y puede usar algunas más.</p>}
           <p>El video actual sigue disponible hasta que el nuevo esté listo.</p>
         </Confirmar>

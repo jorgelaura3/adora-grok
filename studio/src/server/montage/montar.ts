@@ -4,9 +4,9 @@ import { join } from "node:path";
 import type { Palabra } from "../../shared/schemas.ts";
 import { ErrorDefinitivo, type Almacen } from "../contracts.ts";
 import { mezclar, type PistaVoz } from "./audio.ts";
-import { ffmpeg, sondear, type Lienzo } from "./ffmpeg.ts";
+import { duracionReal, ffmpeg, sondear, type Lienzo } from "./ffmpeg.ts";
 import { ESTILO_BASE, ESTILOS } from "./styles/index.ts";
-import { agrupar, dibujarSubtitulos, repartirTexto } from "./subtitulos.ts";
+import { agrupar, dibujarSubtitulos, repartirTexto, tiemposValidos } from "./subtitulos.ts";
 import { dibujarTarjeta, type TextosTarjeta } from "./tarjeta.ts";
 
 export interface EscenaMontaje {
@@ -58,6 +58,13 @@ async function enParalelo(tareas: (() => Promise<void>)[], n: number) {
     while (cola.length && !errores.length) try { await cola.shift()!(); } catch (e) { errores.push(e); }
   }));
   if (errores.length) throw errores[0];
+}
+
+/** Nunca se entrega un video cuya imagen o sonido no llegue al final. */
+export async function comprobar(ruta: string, total: number, signal?: AbortSignal) {
+  const [video, audio] = await Promise.all([sondear(ruta, "video", signal), duracionReal(ruta, signal)]);
+  if (Math.abs(video.duracion - audio) > 0.1 || Math.abs(video.duracion - total) > 0.1)
+    throw new Error(`El video final quedó incompleto: imagen ${video.duracion.toFixed(2)} s, sonido ${audio.toFixed(2)} s, esperado ${total.toFixed(2)} s`);
 }
 
 export function crearMontaje(storage: () => Almacen): Montaje {
@@ -116,8 +123,11 @@ export function crearMontaje(storage: () => Almacen): Montaje {
           const carpeta = join(dir, `e${i}`);
           await mkdir(carpeta);
           const dura = cuadros[i]! / FPS, ritmo = p.voz ? 1 : p.velocidad;
-          const palabras = p.e.words?.length
-            ? p.e.words.map((w) => ({ text: w.text, start: w.start / ritmo, end: w.end / ritmo })) : repartirTexto(p.e.texto, dura);
+          // Los tiempos se refieren a la fuente completa, que puede durar más que la escena.
+          const fuente = p.voz ? dura : Math.max(dura, p.e.usarAudioClip ? p.m.duracion / ritmo : dura);
+          const words = p.e.words?.map((w) => ({ text: w.text, start: w.start / ritmo, end: w.end / ritmo })) ?? [];
+          const palabras = (tiemposValidos(words, fuente) ? words : repartirTexto(p.e.texto || words.map((w) => w.text).join(" "), fuente))
+            .filter((w) => w.start < dura);
           const subs = entrada.subtitulos === false ? null : await dibujarSubtitulos({
             dir: carpeta, bloques: agrupar(palabras, dura, estilo.subtitulos), cuadros: cuadros[i]!, fps: FPS, lienzo, estilo: estilo.subtitulos, signal,
           });
@@ -162,6 +172,7 @@ export function crearMontaje(storage: () => Almacen): Montaje {
         await writeFile(join(dir, "lista.txt"), cuadros.map((_, i) => `file 'p${i}.mp4'`).join("\n"));
         const salida = join(dir, "final.mp4");
         await ffmpeg(["-f", "concat", "-safe", "0", "-i", "lista.txt", "-i", audio, "-map", "0:v", "-map", "1:a", "-c", "copy", "-movflags", "+faststart", salida], signal, dir);
+        await comprobar(salida, total, signal);
         const key = alm.nuevaClave("mp4");
         await alm.put(key, { path: salida }, "video/mp4");
         onProgress?.(1, "Listo");

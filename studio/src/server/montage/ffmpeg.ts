@@ -22,6 +22,12 @@ export const ffmpeg = (args: string[], signal?: AbortSignal, cwd?: string) =>
 
 export interface Medio { duracion: number; audio: boolean; video: { alto: number; matriz?: string } | null }
 
+/** Duración contada al decodificar: la cabecera de un MP3 variable puede quedarse corta. */
+export async function duracionReal(ruta: string, signal?: AbortSignal) {
+  const { stdout } = await ffmpeg(["-v", "error", "-i", ruta, "-map", "0:a:0", "-af", "asetpts=N/SR/TB", "-progress", "pipe:1", "-f", "null", "-"], signal);
+  return Number(stdout.match(/out_time_us=(\d+)/g)?.at(-1)?.split("=")[1] ?? 0) / 1e6;
+}
+
 /** Datos reales de un archivo. `duracion` es la de la pista pedida. */
 export async function sondear(ruta: string, pista: "audio" | "video", signal?: AbortSignal): Promise<Medio> {
   const { stdout } = await ejecutar("ffprobe", ["-v", "error", "-show_streams", "-show_format", "-of", "json", ruta], signal);
@@ -29,7 +35,7 @@ export async function sondear(ruta: string, pista: "audio" | "video", signal?: A
   const de = (tipo: string) => info.streams?.find((s) => s.codec_type === tipo && !s.disposition?.attached_pic);
   const principal = de(pista);
   if (!principal) throw new ErrorDefinitivo(pista === "audio" ? "El archivo de voz no tiene sonido" : "El clip no tiene imagen");
-  let duracion = Number(principal.duration ?? info.format?.duration);
+  let duracion = pista === "audio" ? await duracionReal(ruta, signal) : Number(principal.duration ?? info.format?.duration);
   if (!(duracion > 0)) {
     // Los WebM grabados en el navegador no declaran su duración.
     const r = await ejecutar("ffprobe", ["-v", "error", "-select_streams", String(principal.index), "-show_entries", "packet=pts_time", "-of", "csv=p=0", ruta], signal);

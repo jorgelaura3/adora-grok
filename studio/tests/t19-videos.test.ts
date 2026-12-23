@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { VistaVideo } from "../src/server/v1/tipos.ts";
 import type { Motor, PedidoMotor, TipoMotor } from "../src/shared/engine.ts";
+import { TAREA_REVISION } from "../src/server/review/imagen.ts";
 import { appDePrueba } from "./helpers.ts";
 
 const brief = {
@@ -35,7 +36,9 @@ async function conVideo(tematica = "mecanismo-3d") {
   const terminar = async () => { await app.ctx.queue.idle(id); return ver(); };
   const cambiar = (n: number, cambio: object) => pedir(`/escenas/${n}`, cambio, "PATCH");
   /** Tipos de lo pedido al motor desde la última vez. */
-  const gastado = (): TipoMotor[] => espia.pedidos.splice(0).map((p) => p.kind).sort();
+  // Las revisiones de imagen también son pedidos de texto; no cuentan como guiones.
+  const gastado = (): TipoMotor[] => espia.pedidos.splice(0)
+    .filter((p) => !(p.kind === "text" && p.prompt.startsWith(TAREA_REVISION))).map((p) => p.kind).sort();
   const antes = await terminar();
   expect(antes.estado).toBe("completado");
   gastado();
