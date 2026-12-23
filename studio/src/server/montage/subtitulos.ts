@@ -16,16 +16,25 @@ export function repartirTexto(texto: string, duracion: number): Palabra[] {
   return palabras.map((text, i) => { const start = t; t += (pesos[i]! / total) * duracion; return { text, start, end: t }; });
 }
 
+/** Hay motores que devuelven tiempos en cero, vacíos, desordenados o fuera del audio: mejor no usarlos. */
+export function tiemposValidos(palabras: Palabra[], duracion: number): boolean {
+  const MARGEN = 0.05;
+  return palabras.length > 0
+    && palabras.every((p, i) => Number.isFinite(p.start) && Number.isFinite(p.end) && p.start >= -MARGEN && p.end >= p.start
+      && p.end - p.start <= 3 && p.end <= duracion + 0.5 && (!i || p.start >= palabras[i - 1]!.start - MARGEN))
+    && palabras.at(-1)!.end - palabras[0]!.start >= palabras.length * MARGEN;
+}
+
 /** Quita lo que no se puede dibujar, pega los signos sueltos a su palabra y ordena los tiempos. */
 function sanear(palabras: Palabra[], duracion: number): Palabra[] {
   const r: Palabra[] = [];
   let antes = "", t = 0;
   for (const p of palabras) {
     const text = limpiar(p.text);
-    if (!text || /^[-–—•]+$/.test(text)) continue;
+    if (!text || /^[-‐–—―•]+$/.test(text)) continue;
     const start = Math.min(Math.max(t, p.start), duracion), end = Math.min(Math.max(start, p.end), duracion);
     if (!/[\p{L}\p{N}]/u.test(text)) {
-      if (/^[¿¡("“‘]+$/.test(text)) antes += text;
+      if (/^[¿¡("“‘−]+$/.test(text)) antes += text;
       else if (r.length) { const u = r.at(-1)!; u.text += /^[%$€&+]/.test(text) ? ` ${text}` : text; u.end = Math.max(u.end, end); }
       continue;
     }

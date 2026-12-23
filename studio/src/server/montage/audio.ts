@@ -30,7 +30,8 @@ export async function mezclar(dir: string, voces: PistaVoz[], musica: string | u
     musica ? ganancia(musica, MUSICA, signal) : 0,
   ]);
   const comun = `aresample=${HZ},aformat=sample_fmts=fltp:channel_layouts=stereo`;
-  const largo = `apad=whole_dur=${total},atrim=duration=${total}`;
+  // `amix` puede emitir cuadros sin tiempo cuando termina su primera entrada, y `atrim` cortaría ahí el sonido.
+  const largo = `asetpts=N/SR/TB,apad=whole_dur=${total},atrim=duration=${total}`;
   const entradas = voces.flatMap((v) => ["-i", v.ruta]);
   const grafo = voces.map((v, i) => [
     `[${i}:a:0]asetpts=PTS-STARTPTS`, `atempo=${v.velocidad ?? 1}`, comun, `volume=${gVoces[i]!.toFixed(2)}dB`,
