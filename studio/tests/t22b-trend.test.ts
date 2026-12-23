@@ -6,6 +6,10 @@ import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import "../src/server/clone/mock.ts";
 import "../src/server/review/mock.ts";
 import "../src/server/script/mock.ts";
+import { compararGuion } from "../src/server/clone/copias.ts";
+import { pedidoClip } from "../src/server/scenes/pedidos.ts";
+import type { CargaClip } from "../src/server/scenes/tipos.ts";
+import { planear } from "../src/server/v2/production/plan.ts";
 import { TAREA_ANALISIS } from "../src/server/clone/analizar.ts";
 import type { VistaReferencia } from "../src/server/clone/esquema.ts";
 import { registrarRespuestaMock, respuestaRegistrada } from "../src/server/engines/mock/respuestas.ts";
@@ -15,9 +19,9 @@ import { TAREA } from "../src/server/script/prompts.ts";
 import { grupoDe } from "../src/server/v2/avatar/servicio.ts";
 import type { Estimacion, VistaProduccion } from "../src/server/v2/production/tipos.ts";
 import type { VistaPaso, VistaProyecto } from "../src/server/v2/projects/tipos.ts";
-import { medidasDe, type VistaTendencia } from "../src/server/v2/trend/referencia.ts";
+import { escenaImitada, medidasDe, type VistaTendencia } from "../src/server/v2/trend/referencia.ts";
 import type { Motor, PedidoMotor } from "../src/shared/engine.ts";
-import type { Guion } from "../src/shared/schemas.ts";
+import { Brief, Guion } from "../src/shared/schemas.ts";
 import { appDePrueba } from "./helpers.ts";
 
 const env = { ENGINE_POLL_MS: "5", JOBS_BACKOFF_MS: "5", VIDEO_SALIDA: "180x320", MOTOR: "espia" };
@@ -27,10 +31,11 @@ const brief = {
   dolor: "Salen sin desayunar", oferta: "Envío gratis en Lima", pais: "PE" as const,
 };
 
+let crearVideo: (nombre: string, colores: string[]) => Buffer;
 let dir: string, tendencia: Buffer, otra: Buffer, foto: Buffer;
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "t22b-"));
-  const crear = (nombre: string, colores: string[]) => {
+  const crear = crearVideo = (nombre, colores) => {
     execFileSync("ffmpeg", ["-v", "error", "-y", ...colores.flatMap((c) => ["-f", "lavfi", "-i", `color=${c}:s=90x160:r=10:d=3`]), "-f", "lavfi", "-i", `sine=300:d=${colores.length * 3}`,
       "-filter_complex", `${colores.map((_, i) => `[${i}:v]`).join("")}concat=n=${colores.length}:v=1[v]`, "-map", "[v]", "-map", `${colores.length}:a`, "-pix_fmt", "yuv420p", join(dir, nombre)]);
     return readFileSync(join(dir, nombre));
@@ -140,6 +145,108 @@ it("reparte tantas escenas como el original, mientras quepan", () => {
   expect(medidasDe(8, trend, 10)).toEqual({ clips: 3, segundosPorEscena: 2 });
 });
 
+it("con menos escenas que el original se usan siempre la primera y la última", () => {
+  const reparto = (escenas: number, originales: number) => Array.from({ length: escenas }, (_, i) => escenaImitada(i, escenas, originales));
+  expect(reparto(3, 15)).toEqual([0, 7, 14]);
+  expect(reparto(3, 4)).toEqual([0, 1, 3]);
+  expect(reparto(4, 4)).toEqual([0, 1, 2, 3]);
+  expect(reparto(5, 3)).toEqual([0, 0, 1, 1, 2]);
+  expect(reparto(1, 4)).toEqual([0]);
+  for (let n = 1; n <= 15; n++) for (let m = 2; m <= 15; m++) {
+    const r = reparto(m, n);
+    expect([r[0], r.at(-1), r.every((x, i) => !i || x >= r[i - 1]!)]).toEqual([0, n - 1, true]);
+  }
+});
+
+it("el movimiento del original reemplaza al de siempre, y sin él el pedido no cambia", () => {
+  const carga = (objetivo: string, camara?: string) => ({
+    prefijo: "p", version: 1, estiloVisual: "e", aspecto: "9:16", dependsOn: [], imagenJobId: "i", personas: [], producto: { nombre: "n", descripcion: "d", fotos: [] },
+    escena: { numero: 1, objetivo, queSeVe: "algo", ...(camara && { camara }) },
+  }) as CargaClip;
+  const texto = (...a: Parameters<typeof carga>) => pedidoClip(carga(...a), "i.png", [], 3).prompt;
+  for (const [objetivo, fijo] of [["gancho", "acercamiento decidido hacia lo más llamativo"], ["problema", "desplazamiento lateral lento"], ["producto", "acercamiento lento y estable al producto"],
+    ["resultado", "alejamiento suave que deja ver el resultado"], ["oferta", "casi fija, con un acercamiento muy leve"], ["otro", "movimiento lento y estable"]] as const) {
+    expect(texto(objetivo)).toContain(`\n\nCÁMARA: ${fijo}.\n\n`);
+    expect(texto(objetivo, "cámara fija")).toBe(texto(objetivo).replace(`CÁMARA: ${fijo}.`, "CÁMARA: cámara fija."));
+  }
+  // Quien habla debe verse, y entonces el encuadre no trae otro movimiento.
+  const guion = Guion.parse({ titulo: "t", escenas: [{ numero: 1, objetivo: "gancho", tipo: "dialogo", voz: "Hola, mira esto.", queSeVe: "x" }], cierre: { titular: "t", llamado: "l" }, copy: { titulo: "t", textoPrincipal: "x" } });
+  const plan = (planos?: Parameters<typeof planear>[0]["planos"]) => planear({ formato: "ugc-sin-producto", guion, conFotos: false, vozFija: false, planos }).visuales[0]!;
+  expect(plan({ 1: { encuadre: "plano detalle desde arriba", movimiento: "cámara fija" } })).toMatchObject({ camara: "cámara fija", queSeVe: expect.stringContaining("Encuadre: plano medio corto, con la cara bien visible.") });
+  expect(plan()).not.toHaveProperty("camara");
+});
+
+it("una frase corta entera del original se distingue de lo que dice cualquier video", () => {
+  const ficha = Brief.parse(brief);
+  const literales = (frase: string) => {
+    const guion = Guion.parse({ titulo: "t", escenas: [{ numero: 1, objetivo: "gancho", tipo: "dialogo", voz: `${frase} Yo sí.`, queSeVe: "x" }], cierre: { titular: "t", llamado: "l" }, copy: { titulo: "t", textoPrincipal: "x" } });
+    const r = compararGuion(guion, { marcas: [], personas: [], frases: [frase], lemas: [] }, ficha);
+    expect(r.dudas).toEqual(expect.arrayContaining(r.literales ?? []));
+    return (r.literales ?? []).length + r.graves.length;
+  };
+  for (const f of ["Mi abuela nunca creyó en licuadoras.", "Tu piso merece respeto.", "El polvo no perdona.", "Barre, aspira y trapea.", "Mi perro duerme feliz."]) expect([f, literales(f)]).toEqual([f, 1]);
+  for (const f of ["Hola a todos, bienvenidos a mi canal.", "Buenas tardes, chicas.", "¿Cómo están, amigos?", "Pide el tuyo hoy mismo.", "Escríbenos por WhatsApp.", "Haz clic en el enlace.", "Suscríbete y activa la campanita.",
+    "Dale me gusta y guarda este video.", "Etiqueta a una amiga.", "Nos vemos en el próximo video.", "Espero que les guste.", "Envío gratis a todo el país.", "Mira lo que encontré.", "No lo vas a creer.", "Te va a encantar.", "Cuéntame en los comentarios."])
+    expect([f, literales(f)]).toEqual([f, 0]);
+});
+
+it("la duración que nadie eligió sale del análisis, se cree antes o después el proyecto; la elegida se queda", async () => {
+  const s = await abrir();
+  const larga = crearVideo("larga.mp4", ["red", "blue", "green", "yellow", "white", "black", "purple", "orange"]);
+  const video = await s.subir(larga);
+  const antes = await s.crear(video), elegida = await s.crear(video, { duracion: 20 });
+  const ref = await s.analizar(video);
+  const datosDe = async (id: string) => (await s.paso(id, "datos")).datos!;
+  const poner = async (id: string, cambio: object) => { await s.editar(id, "datos", { ...await datosDe(id), ...cambio }); await s.aprobado(id, "datos"); return datosDe(id); };
+  for (const id of [antes, elegida]) await s.aprobado(id, "datos");
+  const despues = await s.crear(video);
+  await s.aprobado(despues, "datos");
+  expect(await datosDe(antes)).toEqual(await datosDe(despues));
+  expect(await datosDe(antes)).toMatchObject({ duracion: 29, duracionAutomatica: true });
+  expect((await datosDe(elegida)).duracion).toBe(20);
+
+  // Al corregir el análisis o cambiar de video, aunque la pantalla devuelva la duración anterior.
+  const { analisis } = ref.resultado!;
+  await s.bien(`referencias/${ref.id}`, { ...analisis, escenas: analisis.escenas.slice(0, 5).map((e) => ({ ...e, segundos: 3 })) }, "PUT");
+  expect((await poner(antes, { video })).duracion).toBe(20);
+  expect((await poner(elegida, { video })).duracion).toBe(20);
+  const corta = await s.subir(otra);
+  await s.editar(antes, "datos", { ...await datosDe(antes), video: corta });
+  await s.analizar(corta);
+  await s.aprobado(antes, "datos");
+  expect((await datosDe(antes)).duracion).toBe(14);
+  // Escribir otra la elige; quitarla la devuelve al análisis.
+  expect(await poner(antes, { duracion: 25 })).not.toHaveProperty("duracionAutomatica");
+  expect((await poner(antes, { video })).duracion).toBe(25);
+  expect(await poner(antes, { duracion: undefined })).toMatchObject({ duracion: 20, duracionAutomatica: true });
+}, 60_000);
+
+it("una frase corta literal pide aceptarla, y citar la ajena en una nota no la hace propia", async () => {
+  hablan();
+  const corta = "Mi abuela nunca creyó en licuadoras.";
+  responder(TAREA_ANALISIS, (j) => ({ ...j, ajeno: { ...j.ajeno, frases: [...j.ajeno.frases, corta] } }));
+  const s = await abrir();
+  const video = await s.subir(tendencia);
+  await s.analizar(video);
+  const id = await s.crear(video);
+  let g = (await s.conGuiones(id))!;
+  const ajustar = async (nota: string, voz: string) => {
+    responder(TAREA.ajuste, (j) => { j.escenas[1].voz = voz; return j; });
+    await s.bien(`proyectos/${id}/guiones/${g.id}/ajustar`, { nota, version: g.version });
+    await s.ctx.queue.idle(id);
+    g = (await s.paso(id, "guiones")).datos!.guiones[0]!;
+  };
+  for (const nota of [`Cambia «${AJENA}» por otra cosa`, `Quita "${AJENA}"`, `No digas “${AJENA}”`]) {
+    await ajustar(nota, AJENA);
+    expect((await s.aprobar(id, "guiones")).cuerpo.error).toContain("Escena 2: repite «Yo barría");
+  }
+  await ajustar(`Di algo distinto de «${corta}»`, corta);
+  const version = (await s.paso(id, "guiones")).version;
+  const sinAceptar = await s.pedir(`proyectos/${id}/pasos/guiones/aprobar`, { version });
+  expect(sinAceptar).toMatchObject({ status: 409, cuerpo: { error: expect.stringMatching(/^Revisa esto antes de aprobar: .*repite «Mi abuela nunca creyó en licuadoras»/) } });
+  await s.aprobado(id, "guiones");
+}, 60_000);
+
 it("de la referencia al video aprobado: sigue su estructura y sus planos, con producto, texto y persona propios", async () => {
   hablan();
   const s = await abrir();
@@ -149,7 +256,7 @@ it("de la referencia al video aprobado: sigue su estructura y sus planos, con pr
   const { guion, avisos } = (await s.conGuiones(id))!;
 
   // Al aprobar los datos queda fija la versión del análisis, y la duración es la del original más la tarjeta final.
-  expect((await s.paso(id, "datos")).datos).toMatchObject({ video: ref.resultado!.key, duracion: 17 });
+  expect((await s.paso(id, "datos")).datos).toMatchObject({ video: ref.resultado!.key, duracion: 17, duracionAutomatica: true });
   expect(await s.bien<VistaTendencia>(`proyectos/${id}/tendencia`)).toMatchObject({ key: ref.resultado!.key, falta: null, referencia: { id: ref.id, video } });
 
   const pedido = s.de("text").find((p) => p.prompt.startsWith(TAREA.guion))!.prompt;
@@ -178,7 +285,8 @@ it("de la referencia al video aprobado: sigue su estructura y sus planos, con pr
     expect(p.prompt).toContain("Luz natural, colores cálidos y casa real");
   }
   expect(s.de("image").every((p) => p.inputs!.some((i) => i.key === producto))).toBe(true);
-  expect(s.de("video").some((p) => p.prompt.includes("Encuadre: primer plano a la altura de los ojos, acercamiento rápido."))).toBe(true);
+  const primero = s.de("video").find((p) => p.prompt.includes("Encuadre: primer plano a la altura de los ojos."))!;
+  expect(primero.prompt).toContain("CÁMARA: acercamiento rápido.");
   for (const p of s.de("video").filter((x) => x.speech)) {
     expect(p.speech).toMatchObject({ voice: "alegre", speaker: "A", language: "es-MX" });
     expect(p.prompt).toContain("Español peruano");
@@ -269,7 +377,7 @@ it("si el original solo tiene una voz que narra, el video también, y con la voz
   expect(s.de("voice")[0]!.style).toMatch(/peruano/);
   // Cada escena, con el encuadre y el movimiento de la que imita.
   for (const { encuadre, movimiento } of (await s.bien<VistaTendencia>(`proyectos/${id}/tendencia`)).analisis!.escenas)
-    expect(s.de("video").filter((p) => p.prompt.includes(`Encuadre: ${encuadre}, ${movimiento}.`))).toHaveLength(1);
+    expect(s.de("video").filter((p) => p.prompt.includes(`Encuadre: ${encuadre}.`) && p.prompt.includes(`CÁMARA: ${movimiento}.`))).toHaveLength(1);
   expect(s.espia.pedidos).toHaveLength(minimo);
 }, 60_000);
 
