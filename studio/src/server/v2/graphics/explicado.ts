@@ -97,7 +97,7 @@ export function dibujarExplicado({ escena, indice, tema, protagonista, hayAnteri
     },
     personaje: () => (t) => {
       const x = mezclar(230, 300, suave(tramo(t, 0.05, 0.5)));
-      return grupo(personaje({ t, aspecto: { ...protagonista, ...(tema === "plano" && indice % 3 === 1 && { ropa: "#FFD23F" }) }, animo: indice === 0 ? "sorpresa" : "feliz", de: "reposo", a: "senala", paso: parejo(tramo(t, 0.45, 0.5)) }), { x, y: ESCENARIO.abajo - 14, s: 1.12, o: tramo(t, 0.05, 0.2) })
+      return grupo(personaje({ t, aspecto: { ...protagonista, ...(tema === "plano" && indice % 3 === 1 && { ropa: "#FFD23F" }) }, animo: escena.apuro ? "preocupado" : "feliz", de: "reposo", a: "senala", paso: parejo(tramo(t, 0.45, 0.5)) }), { x, y: ESCENARIO.abajo - 14, s: 1.12, o: tramo(t, 0.05, 0.2) })
         + entra(a.panel(0, 0, 430, 390, 70) + `<path d="M-206 60l-54 66 100-20z" fill="${tema === "neon" ? "#121A45" : "#FFFFFF"}"/>` + grupo(fig(en(0), 250, 0), { r: vaiven(t, 3.2) * 4 }), t, 0.35, { x: 755, y: 650 + vaiven(t, 3.6) * 7 })
         + (iconos[1] ? entra(a.panel(0, 0, 190, 190, 95) + fig(iconos[1], 112, 1), t, 0.7, { x: 850, y: 1060 + vaiven(t, 3, 0.4) * 9 }) : "");
     },

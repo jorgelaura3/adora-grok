@@ -86,7 +86,7 @@ export async function clipDeCelular(o: { ruta: string; forma: number; trozo: Tro
     const entra = `${n(alto * 0.62)}*pow(1-min(t/0.55\\,1)\\,3)`;
     const grafo = [
       `[0:v:0]setpts=(PTS-STARTPTS)/${o.trozo.velocidad.toFixed(5)},fps=${FPS},scale=iw*sar:ih,setsar=1,split[c1][c2]`,
-      `[c1]scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},scale=${par(w / 12)}:${par(h / 12)},scale=${w}:${h}:flags=bicubic,eq=brightness=-0.12[atras]`,
+      `[c1]scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},scale=${par(w / 90)}:${par(h / 90)}:flags=area,scale=${w}:${h}:flags=bicubic,eq=brightness=-0.12[atras]`,
       `[c2]scale=${w}:${h}:force_original_aspect_ratio=decrease[entera]`,
       "[atras][entera]overlay=(W-w)/2:(H-h)/2:format=yuv444,tpad=stop=-1:stop_mode=clone,format=rgba[v]",
       "[4:v]format=gray[m]", "[v][m]alphamerge[pantalla]",

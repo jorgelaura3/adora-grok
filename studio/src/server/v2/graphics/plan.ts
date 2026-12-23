@@ -25,6 +25,8 @@ export interface EscenaDibujo {
   composicion?: Composicion; puntos: string[];
   /** Posición en `fotosProducto` de la que se muestra. */
   foto?: number;
+  /** Cuenta algo que va mal: el personaje no sonríe. */
+  apuro?: boolean;
 }
 export interface PlanDibujo { protagonista: Aspecto; escenas: EscenaDibujo[] }
 
@@ -107,7 +109,7 @@ export function completar({ formato, guion, brief, fuentes }: EntradaPlan, r: Re
     let iconos = [...new Set([...(p?.iconos ?? []), ...sugerir(`${e.voz} ${e.queSeVe}`), DE_OBJETIVO[e.objetivo].icono])];
     if (iconos.length > 1 && iconos[0] === anterior) iconos = [...iconos.slice(1), iconos[0]!];
     anterior = iconos[0];
-    const base = { numero: e.numero, texto, iconos: iconos.slice(0, 3), puntos: [] as string[] };
+    const base = { numero: e.numero, texto, iconos: iconos.slice(0, 3), puntos: [] as string[], apuro: e.objetivo === "gancho" || e.objetivo === "problema" };
     if (formato === "historia-simple") return { ...base, momento: relato[i]! };
     const puntos = (p?.puntos ?? []).map((x) => limpiar(x).replace(/[.,;:]+$/, "")).filter((x) => sirve(x, MAX_PUNTO));
     const composicion = p?.composicion ?? (i % 2 ? "personaje" : "icono");
