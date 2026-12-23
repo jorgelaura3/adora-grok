@@ -1,0 +1,55 @@
+// Datos del análisis de un anuncio ajeno. Sin dependencias del servidor: también los usa la pantalla.
+import { z } from "zod";
+import { OBJETIVOS } from "../../shared/schemas.ts";
+
+export const LIMITE_TEXTO = 400;
+export const MAX_ESCENAS_ANUNCIO = 15;
+const Texto = z.string().trim().max(LIMITE_TEXTO);
+
+export const EscenaAnuncio = z.object({
+  objetivo: z.enum(OBJETIVOS),
+  segundos: z.number().positive().max(300),
+  encuadre: Texto, movimiento: Texto,
+  /** Qué hace la escena por el anuncio, dicho sin el producto original. */
+  queSeVe: Texto,
+});
+export type EscenaAnuncio = z.infer<typeof EscenaAnuncio>;
+
+export const LLAMADOS = ["comprar", "escribir", "visitar", "registrarse", "ninguno"] as const;
+
+/** Lo que se aprende de un anuncio y la persona puede corregir. */
+export const Analisis = z.object({
+  formato: Texto, gancho: Texto, ritmo: Texto, tono: Texto, estiloVisual: Texto,
+  voz: z.enum(["personas", "narrador", "cancion", "ninguna"]),
+  llamado: z.enum(LLAMADOS),
+  escenas: z.array(EscenaAnuncio).min(1).max(MAX_ESCENAS_ANUNCIO),
+});
+export type Analisis = z.infer<typeof Analisis>;
+
+/** Lo que pertenece al anuncio original. Solo sirve para comprobar que no se copia; nunca llega al guionista. */
+export const Ajeno = z.object({
+  marcas: z.array(Texto).max(30), personas: z.array(Texto).max(30),
+  frases: z.array(z.string().trim().max(1000)).max(120),
+});
+export type Ajeno = z.infer<typeof Ajeno>;
+
+export const RespuestaIA = Analisis.extend({ seEscucho: z.boolean(), ajeno: Ajeno });
+
+/** Tamaño del video nuevo. */
+export interface Plan { clips: number; segundosPorEscena: number; segundos: number }
+
+export interface VistaReferencia {
+  id: string; estado: "pendiente" | "corriendo" | "listo" | "fallido" | "cancelado";
+  etapa: string; error: string | null;
+  resultado: {
+    /** Valor de `referencia` en el carrito. Cambia cada vez que se guarda una corrección. */
+    key: string;
+    analisis: Analisis; plan: Plan;
+    /** Segundos del anuncio original. */
+    duracion: number;
+    cortes: number;
+    voz: "analizada" | "sin-audio" | "no-escuchada";
+    frases: number;
+    cuadros: { key: string; segundo: number }[];
+  } | null;
+}
