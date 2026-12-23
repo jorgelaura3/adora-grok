@@ -37,6 +37,8 @@ export function crearTabla(db: DatabaseSync) {
     porPedido: db.prepare("SELECT * FROM proyectos WHERE pedido_id = ?"),
     recientes: db.prepare("SELECT * FROM proyectos WHERE seq < ? ORDER BY seq DESC LIMIT ?"),
     tocar: db.prepare("UPDATE proyectos SET actualizado = ? WHERE id = ?"),
+    sinMotor: db.prepare("SELECT id FROM proyectos WHERE motor IS NULL"),
+    motor: db.prepare("UPDATE proyectos SET motor = ? WHERE id = ?"),
     borrar: db.prepare("DELETE FROM proyectos WHERE id = ?"),
     paso: db.prepare("SELECT contenido FROM proyectos_pasos WHERE proyecto_id = ? AND paso = ?"),
     guardar: db.prepare("INSERT OR REPLACE INTO proyectos_pasos (proyecto_id, paso, contenido) VALUES (?, ?, ?)"),
@@ -62,6 +64,8 @@ export function crearTabla(db: DatabaseSync) {
     get: (id: string) => uno(q.porId.get(id)),
     delPedido: (pedidoId: string) => uno(q.porPedido.get(pedidoId)),
     recientes: (antes: number, limite: number) => q.recientes.all(antes, limite).map(aFila),
+    sinMotor: () => q.sinMotor.all().map((f) => f.id as string),
+    ponerMotor(id: string, motor: string) { q.motor.run(motor, id); },
     borrar(id: string) { q.borrar.run(id); },
     paso(id: string, paso: string): FilaPaso {
       const f = q.paso.get(id, paso);

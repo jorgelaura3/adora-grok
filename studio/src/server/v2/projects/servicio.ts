@@ -1,8 +1,8 @@
 // Mecanismo de pasos: qué paso toca, qué está aprobado o desactualizado y cómo se genera sin repetir gasto.
 // No sabe nada de estrategias ni guiones; eso lo pone cada `DefinicionPaso`.
 import { randomUUID } from "node:crypto";
-import type { Ctx, Trabajo } from "../../contracts.ts";
-import { motorPorDefecto } from "../../engines/registry.ts";
+import { ErrorDefinitivo, type Ctx, type Trabajo } from "../../contracts.ts";
+import { comprobarMotor, motorPorDefecto } from "../../engines/registry.ts";
 import { opcionesDeTrabajo } from "../../script/pedir.ts";
 import { conHechos } from "./contexto.ts";
 import { prepararDatos } from "./datos.ts";
@@ -148,12 +148,17 @@ export function crearProyectos(ctx: Ctx, tabla: Tabla): ServicioProyectos {
       const previo = pedidoId && tabla.delPedido(pedidoId);
       if (previo) return verFila(previo);
       const listos = prepararDatos(ctx, datos);
-      try { ctx.engines.resolve("text", motor); } catch (e) { throw error(400, (e as Error).message); }
+      const elegido = motor || motorPorDefecto(ctx.config.env);
+      const { usaMotorVideo } = ctx.services.catalogo.formato(listos.formato);
       const id = randomUUID();
-      tabla.atomico(() => {
-        tabla.crear(id, pedidoId, motor || motorPorDefecto(ctx.config.env));
-        tabla.guardarPaso(id, "datos", { ...tabla.paso(id, "datos"), datos: listos, version: 1, base: "" });
-      });
+      try {
+        comprobarMotor(ctx.engines, ["text", ...(usaMotorVideo ? ["image", "video"] as const : [])], elegido);
+        tabla.atomico(() => {
+          tabla.crear(id, pedidoId, elegido);
+          tabla.guardarPaso(id, "datos", { ...tabla.paso(id, "datos"), datos: listos, version: 1, base: "" });
+          ctx.services.produccion?.comprobarPrecio(proyectoDe(filaDe(id)));
+        });
+      } catch (e) { throw e instanceof ErrorDefinitivo ? error(400, e.message) : e; }
       return ver(id);
     },
     ver,

@@ -3,7 +3,7 @@ import type { Escena, Guion, ItemCarrito } from "../../shared/schemas.ts";
 import { dividirTexto } from "../script/reparto.ts";
 import { conTiempos, presupuesto, SEGUNDOS_CIERRE, SEGUNDOS_POR_ESCENA } from "../script/revision.ts";
 
-export function guionSupuesto(item: ItemCarrito, tipo: Escena["tipo"], segundosPorEscena = SEGUNDOS_POR_ESCENA): Guion {
+export function guionSupuesto(item: Pick<ItemCarrito, "clips" | "guionPropio">, tipo: Escena["tipo"], segundosPorEscena = SEGUNDOS_POR_ESCENA): Guion {
   const decir = (segundos: number) => Array(presupuesto(segundos, tipo)).fill("palabra").join(" ");
   const propio = item.guionPropio.trim() ? dividirTexto(item.guionPropio, item.clips) : undefined;
   const voces = propio ?? Array<string>(item.clips).fill(decir(segundosPorEscena));

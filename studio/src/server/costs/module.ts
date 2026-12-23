@@ -1,11 +1,24 @@
 // Cuánto costaría un trabajo antes de hacerlo y cuánto se pidió de verdad.
-import type { TipoMotor } from "../../shared/engine.ts";
-import type { Modulo } from "../contracts.ts";
+import type { Motor, PedidoMotor, TipoMotor } from "../../shared/engine.ts";
+import { crearAnteriores } from "./anteriores.ts";
+import { ErrorDefinitivo, type Modulo } from "../contracts.ts";
 import { crearPrevision } from "./prever.ts";
 import type { Costo, Previsto, Uso } from "./tipos.ts";
 
 export type { Costo, CostoMotor, Previsto, Rango, Uso } from "./tipos.ts";
 
+const CADA: Record<TipoMotor, string> = { text: "texto", image: "imagen", video: "clip", voice: "voz", music: "canción" };
+/** 0 si no cobra por pedido. Un precio que no se sabe no es cero: no se gasta a ciegas. */
+function precioDe(motor: Motor, pedido: PedidoMotor): number {
+  if (!motor.costo) return 0;
+  let usd: number | null;
+  try { usd = motor.costo(pedido); } catch (e) {
+    if (e instanceof ErrorDefinitivo) throw new ErrorDefinitivo(e.message.replace(/unsupported:\s*/i, ""));
+    throw e;
+  }
+  if (usd === null || !(usd >= 0)) throw new ErrorDefinitivo(`No se sabe cuánto cobra ${motor.nombre} por cada ${CADA[pedido.kind]}. Elige otro motor o cambia su modelo.`);
+  return usd;
+}
 const redondo = (n: number) => Math.round(n * 1e4) / 1e4;
 
 export default {
@@ -26,7 +39,10 @@ export default {
     const nombreDe = (id: string) => ctx.engines.list().find((m) => m.id === id)?.nombre ?? id;
     ctx.engines.alPedir((motor, pedido, externo) => {
       const grupo = ctx.queue.grupoActual();
-      if (grupo) q.anotar.run(motor.id, externo, grupo, pedido.kind, motor.costo?.(pedido) ?? null, new Date().toISOString());
+      if (!grupo) return;
+      let usd: number | null = null;
+      try { usd = motor.costo?.(pedido) ?? null; } catch { /* ya salió: se cuenta aunque no se sepa su precio */ }
+      q.anotar.run(motor.id, externo, grupo, pedido.kind, usd, new Date().toISOString());
     });
 
     ctx.services.costos = {
@@ -34,7 +50,8 @@ export default {
       calcular(previstos: Previsto[]): Costo {
         const filas = new Map<string, { motor: string; nombre: string; pedidos: { minimo: number; maximo: number }; usd: { minimo: number; maximo: number } }>();
         for (const { motor: elegido, pedido, minimo, maximo } of previstos) {
-          const motor = ctx.engines.resolve(pedido.kind, elegido), precio = motor.costo?.(pedido) ?? 0;
+          if (!maximo && !minimo) continue;
+          const motor = ctx.engines.resolve(pedido.kind, elegido), precio = precioDe(motor, pedido);
           const f = filas.get(motor.id) ?? { motor: motor.id, nombre: motor.nombre, pedidos: { minimo: 0, maximo: 0 }, usd: { minimo: 0, maximo: 0 } };
           filas.set(motor.id, f);
           f.pedidos.minimo += minimo;
@@ -59,6 +76,7 @@ export default {
         return { motores: motores.sort((a, b) => Number(!!b.usd) - Number(!!a.usd)) };
       },
       olvidar(grupo) { q.olvidar.run(grupo); },
+      motorAnterior: crearAnteriores(ctx),
     };
     ctx.app.get("/api/usos/:grupo", (c) => c.json(ctx.services.costos.uso(c.req.param("grupo"))));
   },

@@ -1,4 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { ErrorDefinitivo } from "../src/server/contracts.ts";
 import type { Costo, Uso } from "../src/server/costs/tipos.ts";
 import { costoDe, MODELOS } from "../src/server/engines/fal/modelos.ts";
 import { TAREA_REVISION } from "../src/server/review/imagen.ts";
@@ -13,6 +18,10 @@ const brief = { marca: "Licuamás", queVende: "Licuadora portátil", publico: "P
 const env = { ENGINE_POLL_MS: "5", JOBS_BACKOFF_MS: "5", VIDEO_SALIDA: "180x320", MOTOR: "base" };
 const POR_IMAGEN = 0.1, POR_SEGUNDO = 0.05;
 
+const carpetas: string[] = [];
+afterAll(() => { for (const d of carpetas) rmSync(d, { recursive: true, force: true }); });
+const carpeta = () => { const d = mkdtempSync(join(tmpdir(), "t26-")); carpetas.push(d); return d; };
+
 /** «base» hace de Grok Bot (todo, sin precio) y «pago» de fal.ai (imágenes y clips, con precio). Ninguno sale de aquí. */
 async function abrir(extra: Record<string, string> = {}, dir?: string) {
   const s = await appDePrueba({ ...env, ...extra }, dir);
@@ -20,7 +29,7 @@ async function abrir(extra: Record<string, string> = {}, dir?: string) {
   const pedidos: { motor: string; p: PedidoMotor }[] = [];
   const control = { clave: true, exigente: false, responder: (_p: PedidoMotor, _motor: string, _id: string): EstadoMotor | null => null };
   const espia = (id: string, parte: Partial<Motor>): Motor => ({
-    ...mock, id, nombre: id.toUpperCase(), costo: () => null,
+    ...mock, id, nombre: id.toUpperCase(), costo: undefined,
     async start(p, signal) { pedidos.push({ motor: id, p }); return mock.start(p, signal); },
     async poll(x, p) {
       const propia = control.responder(p, id, x);
@@ -309,4 +318,197 @@ it("lo que dura un clip sale de la voz ya grabada", async () => {
     expect(pedido).toMatchObject({ kind: "video", seconds: (hecho as typeof hecho & { seconds: number }).seconds });
     expect((t.payload as CargaClip).escena.vozJobId).toBeTruthy();
   }
+});
+
+describe("antes de gastar", () => {
+  const animados = { formato: "animados", brief: { ...brief, fotosProducto: [] }, motor: "pago" };
+  const video = (tematica: string, motor = "pago") => ({ brief, carrito: [{ tematica, clips: 3 }], motor });
+  const vacio = (s: Awaited<ReturnType<typeof abrir>>) => {
+    expect(s.pedidos).toEqual([]);
+    expect(s.ctx.db.prepare("SELECT (SELECT COUNT(*) FROM videos) + (SELECT COUNT(*) FROM proyectos) + (SELECT COUNT(*) FROM trabajos) AS n").get()).toEqual({ n: 0 });
+  };
+
+  it("un proyecto con un motor que no está listo no se crea, y dice qué le falta", async () => {
+    const s = await abrir();
+    s.control.clave = false;
+    for (const formato of ["animados", "explicado"])
+      expect(await s.pedir("/proyectos", { ...animados, formato })).toMatchObject({ status: 400, cuerpo: { error: expect.stringMatching(/PAGO no está listo: falta configurar PAGO_KEY/) } });
+    vacio(s);
+  });
+
+  it("el simulado no completa a uno de pago: se avisa de lo que falta", async () => {
+    const s = await abrir({ MOTOR: "mock" });
+    for (const [ruta, cuerpo] of [["/costos/videos", video("crochet")], ["/videos", video("crochet")], ["/proyectos", animados]] as const)
+      expect(await s.pedir(ruta, cuerpo)).toMatchObject({ status: 400, cuerpo: { error: expect.stringMatching(/PAGO no genera texto y Grok Bot, que lo haría, no está listo: falta/) } });
+    vacio(s);
+    expect((await s.pedir("/costos/videos", { ...video("crochet"), motor: undefined })).status).toBe(200);
+  });
+
+  it.each<[string, () => number | null, RegExp]>([
+    ["sin precio conocido", () => null, /No se sabe cuánto cobra PAGO por cada/],
+    ["que no se admite", () => { throw new ErrorDefinitivo("PAGO: unsupported: no hace esto."); }, /^PAGO: no hace esto\.$/],
+  ])("un pedido %s se rechaza al estimar, al crear y al rehacer", async (_n, precio, motivo) => {
+    const s = await abrir();
+    const { id } = await s.crear();
+    await s.listo(id);
+    const p = s.ctx.engines.list().find((m) => m.id === "pago")!, { costo } = p;
+    const contar = () => s.ctx.db.prepare("SELECT (SELECT COUNT(*) FROM videos) + (SELECT COUNT(*) FROM proyectos) + (SELECT COUNT(*) FROM trabajos) AS n").get();
+    const antes = contar();
+    s.pedidos.length = 0;
+    p.costo = precio;
+    for (const [ruta, cuerpo] of [["/costos/videos", video("crochet")], ["/videos", video("crochet")], ["/proyectos", animados], ["/avatares", { descripcion: "Mujer de 35 años", motor: "pago" }]] as const)
+      expect([ruta, await s.pedir(ruta, cuerpo)]).toMatchObject([ruta, { status: 400, cuerpo: { error: expect.stringMatching(motivo) } }]);
+    for (const q of ["", "?estimar=1"]) expect(await s.pedir(`/videos/${id}/escenas/1/rehacer${q}`, { que: "imagen" })).toMatchObject({ status: 409, cuerpo: { error: expect.stringMatching(motivo) } });
+    expect([contar(), s.pedidos]).toEqual([antes, []]);
+    p.costo = costo;
+    expect((await s.pedir(`/videos/${id}`)).cuerpo.estado).toBe("completado");
+  });
+
+  it("Replicate: un modelo sin sonido no acepta personas que hablan", async () => {
+    const mudo = { REPLICATE_API_TOKEN: "no-se-usa", REPLICATE_MODEL_VIDEO: "minimax/h3-lite" };
+    const s = await abrir(mudo);
+    const con = (ruta: string, cuerpo: object) => s.pedir(ruta, { ...cuerpo, motor: "replicate" });
+    expect((await con("/costos/videos", video("crochet"))).status).toBe(200);
+    for (const [ruta, cuerpo] of [["/costos/videos", video("entrevista-callejera")], ["/videos", video("entrevista-callejera")], ["/proyectos", { ...animados, formato: "ugc-sin-producto" }]] as const)
+      expect(await con(ruta, cuerpo)).toMatchObject({ status: 400, cuerpo: { error: expect.stringMatching(/minimax\/h3-lite no genera sonido/) } });
+    vacio(s);
+  });
+});
+
+it.each([
+  { clips: 3 }, { clips: 6 },
+  { clips: 4, guionPropio: "Hoy amanece y no hay desayuno listo.\n\nCorres sin parar.\n\nLicuamás llega y todo cambia en un momento.\n\nPídela ya." },
+])("canción %o: los clips estimados cubren la entrada y la salida, como los que se piden", async (item) => {
+  const s = await abrir({ REVISION_MAX_INTENTOS: "0" });
+  const { id, estimado } = await s.crear({ tematica: "musical", ...item });
+  await s.listo(id);
+  const { minimo, maximo } = de(estimado.costo.motores, "pago")!.usd!;
+  const clips = s.pedidos.flatMap(({ p }) => (p.kind === "video" ? [p.seconds] : []));
+  const hecho = clips.length * POR_IMAGEN + clips.reduce((a, b) => a + b, 0) * POR_SEGUNDO;
+  expect(de((await s.uso(id)).motores, "pago")!.usd).toBeCloseTo(hecho);
+  expect(hecho).toBeGreaterThanOrEqual(minimo - 1e-9);
+  // Entre lo mínimo y lo máximo solo hay un segundo arriba o abajo por clip.
+  expect(hecho).toBeLessThanOrEqual(maximo + 1e-9);
+  expect(maximo - minimo).toBeLessThanOrEqual(clips.length * 2 * POR_SEGUNDO + 1e-9);
+});
+
+it("una caída en el último intento conserva el pedido: reintentar lo recoge sin pagar otro", async () => {
+  const dir = carpeta(), s = await abrir({}, dir);
+  const parado = (x: typeof s, si: boolean) => { x.control.responder = (p, m) => (si && m === "pago" && p.kind === "video" ? { status: "running" } : null); };
+  parado(s, true);
+  const { id } = await s.crear();
+  await expect.poll(() => s.ctx.queue.group(id).filter((t) => t.type === "escena.clip" && t.state).length, { timeout: 30_000 }).toBe(3);
+  await s.cerrar();
+  const db = new DatabaseSync(join(dir, "studio.db"));
+  db.exec("UPDATE trabajos SET status = 'corriendo', attempts = max_attempts WHERE type = 'escena.clip'");
+  const ids = db.prepare("SELECT state FROM trabajos WHERE type = 'escena.clip' ORDER BY seq").all().map((f) => JSON.parse(f.state as string).externalId);
+  db.close();
+
+  const b = await abrir({}, dir);
+  expect((await b.terminar(id)).estado).toBe("fallido");
+  expect(b.ctx.queue.group(id).filter((t) => t.type === "escena.clip").map((t) => (t.state as { externalId: string }).externalId)).toEqual(ids);
+  // Lo ya enviado se recoge: puede no hacer falta ningún pedido.
+  const { costo } = (await b.pedir(`/videos/${id}/reintentar?estimar=1`, {})).cuerpo as Estimacion;
+  expect(de(costo.motores, "pago")!.pedidos).toEqual({ minimo: 0, maximo: 3 });
+  const vistos: string[] = [];
+  b.control.responder = (p, m, x) => {
+    if (m !== "pago" || p.kind !== "video") return null;
+    vistos.push(x);
+    return ids.includes(x) ? { status: "failed", error: "se cayó", retryable: false } : null;
+  };
+  await b.pedir(`/videos/${id}/reintentar`, {});
+  await b.terminar(id);
+  expect(new Set(vistos)).toEqual(new Set(ids));
+  expect(b.tipos("pago")).toEqual([]);
+});
+
+it("tras cancelar, el primer «Continuar» pide otra vez lo que quedó anulado", async () => {
+  const s = await abrir();
+  const anulados = new Set<string>();
+  const pago = s.ctx.engines.list().find((m) => m.id === "pago")!;
+  pago.cancel = async (x) => { anulados.add(x); };
+  let parar = true;
+  s.control.responder = (p, m, x) => {
+    if (m !== "pago" || p.kind !== "video") return null;
+    return anulados.has(x) ? { status: "failed", error: "cancelado", retryable: false, anulado: true } : parar ? { status: "running" } : null;
+  };
+  const { id } = await s.crear();
+  await expect.poll(() => s.ctx.queue.group(id).filter((t) => t.type === "escena.clip" && t.state).length, { timeout: 30_000 }).toBe(3);
+  await s.pedir(`/videos/${id}/cancelar`, {});
+  await s.ctx.queue.idle(id, 20_000);
+  expect(anulados.size).toBe(3);
+  parar = false;
+  await s.pedir(`/videos/${id}/reintentar`, {});
+  await s.listo(id);
+  expect(de((await s.uso(id)).motores, "pago")!.pedidos.video).toBe(6);
+});
+
+describe("lo creado antes de guardar el motor", () => {
+  /** Un video y un proyecto hechos con el simulado, sin motor guardado, abiertos otra vez con otro por defecto. */
+  async function reabrir(MOTOR: string, sql: string) {
+    const dir = carpeta(), a = await appDePrueba({ ...env, MOTOR: "mock" }, dir);
+    a.start();
+    const { videos: [{ id }] } = await (await a.json("/api/videos", { brief, carrito: [{ tematica: "crochet", clips: 3 }] })).json() as any;
+    await a.ctx.queue.idle(id, 40_000);
+    const { id: proyecto } = await (await a.json("/api/proyectos", { formato: "explicado", brief: { ...brief, fotosProducto: [] } })).json() as any;
+    await a.cerrar();
+    const db = new DatabaseSync(join(dir, "studio.db"));
+    db.exec(`UPDATE videos SET pedido = json_remove(pedido, '$.motor'); UPDATE proyectos SET motor = NULL; ${sql}`);
+    db.close();
+    const s = await appDePrueba({ ...env, MOTOR, FAL_KEY: "no-se-usa" }, dir);
+    s.start();
+    const leer = async (ruta: string) => (await (await s.app.request(`/api${ruta}`)).json()) as any;
+    return { s, id, motores: [(await leer(`/videos/${id}`)).motor, (await leer(`/proyectos/${proyecto}`)).motor], leer };
+  }
+  const GROK = { id: "grokbot", nombre: "Grok Bot" };
+
+  it.each([
+    ["sus gastos", "UPDATE trabajos SET payload = json_remove(payload, '$.motor')"],
+    ["sus trabajos", "DELETE FROM usos_motor"],
+    ["sus archivos", "DELETE FROM usos_motor; UPDATE trabajos SET payload = json_remove(payload, '$.motor')"],
+  ])("sigue con el que lo hizo, conocido por %s, y no pasa al de pago por defecto", async (_n, sql) => {
+    const { s, id, motores, leer } = await reabrir("fal", sql);
+    expect(motores).toEqual([{ id: "mock", nombre: "Simulado", deducido: true }, GROK]);
+    const { costo } = await (await s.json(`/api/videos/${id}/escenas/1/rehacer?estimar=1`, { que: "imagen" })).json() as Estimacion;
+    expect(costo.motores.map((m) => [m.motor, m.usd])).toEqual([["mock", null]]);
+    expect((await s.json(`/api/videos/${id}/escenas/1/rehacer`, { que: "imagen" })).status).toBe(200);
+    await s.ctx.queue.idle(id, 40_000);
+    expect(await leer(`/videos/${id}`)).toMatchObject({ estado: "completado", motor: { id: "mock" } });
+    expect((await leer(`/usos/${id}`)).motores.map((m: any) => m.motor)).toEqual(["mock"]);
+  });
+
+  it("si no se sabe con cuál se hizo, sigue con Grok Bot", async () => {
+    expect((await reabrir("fal", "DELETE FROM usos_motor; DELETE FROM trabajos")).motores).toEqual([{ ...GROK, deducido: true }, GROK]);
+  });
+
+  it("uno hecho con un motor de pago lo conserva aunque el de por defecto sea otro", async () => {
+    expect((await reabrir("mock", "UPDATE usos_motor SET motor = 'fal' WHERE tipo IN ('image', 'video')")).motores)
+      .toEqual([{ id: "fal", nombre: "fal.ai", deducido: true }, undefined]);
+  });
+});
+
+it("reintentar dice antes lo que va a pedir, también si aún no había guion", async () => {
+  const s = await abrir();
+  s.control.responder = (p, m) => (m === "base" && p.kind === "text" ? { status: "failed", error: "roto", retryable: false } : null);
+  const { id, estimado } = await s.crear();
+  expect((await s.terminar(id)).estado).toBe("fallido");
+  const estimar = async () => ((await s.pedir(`/videos/${id}/reintentar?estimar=1`, {})).cuerpo as Estimacion).costo;
+  const gasto = await s.uso(id);
+  const pagoDe = (c: Costo) => de(c.motores, "pago");
+  expect(pagoDe(await estimar())).toEqual(pagoDe(estimado.costo));
+  expect([(await s.pedir(`/videos/${id}`)).cuerpo.estado, await s.uso(id)]).toEqual(["fallido", gasto]);
+
+  // Con guion: solo lo que falta. Las tres imágenes ya están.
+  s.control.responder = (p, m) => (m === "pago" && p.kind === "video" ? { status: "failed", error: "roto", retryable: false } : null);
+  await s.pedir(`/videos/${id}/reintentar`, {});
+  expect((await s.terminar(id)).estado).toBe("fallido");
+  const costo = await estimar();
+  s.control.responder = () => null;
+  s.pedidos.length = 0;
+  await s.pedir(`/videos/${id}/reintentar`, {});
+  await s.listo(id);
+  expect(s.tipos("base")).toEqual([]);
+  expect(s.tipos("pago")).toEqual(["video"]);
+  expect(s.pedidos.length).toBeLessThanOrEqual(pagoDe(costo)!.pedidos.maximo);
+  expect(s.pedidos.length).toBeGreaterThanOrEqual(pagoDe(costo)!.pedidos.minimo);
 });

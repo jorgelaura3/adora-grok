@@ -1,6 +1,7 @@
 // Contrato entre el paso de producción y los formatos. Cada carpeta registra los suyos:
 //   ctx.services.produccion.registrar({ formatos: ["podcast"], producir })
 // El módulo que lo hace necesita `order` mayor que 21, que es el de producción.
+import type { PedidoVideo } from "../../../shared/engine.ts";
 import type { Guion, VOCES } from "../../../shared/schemas.ts";
 import type { Costo } from "../../costs/tipos.ts";
 import type { NuevoTrabajo, Trabajo } from "../../contracts.ts";
@@ -50,8 +51,8 @@ export interface Estimacion {
   minimo: number;
   /** Si la revisión hace corregir todas las imágenes y cada narración se repite por partes. No cuenta los reintentos por entregas que fallan o no sirven. */
   maximo: number;
-  /** Lo que dura cada clip, para calcular su precio. Sin esto se deduce de las escenas del guion. */
-  segundosClips?: number[];
+  /** Cómo será cada clip, para calcular su precio y saber si el motor lo admite. Sin esto se deduce del guion. No sale en la respuesta. */
+  detalleClips?: Pick<PedidoVideo, "aspect" | "seconds" | "audio" | "speech">[];
 }
 
 export interface ProductorFormato {
@@ -112,7 +113,7 @@ export interface VistaVideoProyecto {
 export interface VistaProduccion { videos: VistaVideoProyecto[]; avisos: string[] }
 export interface EstimacionProyecto {
   /** null si el formato no la calcula. */
-  videos: { guionId: string; titulo: string; estimacion: Estimacion | null }[];
+  videos: { guionId: string; titulo: string; estimacion: Omit<Estimacion, "detalleClips"> | null }[];
   minimo: number; maximo: number;
   /** Los mismos pedidos por motor, con el dinero de los que cobran. */
   costo: Costo;
@@ -123,6 +124,8 @@ export interface ServicioProduccion {
   registrar(productor: ProductorFormato): void;
   /** Hace falta tener guiones, aprobados o no. */
   estimar(proyectoId: string): EstimacionProyecto;
+  /** Al crear un proyecto, con un guion supuesto. Lanza ErrorDefinitivo si su motor no hace los clips del formato o no se sabe cuánto cobra. */
+  comprobarPrecio(proyecto: Proyecto): void;
   ver(proyectoId: string): VistaProduccion;
   /** Detiene lo que la producción tenga en marcha, y nada más. Ejecutar otra vez el paso continúa desde lo terminado. */
   cancelar(proyectoId: string): VistaProduccion;
