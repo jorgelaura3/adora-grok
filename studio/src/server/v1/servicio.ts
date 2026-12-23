@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
 import { AssetKey, MAX_VIDEOS_POR_PEDIDO, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
 import type { Ctx } from "../contracts.ts";
+import { ESTILOS } from "../montage/styles/index.ts";
 import type { Tabla } from "./tabla.ts";
 import { TIPO_CLIP, TIPO_IMAGEN } from "../scenes/servicio.ts";
 import type { CargaClip } from "../scenes/tipos.ts";
@@ -53,6 +54,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
     for (const item of carrito) {
       let tematica;
       try { tematica = ctx.services.catalogo.tematica(item.tematica); } catch (e) { throw error(400, (e as Error).message); }
+      if (item.estilo !== undefined && !Object.hasOwn(ESTILOS, item.estilo)) throw error(400, `No existe el estilo «${item.estilo}».`);
       if (tematica.tipoEscena === "cancion") {
         cantadas.add(item.tematica);
         try { ctx.services.canciones.comprobar(motor); } catch (e) { throw error(400, `«${tematica.nombre}» necesita una canción. ${(e as Error).message}`); }
