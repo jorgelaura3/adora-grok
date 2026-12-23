@@ -271,7 +271,7 @@ export function crearProyectos(ctx: Ctx, tabla: Tabla): ServicioProyectos {
       });
       return ver(id);
     },
-    async aprobar(id, paso, { version, aceptarAvisos }) {
+    async aprobar(id, paso, { version, aceptarAvisos, aceptarCambio }) {
       const comprobar = () => {
         const { p, d, f } = abrir(id, paso);
         exigirAnteriores(p, d);
@@ -282,8 +282,9 @@ export function crearProyectos(ctx: Ctx, tabla: Tabla): ServicioProyectos {
       };
       const { p, d, f } = comprobar();
       if (verPaso(p, d).estado === "aprobado") return ver(id);
-      const { faltan = [], porAceptar = [] } = (await d.revisar?.(p, f.datos as any)) ?? {};
-      if (viejo(p, d, f)) porAceptar.unshift("Se hizo con datos que después cambiaron.");
+      const { faltan = [], porAceptar = [], porCambio = [] } = (await d.revisar?.(p, f.datos as any)) ?? {};
+      if (viejo(p, d, f)) porCambio.unshift("Se hizo con datos que después cambiaron.");
+      if (!aceptarCambio) porAceptar.unshift(...porCambio);
       if (faltan.length) throw error(409, faltan.join(" "));
       if (porAceptar.length && !aceptarAvisos) throw error(409, `Revisa esto antes de aprobar: ${porAceptar.join(" ")}`);
       tabla.atomico(() => {
