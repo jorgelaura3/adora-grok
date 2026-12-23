@@ -21,9 +21,9 @@ const parecidas = (a: string, b: string, margen: number) => {
 };
 
 /** Parejas [escrita, dicha] de la subsecuencia común más larga. */
-function emparejar(escritas: string[], dichas: string[]): [number, number][] {
+export function emparejar(escritas: string[], dichas: string[], margen = 0.25): [number, number][] {
   const n = escritas.length, m = dichas.length;
-  const igual = escritas.map((e) => dichas.map((d) => parecidas(e, d, 0.25)));
+  const igual = escritas.map((e) => dichas.map((d) => parecidas(e, d, margen)));
   const t = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
   for (let i = n - 1; i >= 0; i--)
     for (let j = m - 1; j >= 0; j--)

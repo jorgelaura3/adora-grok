@@ -19,11 +19,12 @@ const PEDIDOS: Record<string, PedidoMotor> = {
   voz: { kind: "voice", prompt: "Prepara tu batido donde quieras, en menos de un minuto.", language: "es", voice: "cercano" },
   musica: { kind: "music", prompt: "Pop alegre e instrumental para un anuncio de cocina", seconds: 15 },
 };
-const USO = `Uso: npm run probar-motor -- [--motor grokbot] [--tipo ${Object.keys(PEDIDOS).join("|")}] [--prompt "…"]
-Sin --tipo hace un pedido de cada tipo. Sin --motor usa la variable MOTOR.`;
+const USO = `Uso: npm run probar-motor -- [--motor grokbot] [--tipo ${Object.keys(PEDIDOS).join("|")}] [--prompt "…"] [--solo-costo]
+Sin --tipo hace un pedido de cada tipo. Sin --motor usa la variable MOTOR.
+Con --solo-costo muestra el costo estimado y no pide nada.`;
 
 function leerArgumentos() {
-  const { values } = parseArgs({ options: { motor: { type: "string" }, tipo: { type: "string" }, prompt: { type: "string" }, help: { type: "boolean", short: "h" } } });
+  const { values } = parseArgs({ options: { motor: { type: "string" }, tipo: { type: "string" }, prompt: { type: "string" }, "solo-costo": { type: "boolean" }, help: { type: "boolean", short: "h" } } });
   const tipo = values.tipo?.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   if (tipo !== undefined && !Object.hasOwn(PEDIDOS, tipo)) throw new Error(`Tipo desconocido: ${values.tipo}`);
   return { ...values, tipos: tipo ? [tipo] : Object.keys(PEDIDOS) };
@@ -53,6 +54,9 @@ async function main() {
       const pedido = { ...PEDIDOS[tipo]!, ...(args.prompt && { prompt: args.prompt }) };
       const inicio = Date.now();
       try {
+        const usd = studio.engines.resolve(pedido.kind, motor).costo?.(pedido) ?? null;
+        console.log(`${tipo}: costo estimado ${usd === null ? "desconocido" : `${usd} USD`}`);
+        if (args["solo-costo"]) continue;
         console.log(`${tipo}: pidiendo a ${motor}…`);
         const r = await studio.engines.run(pedido, { motor, onStart: (id) => console.log(`  pedido    ${id}`) });
         console.log(`  listo en  ${Math.round((Date.now() - inicio) / 1000)} s`);
