@@ -15,6 +15,14 @@ export interface EscenaVisual {
   audio?: boolean;
   /** `label` de quienes salen. Sin esto salen todas. */
   personas?: string[];
+  /** Cómo suena quien habla (timbre y acento). Igual en todas sus escenas, para que la voz no cambie entre clips. */
+  tono?: string;
+  /** Lo que muestra la imagen inicial, si no es lo mismo que `queSeVe`. */
+  fotograma?: string;
+  /** Número de otra escena cuya imagen inicial se usa también aquí, p. ej. el mismo plano de un estudio. */
+  imagenDe?: number;
+  /** Imagen inicial ya encargada en otro pedido del mismo grupo: se anima esa y no se crea otra. */
+  imagenJobId?: string;
 }
 export interface ProductoVisual { nombre: string; descripcion: string; fotos: string[] }
 export interface PersonaVisual { label: string; descripcion: string; keys: string[] }
@@ -27,6 +35,8 @@ export interface PedidoEscenas {
   estiloVisual: string;
   producto: ProductoVisual;
   personas?: PersonaVisual[];
+  /** Sin fotos, una escena fija el aspecto del producto para las demás. Con true no se hace: no hay un objeto que repetir. */
+  sinReferencia?: boolean;
   aspecto: Aspecto;
   motor?: string;
   dependsOn?: string[];
@@ -65,6 +75,11 @@ export interface CargaClip extends CargaComun {
   imagenJobId: string;
   /** Clip de la misma imagen: si la voz nueva pide los mismos segundos, se aprovecha en vez de generar otro. */
   anteriorJobId?: string;
+}
+export interface EstadoClip {
+  externalId?: string;
+  /** Por qué no sirvieron las entregas anteriores. */
+  rechazos?: string[];
 }
 
 /** `puntaje` es null si no se pudo revisar. */

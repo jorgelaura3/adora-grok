@@ -50,7 +50,8 @@ export interface Cola {
   enqueue(job: NuevoTrabajo): Trabajo;
   get(id: string): Trabajo | null;
   group(groupId: string): Trabajo[];
-  cancelGroup(groupId: string): void;
+  /** Con `ids`, solo esos trabajos y los que dependen de ellos. */
+  cancelGroup(groupId: string, ids?: string[]): void;
   retry(id: string): void;
   /** Espera a que el grupo quede sin trabajos activos. */
   idle(groupId: string, timeoutMs?: number): Promise<Trabajo[]>;

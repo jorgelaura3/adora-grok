@@ -19,6 +19,7 @@ const fichaPersonas = (personas: PersonaVisual[]) =>
   personas.length ? `PERSONAS:\n${personas.map((p) => `- Persona ${p.label}: ${p.descripcion}`).join("\n")}` : "";
 
 const unir = (...partes: string[]) => partes.filter(Boolean).join("\n\n");
+const entradasPersonas = (personas: PersonaVisual[]) => personas.flatMap((p) => p.keys.map((key): Entrada => ({ role: "person", key, label: p.label })));
 const entradasProducto = (keys: string[]): Entrada[] => keys.map((key) => ({ role: "product", key }));
 
 export function pedidoImagen(c: CargaImagen, fotos: string[], correcciones: string[]): PedidoImagen {
@@ -34,21 +35,28 @@ export function pedidoImagen(c: CargaImagen, fotos: string[], correcciones: stri
       fichaPersonas(c.personas),
       c.personas.length ? "Cada persona conserva la cara, el pelo y el cuerpo de sus imágenes adjuntas." : "",
       "Un solo plano, con objetos posibles y manos correctas. Sin texto, subtítulos, logotipos añadidos ni marcas de agua.",
-      correcciones.length ? `CORRIGE lo que falló antes:\n${correcciones.map((m) => `- ${m}`).join("\n")}` : "",
+      corregir(correcciones),
     ),
     inputs: [
       ...entradasProducto(fotos),
-      ...c.personas.flatMap((p) => p.keys.map((key): Entrada => ({ role: "person", key, label: p.label }))),
+      ...entradasPersonas(c.personas),
     ],
   };
 }
 
-export function pedidoClip(c: CargaClip, imagen: string, fotos: string[], segundosVoz: number): PedidoVideo {
+const corregir = (motivos: string[]) => (motivos.length ? `CORRIGE lo que falló antes:\n${motivos.map((m) => `- ${m}`).join("\n")}` : "");
+
+export function pedidoClip(c: CargaClip, imagen: string, fotos: string[], segundosVoz: number, rechazos: string[] = []): PedidoVideo {
   const { escena } = c;
   const { speech } = escena;
   const audio = escena.audio ?? !!speech;
+  const oyentes = c.personas.map((p) => p.label).filter((l) => speech?.speaker && l !== speech.speaker);
   const habla = speech
-    ? `${speech.speaker ? `La persona ${speech.speaker}` : "La persona"} habla con gestos naturales y los labios sincronizados.`
+    ? [
+      `${speech.speaker ? `La persona ${speech.speaker}` : "La persona"} habla con gestos naturales y los labios sincronizados.`,
+      escena.tono && `Su voz: ${escena.tono}`,
+      ...oyentes.map((l) => `La persona ${l} escucha y reacciona con la boca cerrada: no dice nada.`),
+    ].filter(Boolean).join(" ")
     : "Nadie habla ni mueve los labios como si hablara.";
   return {
     kind: "video",
@@ -64,9 +72,11 @@ export function pedidoClip(c: CargaClip, imagen: string, fotos: string[], segund
       habla,
       fichaProducto(c.producto),
       fichaPersonas(c.personas),
+      c.personas.length ? "Cada persona conserva en todo el clip la cara, el pelo y el cuerpo de sus imágenes adjuntas; la imagen inicial manda sobre la ropa, el lugar y el encuadre." : "",
       "Movimiento coherente con el estilo y con la escena; nada se deforma sin motivo. No aparecen objetos, manos ni personas que no estén en la escena. Sin texto ni subtítulos.",
+      corregir(rechazos),
     ),
-    inputs: [{ role: "first_frame", key: imagen }, ...entradasProducto(fotos.filter((f) => f !== imagen))],
+    inputs: [{ role: "first_frame", key: imagen }, ...entradasProducto(fotos.filter((f) => f !== imagen)), ...entradasPersonas(c.personas)],
   };
 }
 

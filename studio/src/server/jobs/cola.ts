@@ -201,8 +201,8 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
       return f ? aTrabajo(f) : null;
     },
     group: (groupId) => q.porGrupo.all(groupId).map(aTrabajo),
-    cancelGroup(groupId) {
-      const ids = q.abiertos.all(groupId).map((f) => f.id as string);
+    cancelGroup(groupId, solo) {
+      const ids = q.abiertos.all(groupId).map((f) => f.id as string).filter((id) => solo?.includes(id) ?? true);
       atomico(() => {
         for (const id of ids) q.cancelar.run("Cancelado", 0, ahora(), id);
         for (const id of ids) arrastrar(id);
