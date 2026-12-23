@@ -1,7 +1,8 @@
 // ¿Lo que el motor dice haber leído es el guion? Los deslices de transcripción se toleran; frases de más o de menos, no.
 import { letras } from "./texto.ts";
 
-const CIFRA = /\d|^(un[oa]?s?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci\p{L}+|veint\p{L}+|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|cient\p{L}+|\p{L}+cient[oa]s|quinient[oa]s|mil|mill\p{L}+|punto|coma|sol(es)?|pesos?|dolar(es)?|euros?|bolivianos?|centavos?|centimos?|usd)$/u;
+/** Partes de una cifra o de un precio, en minúsculas y sin tildes. */
+export const CIFRA = /\d|^(un[oa]?s?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci\p{L}+|veint\p{L}+|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|cient\p{L}+|\p{L}+cient[oa]s|quinient[oa]s|mil|mill\p{L}+|punto|coma|sol(es)?|pesos?|dolar(es)?|euros?|bolivianos?|centavos?|centimos?|usd)$/u;
 /** Palabras seguidas de más o de menos desde las que ya no es un desliz. */
 const TOPE = 3;
 
