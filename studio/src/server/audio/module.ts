@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,11 +6,11 @@ import { ErrorDefinitivo, type Ctx, type Modulo } from "../contracts.ts";
 import { tipoPorClave } from "../storage/claves.ts";
 import { crearMusica, generarMusica, NuevaPista, type PedidoMusicaFondo, type Pista } from "./musica.ts";
 import { normalizarArchivo } from "./sonido.ts";
-import { narracion, pedidoVoz, vozEscena, type PedidoNarracion, type PedidoVozEscena } from "./voz.ts";
+import { narracion, pedidoVoz, TABLA_PARTES, vozEscena, type PedidoNarracion, type PedidoVozEscena } from "./voz.ts";
 
 export type { AudioVoz, ResultadoNarracion } from "./voz.ts";
 
-/** La misma `clave` dentro del grupo devuelve el mismo trabajo. */
+/** La misma `clave` con el mismo contenido devuelve el mismo trabajo; si cambia el texto, es otro. */
 interface Encolar { groupId: string; clave: string; dependsOn?: string[] }
 
 export interface ServicioAudio {
@@ -30,7 +31,7 @@ declare module "../contracts.ts" { interface Servicios { audio: ServicioAudio } 
 export function crearAudio(ctx: Ctx, carpetaMusica?: string): ServicioAudio & { musica: ReturnType<typeof crearMusica> } {
   const musica = crearMusica(ctx, carpetaMusica);
   const encolar = (type: string, { groupId, clave, dependsOn }: Encolar, payload: unknown) =>
-    ctx.queue.enqueue({ type, groupId, key: `${type}:${groupId}:${clave}`, payload, dependsOn }).id;
+    ctx.queue.enqueue({ type, groupId, key: `${type}:${groupId}:${clave}:${createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 16)}`, payload, dependsOn }).id;
   return {
     musica,
     encolarNarracion(p) {
@@ -70,7 +71,7 @@ export function crearAudio(ctx: Ctx, carpetaMusica?: string): ServicioAudio & { 
 export default {
   name: "audio",
   order: 10,
-  schema: "CREATE TABLE IF NOT EXISTS musica (key TEXT PRIMARY KEY, nombre TEXT NOT NULL);",
+  schema: `CREATE TABLE IF NOT EXISTS musica (key TEXT PRIMARY KEY, nombre TEXT NOT NULL); ${TABLA_PARTES}`,
   setup(ctx) {
     const audio = crearAudio(ctx);
     ctx.services.audio = audio;
@@ -80,7 +81,7 @@ export default {
     ctx.app.get("/api/musica", (c) => c.json(audio.listarMusica()));
     ctx.app.post("/api/musica", async (c) => {
       const pista = await audio.musica.agregar(NuevaPista.parse(await c.req.json()));
-      return pista ? c.json(pista, 201) : c.json({ error: "Sube primero un audio MP3, WAV o M4A" }, 400);
+      return pista ? c.json(pista, 201) : c.json({ error: "No se pudo leer el audio. Sube un MP3, WAV o M4A con sonido" }, 400);
     });
   },
 } satisfies Modulo;
