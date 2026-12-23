@@ -41,8 +41,8 @@ export interface Opcion {
   /** Único en todo el avatar: la segunda ronda sigue la cuenta. */
   numero: number;
   key: string;
-  /** De 0 a 10; null si no se pudo puntuar. */
-  puntaje: number | null;
+  /** De 0 a 10. */
+  puntaje: number;
   motivo: string;
   recomendada: boolean;
   /** Cómo se ve la persona, para repetirla en las escenas. */
@@ -75,8 +75,10 @@ export interface Avatares {
   crear(pedido: z.input<typeof PedidoAvatar>): Promise<{ id: string; jobId: string }>;
   obtener(id: string): Avatar;
   otras(id: string, nota?: string): { jobId: string };
-  /** Repetirlo con una opción cuya preparación falló la reintenta. */
+  /** 409 si la opción no pasó la revisión. Repetirlo con una cuya preparación falló la reintenta. */
   elegir(id: string, opcion: number): { jobId: string };
+  /** Repite lo último que falló; si las imágenes ya estaban hechas, solo su revisión. */
+  reintentar(id: string): { jobId: string };
   /** Personas listas para usar, primero las más nuevas. */
   listar(): AvatarGuardado[];
   /** Lista para `escenas.encolar`. `label` reemplaza la etiqueta guardada. */
@@ -94,9 +96,13 @@ export interface CargaRonda {
   anteriores: { opcion: number; descripcion: string }[];
   primera: number;
 }
-export interface ResultadoRonda { opciones: Opcion[]; avisos: string[] }
+/**
+ * `opciones` solo trae las que aprobó la revisión, que es también el control de mayoría de edad.
+ * Un veredicto en contra es un resultado con `error`, no un fallo: así no se puede volver a tirar los dados.
+ */
+export interface ResultadoRonda { opciones: Opcion[]; descartadas: { numero: number; motivo: string }[]; avisos: string[]; error?: string }
 export interface CargaReferencias { pedido: PedidoAvatar; opcion: Opcion }
-/** La primera es la opción elegida, de frente. */
-export interface ResultadoReferencias { keys: string[]; descripcion: string; avisos: string[] }
+/** La primera es la opción elegida, de frente. Vacío, con `error`, si parece menor de edad. */
+export interface ResultadoReferencias { keys: string[]; descripcion: string; avisos: string[]; error?: string }
 
 declare module "../../contracts.ts" { interface Servicios { avatares: Avatares } }

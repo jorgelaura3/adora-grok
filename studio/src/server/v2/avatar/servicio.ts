@@ -16,10 +16,12 @@ export const ESQUEMA = `CREATE TABLE IF NOT EXISTS avatares (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   id TEXT NOT NULL UNIQUE, pedido TEXT NOT NULL,
   consentimiento_en TEXT, elegida INTEGER, created_at TEXT NOT NULL
-);`;
+);
+CREATE TABLE IF NOT EXISTS avatar_imagenes (trabajo_id TEXT PRIMARY KEY, estado TEXT NOT NULL);`;
 
 const activo = (t?: Trabajo) => t?.status === "pendiente" || t?.status === "corriendo";
 const detenido = (t?: Trabajo) => t?.status === "fallido" || t?.status === "cancelado";
+const errorDe = (t: Trabajo) => (detenido(t) ? t.error : (t.result as { error?: string } | null)?.error ?? null);
 const error = (status: 400 | 404 | 409, message: string) => new HTTPException(status, { message });
 
 export function crearAvatares(ctx: Ctx): Avatares {
@@ -49,20 +51,20 @@ export function crearAvatares(ctx: Ctx): Avatares {
     const trabajos = queue.group(grupoDe(id));
     const pedido = JSON.parse(f.pedido as string) as PedidoAvatar;
     const elegida = f.elegida as number | null;
+    const preparaciones = trabajos.filter((t) => t.type === TIPO_REFERENCIAS) as Trabajo<CargaReferencias, ResultadoReferencias>[];
     return {
       pedido, elegida, consentimientoEn: f.consentimiento_en as string | null, creadoEn: f.created_at as string,
       rondas: trabajos.filter((t) => t.type === TIPO_RONDA) as Trabajo<CargaRonda, ResultadoRonda>[],
-      preparacion: trabajos.find((t) => t.type === TIPO_REFERENCIAS && (t.payload as CargaReferencias).opcion.numero === elegida) as
-        Trabajo<CargaReferencias, ResultadoReferencias> | undefined,
+      preparaciones, preparacion: preparaciones.find((t) => t.payload.opcion.numero === elegida),
     };
   }
 
   function ver(id: string): Avatar {
     const { pedido, elegida, consentimientoEn, creadoEn, rondas: trabajos, preparacion } = leer(id);
     const ultima = trabajos.at(-1)!;
-    const conOpciones = trabajos.findLast((t) => t.result);
+    const conOpciones = trabajos.findLast((t) => t.result?.opciones.length);
     const actual = preparacion && !activo(ultima) ? preparacion : ultima;
-    const estado = activo(ultima) ? "creando" : activo(preparacion) ? "preparando" : preparacion?.result ? "listo"
+    const estado = activo(ultima) ? "creando" : activo(preparacion) ? "preparando" : preparacion?.result?.keys.length ? "listo"
       : preparacion || !conOpciones ? "fallido" : "opciones";
     const elegidaVista = trabajos.flatMap((t) => t.result?.opciones ?? []).find((o) => o.numero === elegida);
     return {
@@ -71,11 +73,11 @@ export function crearAvatares(ctx: Ctx): Avatares {
       origen: pedido.fotosPropias.length ? "propias" : pedido.fotoInspiracion ? "inspiracion" : "descripcion",
       etapa: activo(actual) ? actual.stage : "", progreso: activo(actual) ? actual.progress : 1,
       // Entre intentos la cola guarda el último error; aquí solo interesa el definitivo.
-      error: detenido(actual) ? actual.error : null,
+      error: errorDe(actual),
       avisos: [...trabajos, ...(preparacion ? [preparacion] : [])].flatMap((t) => t.result?.avisos ?? []),
       rondas: trabajos.map((t, i) => ({
-        numero: i + 1, nota: t.payload.nota, estado: activo(t) ? "creando" : t.result ? "lista" : "fallida",
-        error: detenido(t) ? t.error : null, opciones: t.result?.opciones ?? [],
+        numero: i + 1, nota: t.payload.nota, estado: activo(t) ? "creando" : t.result?.opciones.length ? "lista" : "fallida",
+        error: errorDe(t), opciones: t.result?.opciones ?? [],
       })),
       recomendada: conOpciones?.result?.opciones.find((o) => o.recomendada)?.numero ?? null,
       descripcion: preparacion?.result?.descripcion ?? elegidaVista?.descripcion ?? pedido.descripcion,
@@ -114,15 +116,21 @@ export function crearAvatares(ctx: Ctx): Avatares {
       const { pedido, rondas, preparacion } = leer(id);
       if (activo(rondas.at(-1))) throw error(409, "Todavía se están creando opciones");
       if (activo(preparacion)) throw error(409, "Todavía se está preparando a la persona elegida");
-      const anteriores = rondas.flatMap((t) => t.result?.opciones ?? []).filter((o) => o.puntaje !== null)
+      const anteriores = rondas.flatMap((t) => t.result?.opciones ?? [])
         .map((o) => ({ opcion: o.numero, descripcion: o.descripcion }));
       return encolarRonda(id, rondas.length + 1, { pedido, nota, notas: [...rondas.at(-1)!.payload.notas, nota].filter(Boolean), anteriores });
     },
     elegir(id, numero) {
-      const { pedido, rondas } = leer(id);
+      const { pedido, rondas, preparaciones } = leer(id);
       if (activo(rondas.at(-1))) throw error(409, "Todavía se están creando opciones");
       const opcion = rondas.flatMap((t) => t.result?.opciones ?? []).find((o) => o.numero === numero);
-      if (!opcion) throw error(400, `No existe la opción ${numero}`);
+      if (!opcion) {
+        if (!(numero >= 1 && numero <= rondas.length * POR_RONDA)) throw error(400, `No existe la opción ${numero}`);
+        const descarte = rondas.flatMap((t) => t.result?.descartadas ?? []).find((d) => d.numero === numero);
+        throw error(409, `La opción ${numero} no se puede elegir porque ${descarte?.motivo ?? "no llegó a revisarse"}`);
+      }
+      const veredicto = preparaciones.find((t) => t.payload.opcion.numero === numero)?.result?.error;
+      if (veredicto) throw error(409, veredicto);
       const payload: CargaReferencias = { pedido, opcion };
       return atomico(() => {
         q.elegir.run(numero, id);
@@ -130,6 +138,15 @@ export function crearAvatares(ctx: Ctx): Avatares {
         if (detenido(t)) queue.retry(t.id);
         return { jobId: t.id };
       });
+    },
+    reintentar(id) {
+      const { rondas, preparacion } = leer(id);
+      const posibles = [rondas.at(-1), preparacion].filter((t) => !!t);
+      if (posibles.some(activo)) throw error(409, "Todavía se está trabajando en esta persona");
+      const [ultimo] = posibles.filter(detenido).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      if (!ultimo) throw error(409, "No hay nada que reintentar. Pide otras opciones o elige una");
+      queue.retry(ultimo.id);
+      return { jobId: ultimo.id };
     },
     listar: () => q.elegidos.all().map((f) => ver(f.id as string)).filter((a) => a.referencias.length)
       .map(({ id, nombre, etiqueta, origen, descripcion, referencias, creadoEn }) => ({ id, nombre, etiqueta, origen, descripcion, referencias, creadoEn })),

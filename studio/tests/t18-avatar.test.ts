@@ -196,6 +196,10 @@ it("una opción fallida o descartada no pierde las demás, y avisa", async () =>
   expect(opciones(a).map((o) => [o.numero, o.puntaje, o.recomendada])).toEqual([[1, 7, false], [4, 8, true]]);
   expect(a.avisos).toEqual([expect.stringMatching(/^La opción 2 no se pudo crear/), expect.stringMatching(/^La opción 3 se descartó porque parece menor/)]);
   expect(s.pedidos).toHaveLength(5);
+  for (const [opcion, motivo] of [[2, "no llegó a revisarse"], [3, "parece menor de edad"]] as const) {
+    const r = await s.json(`/api/avatares/${a.id}/elegir`, { opcion });
+    expect([r.status, JSON.stringify(await r.json())]).toEqual([409, expect.stringContaining(motivo)]);
+  }
 });
 
 it("un fallo pasajero repite solo la opción que falló", async () => {
@@ -217,16 +221,75 @@ it("falla solo si ninguna sirve, y se pueden pedir otras", async () => {
   expect(await s.esperar(id)).toMatchObject({ estado: "opciones", error: null, recomendada: 6 });
 
   responder(TAREA_PUNTAJE, puntuar([1, 9, "menor"], [2, 9, "menor"], [3, 9, "menor"], [4, 9, "menor"]));
-  expect(await s.esperar(await s.crear())).toMatchObject({ estado: "fallido", error: expect.stringContaining("menor de edad") });
+  const menor = await s.crear();
+  expect(await s.esperar(menor)).toMatchObject({ estado: "fallido", rondas: [{ estado: "fallida" }], error: expect.stringContaining("personas adultas") });
+  // El veredicto no se repite hasta que salga bien.
+  expect((await s.json(`/api/avatares/${menor}/reintentar`, {})).status).toBe(409);
+  expect((await s.json(`/api/avatares/${menor}/elegir`, { opcion: 1 })).status).toBe(409);
 });
 
-it("si no se puede puntuar, entrega las opciones con un aviso", async () => {
+it.each(["definitivo", "temporal"])("sin revisión no hay opciones (fallo %s); reintentar repite solo la revisión, también tras un reinicio", async (fallo) => {
+  const dir = mkdtempSync(join(tmpdir(), "avatar-"));
+  try {
+    const s = await montar(dir);
+    s.espia.antes = (p) => (p.kind === "text" ? `mock-fallo-${fallo}-x` : undefined);
+    s.start();
+    const id = await s.crear();
+    expect(await s.esperar(id)).toMatchObject({
+      estado: "fallido", recomendada: null, error: expect.stringContaining("No se pudieron revisar"), rondas: [{ estado: "fallida", opciones: [] }],
+    });
+    expect((await s.json(`/api/avatares/${id}/elegir`, { opcion: 1 })).status).toBe(409);
+    expect(s.de("image")).toHaveLength(4);
+    await s.cerrar();
+
+    const b = await montar(dir);
+    b.start();
+    expect((await b.json(`/api/avatares/${id}/reintentar`, {})).status).toBe(202);
+    const a = await b.esperar(id);
+    expect(a).toMatchObject({ estado: "opciones", error: null, recomendada: 2 });
+    expect(b.pedidos.map((p) => p.kind)).toEqual(["text"]);
+    expect(b.pedidos[0]!.inputs!.map((i) => i.key)).toEqual(opciones(a).map((o) => o.key));
+    expect((await b.json(`/api/avatares/${id}/reintentar`, {})).status).toBe(409);
+    await b.cerrar();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+it("una opción que la revisión se saltó no se puede elegir", async () => {
   const s = await montar();
-  s.espia.antes = (p) => (p.kind === "text" ? "mock-fallo-definitivo-x" : undefined);
+  responder(TAREA_PUNTAJE, puntuar([1, 7], [2, 8], [3, 6]));
   s.start();
   const a = await s.esperar(await s.crear());
-  expect(opciones(a).map((o) => [o.puntaje, o.recomendada])).toEqual([[null, true], [null, false], [null, false], [null, false]]);
-  expect(a.avisos).toEqual([expect.stringContaining("No se pudieron puntuar")]);
+  expect(opciones(a).map((o) => o.numero)).toEqual([1, 2, 3]);
+  expect(a.avisos).toEqual(["La opción 4 se descartó porque no se pudo revisar"]);
+  expect((await s.json(`/api/avatares/${a.id}/elegir`, { opcion: 4 })).status).toBe(409);
+});
+
+it("sin comprobar las referencias no queda lista; reintentar repite solo la comprobación", async () => {
+  const s = await montar();
+  s.espia.antes = (p) => (p.prompt.startsWith(TAREA_COMPROBAR) ? "mock-fallo-definitivo-x" : undefined);
+  s.start();
+  const a = await s.lista();
+  expect(a).toMatchObject({ estado: "fallido", referencias: [], error: expect.stringContaining("No se pudieron revisar") });
+  expect(s.servicio.listar()).toEqual([]);
+  expect(() => s.servicio.persona(a.id)).toThrow("aún no está lista");
+  s.espia.antes = undefined;
+  await s.json(`/api/avatares/${a.id}/reintentar`, {});
+  expect(await s.esperar(a.id)).toMatchObject({ estado: "listo", error: null, referencias: [{}, {}, {}] });
+  expect(s.de("image")).toHaveLength(6);
+});
+
+it("si falla la comprobación de una vista corregida, tampoco queda lista ni se rehace la imagen", async () => {
+  const s = await montar();
+  let veces = 0;
+  responder(TAREA_COMPROBAR, () => comprobar(veces++ ? [] : ["tres_cuartos"]));
+  s.espia.antes = (p) => (p.prompt.startsWith(TAREA_COMPROBAR) && veces === 1 ? "mock-fallo-definitivo-x" : undefined);
+  s.start();
+  const a = await s.lista();
+  expect(a).toMatchObject({ estado: "fallido", referencias: [] });
+  s.espia.antes = undefined;
+  s.servicio.elegir(a.id, a.elegida!);
+  expect(await s.esperar(a.id)).toMatchObject({ estado: "listo", avisos: [], referencias: [{}, {}, {}] });
+  expect(s.de("image")).toHaveLength(7);
 });
 
 it("una referencia que es otra persona se rehace una vez; si sigue mal, se quita", async () => {
@@ -241,7 +304,7 @@ it("una referencia que es otra persona se rehace una vez; si sigue mal, se quita
   expect(s.de("image")[6]!.prompt).toContain("La nariz es otra");
 });
 
-it("si las referencias fallan se puede elegir otra vez", async () => {
+it("si las referencias parecen de un menor, esa opción ya no se puede elegir pero otra sí", async () => {
   const s = await montar();
   s.start();
   const quitar = registrarRespuestaMock((p) => p.prompt.startsWith(TAREA_COMPROBAR), () => comprobar([], false));
@@ -249,8 +312,10 @@ it("si las referencias fallan se puede elegir otra vez", async () => {
   quitar();
   expect(a).toMatchObject({ estado: "fallido", referencias: [], error: expect.stringContaining("menor de edad") });
   expect(() => s.servicio.persona(a.id)).toThrow("aún no está lista");
-  await s.json(`/api/avatares/${a.id}/elegir`, { opcion: 2 });
-  expect(await s.esperar(a.id)).toMatchObject({ estado: "listo", error: null });
+  expect((await s.json(`/api/avatares/${a.id}/reintentar`, {})).status).toBe(409);
+  expect((await s.json(`/api/avatares/${a.id}/elegir`, { opcion: 2 })).status).toBe(409);
+  await s.json(`/api/avatares/${a.id}/elegir`, { opcion: 3 });
+  expect(await s.esperar(a.id)).toMatchObject({ estado: "listo", elegida: 3, error: null });
 });
 
 it("un reinicio conserva las imágenes terminadas y retoma la que estaba en curso", async () => {

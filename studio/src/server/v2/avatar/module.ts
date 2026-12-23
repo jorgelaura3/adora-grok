@@ -22,6 +22,11 @@ export default {
       s.otras(id, PedidoOtras.parse(await c.req.json()).nota);
       return c.json(s.obtener(id), 202);
     });
+    ctx.app.post("/api/avatares/:id/reintentar", (c) => {
+      const id = c.req.param("id");
+      s.reintentar(id);
+      return c.json(s.obtener(id), 202);
+    });
     ctx.app.post("/api/avatares/:id/elegir", async (c) => {
       const id = c.req.param("id");
       s.elegir(id, PedidoElegir.parse(await c.req.json()).opcion);
