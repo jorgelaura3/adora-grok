@@ -141,7 +141,7 @@ export function crearProductorPersonas(ctx: Ctx): ProductorFormato {
       const minimo = imagenes + clips + voces + revisiones;
       // Si el audio no se puede cortar con seguridad, cada parte se pide aparte además de la narración completa.
       const sueltas = narraciones.reduce((n, { partes }) => n + (partes.length > 1 ? partes.length : 0), 0);
-      return { imagenes, clips, voces, revisiones, minimo, maximo: minimo + sueltas + (revisa ? 2 * imagenes * (ctx.services.maxCorreccionesImagen ?? 0) : 0) };
+      return { imagenes, clips, voces, revisiones, segundosClips: visuales.map((v) => v.segundos ?? 0), minimo, maximo: minimo + sueltas + (revisa ? 2 * imagenes * (ctx.services.maxCorreccionesImagen ?? 0) : 0) };
     },
     producir(p) {
       const { proyecto: { id: groupId, datos, motor }, prefijo, guion } = p;

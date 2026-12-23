@@ -1,13 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
 import { AssetKey, MAX_VIDEOS_POR_PEDIDO, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
-import type { Ctx } from "../contracts.ts";
+import { ErrorDefinitivo, type Ctx, type Trabajo } from "../contracts.ts";
+import { TEXTO } from "../costs/prever.ts";
+import type { Previsto } from "../costs/tipos.ts";
+import { motorPorDefecto } from "../engines/registry.ts";
 import type { Tabla } from "./tabla.ts";
 import { TIPO_CLIP, TIPO_IMAGEN } from "../scenes/servicio.ts";
 import type { CargaClip } from "../scenes/tipos.ts";
 import { conTiempos } from "../script/revision.ts";
-import { TIPO_GUION, type CargaGuion, type Estimacion, type FilaVideo, type VistaVideo } from "./tipos.ts";
-import { dicho, encolarMontaje, seDice } from "./trabajos.ts";
+import { guionSupuesto } from "./supuesto.ts";
+import { TIPO_GUION, type CargaGuion, type Estimacion, type EstimacionPedido, type FilaVideo, type VistaVideo } from "./tipos.ts";
+import { dicho, encolarMontaje, seDice, type EncolarPiezas } from "./trabajos.ts";
 import { TIPO_CANCION } from "../music/module.ts";
 import { actuales, estadoDe, ver } from "./vista.ts";
 
@@ -16,6 +20,8 @@ export type FiltroVideos = (typeof FILTROS)[number];
 
 export interface ServicioVideos {
   crear(pedido: PedidoV1): Promise<{ lote: string; videos: Pick<VistaVideo, "id" | "estado">[] }>;
+  /** Lo que costaría ese pedido, sin crearlo. Falla por lo mismo que `crear`. */
+  estimarPedido(pedido: PedidoV1): Promise<EstimacionPedido>;
   ver(id: string): VistaVideo;
   deLote(lote: string): VistaVideo[];
   /** Los más nuevos primero; `siguiente` se pasa como `antes` para seguir. */
@@ -34,7 +40,7 @@ export interface ServicioVideos {
 
 const error = (status: 400 | 404 | 409, message: string) => new HTTPException(status, { message });
 
-export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
+export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas): ServicioVideos {
   const buscar = (id: string): FilaVideo => {
     const v = tabla.get(id);
     if (!v) throw error(404, "No existe ese video");
@@ -66,6 +72,11 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
       try { ctx.engines.resolve(kind, motor); } catch (e) { throw error(400, (e as Error).message); }
   }
 
+  function costoDe(trabajos: Trabajo[]) {
+    try { return ctx.services.costos.calcular(ctx.services.costos.prever(trabajos)); }
+    catch (e) { throw e instanceof ErrorDefinitivo ? error(409, e.message) : e; }
+  }
+
   /** En el orden de las etapas: lo que depende de otro paso revive con él. */
   function revivir(id: string) {
     for (const t of Object.values(actuales(ctx, id).porEtapa).flat()) ctx.queue.retry(t.id);
@@ -88,7 +99,9 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
 
   const servicio: ServicioVideos = {
     async crear(pedido) {
-      const { brief, motor, pedidoId } = pedido;
+      const { brief, pedidoId } = pedido;
+      // Se guarda siempre: cambiar después el motor por defecto no cambia los videos ya creados.
+      const motor = pedido.motor || motorPorDefecto(ctx.config.env);
       const yaCreado = () => {
         const previos = pedidoId ? tabla.delPedido(pedidoId) : [];
         return previos.length ? { lote: previos[0]!.lote, videos: previos.map((v) => ({ id: v.id, estado: ver(ctx, tabla, v).estado })) } : null;
@@ -110,6 +123,26 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
         });
         return { lote, videos };
       });
+    },
+    async estimarPedido(pedido) {
+      await comprobar(pedido);
+      const { brief, carrito, motor } = pedido;
+      const previstos: Previsto[] = [];
+      for (const item of carrito) {
+        const ajeno = item.referencia ? await ctx.services.referencias.paraGuion(item.referencia, brief) : undefined;
+        const veces = item.angulos.length || item.cantidad;
+        // Las copias y los ángulos cambian lo que se dice, no cuánto se pide.
+        const uno = tabla.ensayar(() => {
+          const id = randomUUID();
+          tabla.crear(id, id, { brief, motor, item, toma: 0, tomas: 1 });
+          const { tipoEscena } = { ...ctx.services.catalogo.tematica(item.tematica), ...(ajeno && { tipoEscena: ajeno.referencia.tipoEscena }) };
+          encolarPiezas(tabla.get(id)!, guionSupuesto(item, tipoEscena, ajeno?.segundosPorEscena), "-");
+          return ctx.services.costos.prever(ctx.queue.group(id));
+        });
+        // Un guion con defectos se pide corregir una vez.
+        for (const p of [{ motor, pedido: TEXTO, minimo: 1, maximo: 2 }, ...uno]) previstos.push({ ...p, minimo: p.minimo * veces, maximo: p.maximo * veces });
+      }
+      return { videos: separar(carrito).length, costo: ctx.services.costos.calcular(previstos) };
     },
     ver: verId,
     deLote: (lote) => tabla.lote(lote).map((v) => ver(ctx, tabla, v)),
@@ -217,6 +250,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
         const conRevision = !!ctx.services.revisorImagen;
         const maximo = imagenes * (conRevision ? 2 : 1) + clips.length + de("voz.escena", "voz.narracion").length;
         return {
+          costo: costoDe([...nuevos.values()]),
           minimo: maximo - clips.filter((c) => c.anteriorJobId).length, maximo, puedeCorregir: conRevision && imagenes > 0,
           escenas: clips.map((c) => ({
             numero: c.escena.numero, imagen: nuevos.has(c.imagenJobId), voz: !!c.escena.vozJobId && nuevos.has(c.escena.vozJobId), clip: !c.anteriorJobId,
@@ -229,6 +263,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
       tabla.atomico(() => { tabla.borrar(id); ctx.queue.cancelGroup(id); });
       // Los que estaban en marcha sueltan sus archivos antes de borrarlos.
       const trabajos = await ctx.queue.idle(id, 10_000).catch(() => ctx.queue.group(id));
+      ctx.services.costos.olvidar(id);
       const claves = trabajos.flatMap((t) => {
         if (t.type === "voz.narracion") return ctx.services.audio.archivosDe(t.id);
         const r = t.result as { key?: string; original?: string } | null;

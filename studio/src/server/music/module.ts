@@ -1,5 +1,4 @@
 import { ErrorDefinitivo, type Modulo } from "../contracts.ts";
-import { motorPorDefecto } from "../engines/registry.ts";
 import { generarCancion } from "./cancion.ts";
 import { crearDisponibilidad, TABLA } from "./disponibilidad.ts";
 import { pedidoMusica, type PedidoCancion } from "./pedido.ts";
@@ -28,7 +27,10 @@ export default {
     ctx.queue.register(TIPO_CANCION, generarCancion(ctx, disponibilidad));
     ctx.services.canciones = {
       comprobar(motor) { disponibilidad.comprobar(motor); },
-      permitir(motor) { disponibilidad.olvidar(motor || motorPorDefecto(ctx.config.env)); },
+      permitir(motor) {
+        // El que canta puede no ser el elegido. Si no hay quien cante, lo dirá el propio trabajo.
+        try { disponibilidad.olvidar(ctx.engines.resolve("music", motor).id); } catch { /* nada que olvidar */ }
+      },
       encolar({ groupId, clave, ...p }) {
         if (p.secciones.length < 2) throw new ErrorDefinitivo("La canción necesita al menos una escena y el cierre.");
         pedidoMusica(ctx, p);

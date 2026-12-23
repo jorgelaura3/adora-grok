@@ -79,6 +79,8 @@ export interface VistaProyecto {
   /** El primero sin aprobar; null si no queda ninguno. */
   actual: IdPaso | null;
   pasos: VistaPaso[];
+  /** Con el que se hace todo el proyecto. Falta en los que son anteriores a esta opción: usan el de por defecto. */
+  motor?: { id: string; nombre: string };
 }
 export type ResumenProyecto = Omit<VistaProyecto, "pasos"> & { estado: EstadoPaso | null };
 

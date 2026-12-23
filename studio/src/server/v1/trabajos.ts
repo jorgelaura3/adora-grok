@@ -109,7 +109,8 @@ export function encolarMontaje(ctx: Ctx, videoId: string, guion: Guion): Trabajo
   });
 }
 
-export function registrarTrabajos(ctx: Ctx, tabla: Tabla) {
+export type EncolarPiezas = (fila: FilaVideo, guion: Guion, estiloVisual: string) => void;
+export function registrarTrabajos(ctx: Ctx, tabla: Tabla): { encolarPiezas: EncolarPiezas } {
   const video = (id: string): FilaVideo => {
     const v = tabla.get(id);
     if (!v) throw new ErrorDefinitivo("El video ya no existe");
@@ -261,4 +262,6 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla) {
     if (!posteriores().some((t) => t.status === "listo")) tabla.guardarVideo(p.videoId, r.key, avisosAlDia(p.videoId, p.escenas));
     return r;
   }, { concurrency: 2 });
+
+  return { encolarPiezas };
 }

@@ -2,6 +2,7 @@
 //   ctx.services.produccion.registrar({ formatos: ["podcast"], producir })
 // El módulo que lo hace necesita `order` mayor que 21, que es el de producción.
 import type { Guion, VOCES } from "../../../shared/schemas.ts";
+import type { Costo } from "../../costs/tipos.ts";
 import type { NuevoTrabajo, Trabajo } from "../../contracts.ts";
 import type { EntradaMontaje } from "../../montage/montar.ts";
 import type { Proyecto } from "../projects/tipos.ts";
@@ -40,7 +41,7 @@ export interface VideoTerminado {
   entrada?: EntradaMontaje;
 }
 
-/** Pedidos al motor para un video. Cada uno es una ejecución de Grok Bot. */
+/** Pedidos a los motores para un video. */
 export interface Estimacion {
   imagenes: number; clips: number; voces: number;
   /** Revisiones de las imágenes. */
@@ -49,6 +50,8 @@ export interface Estimacion {
   minimo: number;
   /** Si la revisión hace corregir todas las imágenes y cada narración se repite por partes. No cuenta los reintentos por entregas que fallan o no sirven. */
   maximo: number;
+  /** Lo que dura cada clip, para calcular su precio. Sin esto se deduce de las escenas del guion. */
+  segundosClips?: number[];
 }
 
 export interface ProductorFormato {
@@ -111,6 +114,8 @@ export interface EstimacionProyecto {
   /** null si el formato no la calcula. */
   videos: { guionId: string; titulo: string; estimacion: Estimacion | null }[];
   minimo: number; maximo: number;
+  /** Los mismos pedidos por motor, con el dinero de los que cobran. */
+  costo: Costo;
 }
 
 export interface ServicioProduccion {
