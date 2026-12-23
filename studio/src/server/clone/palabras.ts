@@ -39,5 +39,11 @@ const DE_VENTA = new Set([...UNIDADES, ...NUMEROS.values(), ...lista(
 
 /** Un nombre de día, una moneda o un pago no hacen propia una frase de venta. */
 export const deVenta = (p: string) => DE_VENTA.has(p);
+/** Saludos, despedidas y lo que se pide en cualquier video. */
+const DE_CORTESIA = new Set(lista(`buenos buenas chicos chicas chico chica amigos amigas amiga todos todas saludo saludos abrazo abrazos besos beso adios chau chao bienvenidos bienvenidas canal nuevamente vemos vimos veremos proximo proxima
+  suscribanse suscribirte activa activen campana campanita like likes dale dales denle deja dejen dejame guarda guardalo guardala guarden etiqueta etiquetalo etiquetala menciona cuentame cuentanos cuentenme opinas opinan opinion pregunta preguntas pregunten preguntame respondo responde respondemos
+  espero esperamos guste gustado encantar encantado encanto encantara creer creeras crees creen creo existe existia sabia sorpresa sorprender atento atenta atentos bueno listo lista listos listas quedate mirar veras vean fijate escucha escuchen palabra compartelo compartela compartir reaccion historia tutorial
+  invito invitamos animate atrevete empieza empezar comienza comenzar empezamos comenzamos vamos queria quiero contarles contarte mostrarte mostrarles ensenarte ensenarles presento presentamos truco secreto consejo consejos tip tips aprende descarga descargalo solicita solicitalo elige compromiso`));
+export const deCortesia = (p: string) => DE_CORTESIA.has(p);
 /** No basta para decir que una frase es de alguien. */
 export const comun = (p: string) => ENLACES.has(p) || DE_VENTA.has(p);

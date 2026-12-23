@@ -4,6 +4,7 @@ import { z } from "zod";
 import { Guion } from "../../../shared/schemas.ts";
 import type { Ctx } from "../../contracts.ts";
 import { avisosDeGuion, conTiempos } from "../../script/revision.ts";
+import type { Parecido } from "../../clone/copias.ts";
 import { guiaDeReferencia } from "../trend/referencia.ts";
 import { agregado, comoTematica, conHechos, crearRevisor, medidas, seccionEstrategia, supuestosEnGuion } from "./contexto.ts";
 import { error } from "./errores.ts";
@@ -18,6 +19,10 @@ const normalizar = (g: Guion) => Guion.parse(conTiempos(Guion.parse({
 })));
 const textos = ({ titulo, angulo, escenas, cierre: c, copy }: Guion) =>
   [titulo, angulo, ...escenas.flatMap((e) => [e.voz, e.queSeVe]), c.titular, c.oferta, c.detalle, c.voz, ...Object.values(copy)].join("\n");
+
+/** Quien cita una frase en una nota suele pedir que se quite. */
+const sinCitas = (nota: string) => nota.replace(/«[^»]*»|“[^”]*”|"[^"]*"|‘[^’]*’|(?<!\p{L})'[^']*'(?!\p{L})|[“”„"][^“”"]*[“”"]/gu, "\n");
+const parecidos = ({ graves, dudas }: Parecido) => [...graves, ...dudas];
 
 /** Todo lo que hace falta para escribir, ajustar o revisar los guiones de un proyecto. */
 function preparar(ctx: Ctx, p: Proyecto) {
@@ -39,10 +44,10 @@ function preparar(ctx: Ctx, p: Proyecto) {
     ];
   };
   /** Lo que repite del video de referencia, si el formato sigue uno. */
-  const copias = (id: string, fuentes: string[]) => (g: Guion) => {
+  const copias = ({ id, escrito = [], notas = [] }: Partial<GuionProyecto>) => (g: Guion): Parecido => {
     // El ángulo lo eligió la persona: tampoco cuenta como copia.
-    const { nombre = "", motivacion = "", gancho = "", situacion = "" } = propuestos.find((a) => a.id === id) ?? {};
-    return guia?.comparar(g, [nombre, motivacion, gancho, situacion, ...fuentes]) ?? { graves: [], dudas: [] };
+    const { nombre = "", motivacion = "", gancho = "", situacion = "", escrito: delAngulo = [] } = propuestos.find((a) => a.id === id) ?? {};
+    return guia?.comparar(g, [nombre, motivacion, gancho, situacion, ...delAngulo, ...escrito.map((t) => (notas.includes(t) ? sinCitas(t) : t))]) ?? { graves: [], dudas: [] };
   };
   return {
     guia, copias, brief, tematica, clips, segundosPorEscena, extra, supuestos, propios,
@@ -52,7 +57,7 @@ function preparar(ctx: Ctx, p: Proyecto) {
       const quien = g.escenas.find((e) => e.voz)?.hablante;
       return normalizar(formato.personas === 1 && quien ? { ...g, escenas: g.escenas.map((e) => ({ ...e, hablante: quien })) } : g);
     },
-    avisos: (id: string, g: Guion, fuentes: string[]) => [...Object.values(copias(id, fuentes)(g)).flat(), ...avisosDeGuion(g, brief, { segundosPorEscena, fuentes }), ...propios(fuentes)(g), ...supuestos(g, fuentes).dudosos],
+    avisos: ({ guion: g, ...p }: GuionProyecto, fuentes: string[]) => [...parecidos(copias(p)(g)), ...avisosDeGuion(g, brief, { segundosPorEscena, fuentes }), ...propios(fuentes)(g), ...supuestos(g, fuentes).dudosos],
     huella: (a: AnguloProyecto) => resumir(brief, tematica, clips, segundosPorEscena, extra, a, ...(guia ? [guia.clave] : [])),
   };
 }
@@ -103,7 +108,7 @@ export function pasoGuiones(ctx: Ctx): DefinicionPaso<"guiones"> {
       // El ángulo es una idea de la IA; de él solo son datos los trozos que escribió la persona.
       indicaciones: escrito.length ? `Datos que el vendedor escribió en el ángulo: ${escrito.join("; ")}` : undefined,
       revisar: c.propios(escrito),
-      ...(c.guia && { referencia: c.guia.referencia, comparar: c.copias(a.id, escrito) }),
+      ...(c.guia && { referencia: c.guia.referencia, comparar: c.copias({ id: a.id }) }),
     }, opts);
     const avisos = [...r.avisos, ...c.supuestos(r.guion, escrito).dudosos];
     return (antes, version) => colocar(antes, { id: a.id, version, guion: c.unaVoz(r.guion), avisos, escrito: [], huella }, c.angulos);
@@ -113,13 +118,14 @@ export function pasoGuiones(ctx: Ctx): DefinicionPaso<"guiones"> {
     const c = preparar(ctx, proyecto);
     const g = buscar(proyecto.leer("guiones"), parte);
     const fuentes = fuentesDe(c, g);
+    const conNota = { ...g, escrito: [...g.escrito, nota], notas: [...(g.notas ?? []), nota] };
     const r = await servicio.ajustarGuion({
       brief: c.brief, guion: g.guion, nota, fuentes, segundosPorEscena: c.segundosPorEscena,
       extra: `# Formato del video\n${c.tematica.nombre}: ${c.tematica.resumen}${c.tematica.estiloVisual && ` ${c.tematica.estiloVisual}.`}\n\n${c.extra}`,
-      revisar: (x) => [...Object.values(c.copias(parte, [...fuentes, nota])(x)).flat(), ...c.propios([...fuentes, nota])(x)],
+      revisar: (x) => [...parecidos(c.copias(conNota)(x)), ...c.propios([...fuentes, nota])(x)],
     }, opts);
     const avisos = [...r.avisos, ...c.supuestos(r.guion, [...fuentes, nota]).dudosos];
-    return (antes, version) => colocar(antes, { ...buscar(antes, parte), version, guion: c.unaVoz(r.guion), avisos, escrito: [...g.escrito, nota], ajuste: { desde, nota } }, c.angulos);
+    return (antes, version) => colocar(antes, { ...buscar(antes, parte), version, guion: c.unaVoz(r.guion), avisos, escrito: conNota.escrito, notas: conNota.notas, ajuste: { desde, nota } }, c.angulos);
   });
 
   return {
@@ -138,7 +144,7 @@ export function pasoGuiones(ctx: Ctx): DefinicionPaso<"guiones"> {
       if (JSON.stringify(nuevo) === JSON.stringify(g.guion)) return antes!;
       const escrito = [...g.escrito, ...agregado(textos(g.guion), textos(nuevo))];
       const editado: GuionProyecto = { ...g, version, guion: nuevo, escrito };
-      return colocar(antes, { ...editado, avisos: c.avisos(id, nuevo, fuentesDe(c, editado)) }, c.angulos);
+      return colocar(antes, { ...editado, avisos: c.avisos(editado, fuentesDe(c, editado)) }, c.angulos);
     },
     /** Los que se dieron por buenos no se vuelven a escribir por cambiar otro ángulo. */
     alAprobar(p, { guiones }) {
@@ -151,13 +157,14 @@ export function pasoGuiones(ctx: Ctx): DefinicionPaso<"guiones"> {
       return {
         faltan: c.angulos.flatMap((a) => {
           const g = de(a);
-          return g ? c.copias(a.id, fuentesDe(c, g))(g.guion).graves.map((x) => `«${a.nombre}», ${x}`) : [`Falta el guion de «${a.nombre}».`];
+          return g ? c.copias(g)(g.guion).graves.map((x) => `«${a.nombre}», ${x}`) : [`Falta el guion de «${a.nombre}».`];
         }),
         porAceptar: c.angulos.flatMap((a) => {
           const g = de(a);
           if (!g) return [];
           return [
             ...(g.huella === c.huella(a) ? [] : [`«${a.nombre}» se escribió con datos anteriores.`]),
+            ...(c.copias(g)(g.guion).literales ?? []).map((x) => `«${a.nombre}», ${x}`),
             ...c.supuestos(g.guion, fuentesDe(c, g)).seguros.map((s) => `«${a.nombre}», ${s}`),
           ];
         }),

@@ -2,12 +2,14 @@
 import type { Brief, Guion } from "../../shared/schemas.ts";
 import { LIMITE_TEXTO, type Ajeno, type Analisis } from "./esquema.ts";
 import { buscarNombre } from "./nombres.ts";
-import { comun, deVenta, tokens, type Token } from "./palabras.ts";
+import { comun, deCortesia, deVenta, tokens, type Token } from "./palabras.ts";
 
 export interface Copia {
   texto: string; desde: number; hasta: number;
   /** true si es sin duda del original: una frase larga con palabras propias, o su lema. */
   clara: boolean;
+  /** true si trae entera una frase del original que no diría cualquier anuncio, aunque sea corta. */
+  literal?: boolean;
   /** Palabras que no diría cualquier anuncio. */
   peso: number;
 }
@@ -65,7 +67,7 @@ export function repeticiones(texto: string, { frases, lemas = [] }: { frases: st
   const suyas = propias(t, suyos);
   const peso = (indices: number[]) => new Set(indices.filter((i) => !suyas[i] && !comun(t[i]!.p)).map((i) => t[i]!.p)).size;
   const venta = (indices: number[]) => indices.filter((i) => deVenta(t[i]!.p)).length;
-  const halladas: Copia[] = [];
+  const halladas: Copia[] = [], literales: { desde: number; hasta: number }[] = [];
   const anotar = (desde: number, hasta: number, p: number, clara: boolean) =>
     halladas.push({ desde: t[desde]!.desde, hasta: t[hasta - 1]!.hasta, texto: texto.slice(t[desde]!.desde, t[hasta - 1]!.hasta).replace(/\s+/g, " "), clara, peso: p });
 
@@ -77,6 +79,8 @@ export function repeticiones(texto: string, { frases, lemas = [] }: { frases: st
     for (const m of parecidas(t, frase)) {
       const p = peso(m.iguales);
       const exacta = m.iguales.length === frase.length;
+      const suya = peso(m.iguales.filter((i) => !deCortesia(t[i]!.p)));
+      if (exacta && m.hasta - m.desde === frase.length && suya >= 2 && suya > venta(m.iguales)) literales.push({ desde: t[m.desde]!.desde, hasta: t[m.hasta - 1]!.hasta });
       // Un lema hecho solo de palabras corrientes puede ser una oferta mal clasificada: avisa, pero no impide.
       const minimo = !exacta ? 2 : lema && frase.length >= 3 && !m.iguales.every((i) => suyas[i]) ? 0
         // Con palabras de venta, una sola palabra propia no distingue: «Visita nuestra tienda del centro».
@@ -95,7 +99,7 @@ export function repeticiones(texto: string, { frases, lemas = [] }: { frases: st
   const elegidas: Copia[] = [];
   for (const c of halladas.sort((a, b) => Number(b.clara) - Number(a.clara) || b.peso - a.peso || (b.hasta - b.desde) - (a.hasta - a.desde)))
     if (!elegidas.some((e) => c.desde < e.hasta && e.desde < c.hasta)) elegidas.push(c);
-  return elegidas.sort((a, b) => a.desde - b.desde);
+  return elegidas.map((c) => ({ ...c, ...(literales.some((l) => c.desde < l.hasta && l.desde < c.hasta) && { literal: true }) })).sort((a, b) => a.desde - b.desde);
 }
 
 const esNombre = (p: string) => /[\p{Lu}@]/u.test(p);
@@ -119,7 +123,7 @@ export function limpiarAnalisis(a: Analisis, ajeno: Ajeno): Analisis {
   };
 }
 
-export interface Parecido { /** Impiden usar el guion. */ graves: string[]; /** Conviene cambiarlo, pero puede ser casualidad. */ dudas: string[] }
+export interface Parecido { /** Impiden usar el guion. */ graves: string[]; /** Conviene cambiarlo, pero puede ser casualidad. */ dudas: string[]; /** Las `dudas` que repiten una frase entera. */ literales?: string[] }
 /** Lo que un guion nuevo comparte con el original. `suyos`: otros textos de la persona, como su gancho o sus indicaciones. */
 export function compararGuion(g: Guion, ajeno: Ajeno, brief: Brief, suyos: string[] = []): Parecido {
   const { cierre: c, copy } = g;
@@ -129,9 +133,12 @@ export function compararGuion(g: Guion, ajeno: Ajeno, brief: Brief, suyos: strin
     ["Cierre", [c.titular, c.oferta, c.detalle, c.voz].join("\n")], ["Texto del anuncio", [g.titulo, copy.titulo, copy.textoPrincipal, copy.mensajePrecargado].join("\n")],
   ];
   const todo: [string, string][] = [...dichos, ...g.escenas.map((e): [string, string] => [`Imagen ${e.numero}`, e.queSeVe])];
-  const graves: string[] = [], dudas: string[] = [];
-  const buscar = (lugar: string, t: string) => repeticiones(t, ajeno, deLaPersona).map((r) =>
-    (r.clara ? graves : dudas).push(`${lugar}: repite «${r.texto}», del anuncio de referencia. Dilo de otra forma.`)).length;
+  const graves: string[] = [], dudas: string[] = [], literales: string[] = [];
+  const buscar = (lugar: string, t: string) => repeticiones(t, ajeno, deLaPersona).map((r) => {
+    const aviso = `${lugar}: repite «${r.texto}», del anuncio de referencia. Dilo de otra forma.`;
+    (r.clara ? graves : dudas).push(aviso);
+    if (r.literal && !r.clara) literales.push(aviso);
+  }).length;
   // Una frase ajena repartida entre dos escenas también es una copia.
   if (!todo.map(([lugar, t]) => buscar(lugar, t)).slice(0, g.escenas.length).some(Boolean)) buscar("Escenas seguidas", g.escenas.map((e) => e.voz).join("\n"));
 
@@ -147,5 +154,5 @@ export function compararGuion(g: Guion, ajeno: Ajeno, brief: Brief, suyos: strin
   nombrar(personas.filter(completo), graves);
   // Un nombre de pila suelto puede coincidir con el de un personaje nuevo.
   nombrar(personas.filter((p) => !completo(p)), dudas, true);
-  return { graves: [...new Set(graves)], dudas: [...new Set(dudas)] };
+  return { graves: [...new Set(graves)], dudas: [...new Set(dudas)], ...(literales.length && { literales: [...new Set(literales)] }) };
 }

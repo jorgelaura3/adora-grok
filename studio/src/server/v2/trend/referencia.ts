@@ -39,14 +39,16 @@ export function verReferencia(ctx: Ctx, { video }: Datos): VistaTendencia {
   };
 }
 
-const sigue = (d: Datos) => d.formato === FORMATO;
+export const sigue = (d: Datos) => d.formato === FORMATO;
 export function faltaReferencia(ctx: Ctx, d: Datos): string[] {
   const falta = sigue(d) && verReferencia(ctx, d).falta;
   return falta ? [falta] : [];
 }
 export function fijarReferencia(ctx: Ctx, d: DatosProyecto): DatosProyecto {
   const key = sigue(d) && verReferencia(ctx, d).key;
-  return key ? { ...d, video: key } : d;
+  if (!key) return d;
+  const fijo = { ...d, video: key };
+  return d.duracionAutomatica ? { ...fijo, duracion: segundosDeReferencia(ctx, fijo, ctx.services.catalogo.formato(d.formato))! } : fijo;
 }
 /** Escenas tan largas como las del original y, aparte, la tarjeta final, hasta donde el formato lo permite. */
 export function segundosDeReferencia(ctx: Ctx, d: Datos, { duracion: [min, max] }: Formato): number | undefined {
@@ -63,6 +65,15 @@ export function medidasDe(escenas: number, { segundosPorEscena: [min, max] }: Pi
   const cuerpo = duracion - SEGUNDOS_CIERRE;
   const clips = Math.max(3, Math.min(15, Math.floor(cuerpo / min), Math.max(escenas, Math.ceil(cuerpo / max))));
   return { clips, segundosPorEscena: Math.min(max, Math.max(min, Math.round((cuerpo / clips) * 10) / 10)) };
+}
+
+/**
+ * Qué escena del original sigue la escena `i` de `escenas`. Sale del mismo grupo de momentos que recibe el guionista
+ * (`repartirMomentos`), y siempre se usan la primera y la última.
+ */
+export function escenaImitada(i: number, escenas: number, originales: number): number {
+  const desde = Math.floor((i * originales) / escenas), hasta = Math.max(desde + 1, Math.floor(((i + 1) * originales) / escenas));
+  return desde + (escenas > 1 ? Math.round((i / (escenas - 1)) * (hasta - desde - 1)) : 0);
 }
 
 export interface GuiaReferencia {

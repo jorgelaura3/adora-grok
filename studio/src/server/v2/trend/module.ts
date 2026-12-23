@@ -1,7 +1,7 @@
 // Formato `trend`: un video con la estructura, el ritmo y los planos de otro, con producto, texto y persona propios.
 import type { Modulo } from "../../contracts.ts";
 import { crearProductorPersonas } from "../production/personas.ts";
-import { estiloDeReferencia, faltaReferencia, FORMATO, verReferencia } from "./referencia.ts";
+import { escenaImitada, estiloDeReferencia, faltaReferencia, FORMATO, verReferencia } from "./referencia.ts";
 
 export default {
   name: "tendencia",
@@ -12,11 +12,11 @@ export default {
       formato: FORMATO,
       como({ datos }, { escenas }) {
         const originales = verReferencia(ctx, datos).analisis?.escenas ?? [];
-        const planos = Object.fromEntries(escenas.flatMap(({ numero }, i) => {
-          const e = originales[Math.floor((i * originales.length) / escenas.length)];
-          const plano = [e?.encuadre, e?.movimiento].map((t) => t?.replace(/[.\s]+$/, "")).filter(Boolean).join(", ");
-          return plano ? [[numero, plano]] : [];
-        }));
+        const limpio = (t: string) => t.replace(/[.\s]+$/, "");
+        const planos = Object.fromEntries(originales.length ? escenas.map(({ numero }, i) => {
+          const { encuadre, movimiento } = originales[escenaImitada(i, escenas.length, originales.length)]!;
+          return [numero, { encuadre: limpio(encuadre), movimiento: limpio(movimiento) }];
+        }) : []);
         // Si en el original solo narra una voz, aquí tampoco se habla a cámara. Lo decide el guion, que la persona pudo cambiar.
         const hablan = escenas.some((e) => e.tipo === "dialogo");
         return { formato: !hablan ? "voz-en-off" : datos.brief.fotosProducto.length ? "ugc-con-producto" : "ugc-sin-producto", planos };

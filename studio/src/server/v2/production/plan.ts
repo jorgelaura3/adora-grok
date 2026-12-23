@@ -37,6 +37,7 @@ export const MAX_HABLA = 8;
 const SEGUNDOS_MUDA = 3;
 const SEGUNDOS_REACCION = 5;
 
+export interface PlanoPropio { encuadre: string; movimiento: string }
 /** Encuadres en los que no se ven los labios de quien habla. */
 const SIN_CARA = /detalle|macro|cenital|desde arriba|de espaldas|por encima del hombro|\bmanos\b/i;
 
@@ -94,8 +95,8 @@ interface Datos {
   formato: FormatoPersonas; guion: Guion; conFotos: boolean; grabacion?: string; vozFija: boolean;
   /** Las del proyecto; sin ellas, por orden de aparición. */
   letras?: Letras;
-  /** Encuadres que reemplazan a los de siempre, por número de escena. */
-  planos?: Record<number, string>;
+  /** Planos que reemplazan a los de siempre, por número de escena. */
+  planos?: Record<number, PlanoPropio>;
   /** Segundos del clip hablado más largo. */
   maxHabla?: number;
 }
@@ -137,10 +138,16 @@ export function planear(datos: Datos): PlanVideo {
   const moda = formato === "moda";
   const encuadre = (e: Escena, i: number, planos: string[], habla = false) => {
     const propio = d.planos?.[e.numero];
-    return `Encuadre: ${propio && !(habla && SIN_CARA.test(propio)) ? propio : turno(planos, i)}.`;
+    if (!propio?.encuadre && !propio?.movimiento) return `Encuadre: ${turno(planos, i)}.`;
+    // Los de siempre traen su propio movimiento, que contradiría al del plano propio.
+    return `Encuadre: ${habla && SIN_CARA.test(propio.encuadre) ? "plano medio corto, con la cara bien visible" : propio.encuadre || "plano medio"}.`;
+  };
+  const camara = (e: Escena, habla = false) => {
+    const m = d.planos?.[e.numero]?.movimiento;
+    return m && !(habla && SIN_CARA.test(m)) ? { camara: m } : {};
   };
   const accion = (e: Escena, i: number, planos: string[]) => agregar({
-    numero: e.numero, objetivo: e.objetivo, segundos: mudo(e), personas: ["A"],
+    numero: e.numero, objetivo: e.objetivo, segundos: mudo(e), personas: ["A"], ...camara(e),
     queSeVe: texto(lee(e), "La persona A actúa sin hablar ni mirar a cámara.", moda && "Viste las prendas de las fotos.", encuadre(e, i, planos), lugar(i)),
   });
 
@@ -198,7 +205,7 @@ export function planear(datos: Datos): PlanVideo {
     } else if (propia) {
       const ensena = e.objetivo === "producto" || e.objetivo === "resultado" || e.objetivo === "oferta";
       agregar({
-        numero: e.numero, objetivo: e.objetivo, personas: ["A"], ...conHabla(propia),
+        numero: e.numero, objetivo: e.objetivo, personas: ["A"], ...conHabla(propia), ...camara(e, true),
         queSeVe: texto(lee(e), "La persona A está en cuadro y habla a cámara.", formato === "ugc-con-producto" && ensena && "Tiene el producto en la mano.", moda && "Viste las prendas de las fotos.", encuadre(e, i, moda ? CAMARA_MODA : CAMARA, true), lugar(i)),
       });
     } else accion(e, i, moda ? ACCION_MODA : ACCION);
