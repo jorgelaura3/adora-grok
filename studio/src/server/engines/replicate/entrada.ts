@@ -43,7 +43,7 @@ export function planificar(modelo: Modelo, pedido: PedidoReplicate): Plan {
     const primero = entradas.find((e) => e.role === "first_frame");
     if (primero) cuadro = { campo: modelo.cuadro, key: primero.key };
   }
-  if (!cuadro) input[modelo.aspectos.campo] = aspectoCercano(pedido.aspect, modelo.aspectos.valores);
+  if (!cuadro || modelo.aspectos.conCuadro) input[modelo.aspectos.campo] = aspectoCercano(pedido.aspect, modelo.aspectos.valores);
 
   // Estos modelos animan un primer cuadro o usan referencias, no las dos cosas; el cuadro ya muestra el producto.
   const usadas = cuadro ? [] : entradas;

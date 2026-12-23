@@ -9,10 +9,11 @@ import { Detencion, ErrorDefinitivo, type Almacen } from "../src/server/contract
 import { crearArchivo } from "../src/server/engines/mock/archivos.ts";
 import { crearMotores } from "../src/server/engines/registry.ts";
 import type { Tiempos } from "../src/server/engines/replicate/api.ts";
+import { crearCola } from "../src/server/jobs/cola.ts";
 import { planificar } from "../src/server/engines/replicate/entrada.ts";
 import { aspectoCercano, MODELOS, precioDe, segundosCercanos, type ModeloVideo } from "../src/server/engines/replicate/modelos.ts";
 import { crearMotorReplicate } from "../src/server/engines/replicate/motor.ts";
-import type { PedidoVideo } from "../src/shared/engine.ts";
+import type { PedidoMotor, PedidoVideo } from "../src/shared/engine.ts";
 import { PEDIDOS, probarMotor } from "./engine-contract.ts";
 import { appDePrueba } from "./helpers.ts";
 
@@ -22,6 +23,7 @@ const medios = {} as Record<"video" | "image", Buffer>;
 beforeAll(async () => {
   await crearArchivo({ ...PEDIDOS.video, audio: true }, join(dir, "v.mp4"));
   await crearArchivo(PEDIDOS.image, join(dir, "i.png"));
+  await crearArchivo({ ...PEDIDOS.video, aspect: "16:9" }, join(dir, "ancho.mp4"));
   medios.video = readFileSync(join(dir, "v.mp4"));
   medios.image = readFileSync(join(dir, "i.png"));
 });
@@ -91,6 +93,23 @@ async function montar(opts: { env?: Record<string, string>; tiempos?: Partial<Ti
   const foto = async () => { const k = almacen.nuevaClave("png"); await almacen.put(k, medios.image, "image/png"); return k; };
   return { f, studio, almacen, motor, motores, foto };
 }
+/** Con la cola real: guarda el id y reintenta como los trabajos del estudio. */
+async function montarCola(env: Record<string, string> = {}) {
+  const m = await montar({ env });
+  const cola = crearCola(m.studio.db, { esperaMs: 10 });
+  cierres.push(() => void cola.stop());
+  cola.register("t09", (pedido: PedidoMotor, { job, signal, save }) => m.motores.run(pedido, {
+    signal, resumeId: (job.state as { id?: string } | null)?.id, onStart: (id) => save({ id }),
+  }));
+  cola.start();
+  let n = 0;
+  const conCola = async (payload: PedidoMotor, maxAttempts = 3) => {
+    const groupId = `g${n++}`;
+    cola.enqueue({ type: "t09", payload, groupId, maxAttempts });
+    return (await cola.idle(groupId, 20_000))[0]!;
+  };
+  return { ...m, conCola };
+}
 const mensajeDe = (p: Promise<unknown>) => p.then(() => { throw new Error("debía fallar"); }, (e: Error) => e);
 const esCrear = (req: IncomingMessage) => req.method === "POST" && /\/predictions$/.test(req.url!);
 
@@ -137,10 +156,16 @@ describe("modelos", () => {
     expect(f.creadas).toHaveLength(1);
     expect(f.creadas[0]!.ruta).toBe("/models/pixverse/pixverse-v7/predictions");
     const { prompt, ...resto } = f.creadas[0]!.body.input;
+    // PixVerse toma el aspecto de la imagen; por eso no se manda.
     expect(resto).toEqual({ quality: "720p", duration: 5, generate_audio_switch: true, image: `${f.url}/files/f0` });
     expect(prompt).toContain(`La persona A dice en español: "Prueba el 'batido'"`);
     expect(f.subidas).toBe(1);
     expect([...f.auth]).toEqual([`Bearer ${CLAVE}`]);
+  });
+  it("Seedance 2.0 Mini recibe el aspecto también con primer cuadro", async () => {
+    const { f, motor, foto } = await montar({ env: { REPLICATE_MODEL_VIDEO: "bytedance/seedance-2.0-mini" } });
+    await motor.start({ ...PEDIDOS.video, inputs: [{ role: "first_frame", key: await foto() }] });
+    expect(f.creadas[0]!.body.input).toMatchObject({ aspect_ratio: "9:16", image: expect.stringContaining("/files/") });
   });
   it("sube las referencias y dice qué es cada una", async () => {
     const { f, motor, foto } = await montar();
@@ -252,6 +277,46 @@ describe("respuesta perdida al crear", () => {
     f.antes = (req) => { if (esCrear(req)) { req.socket.destroy(); return true; } };
     await expect(motor.start(PEDIDOS.image)).rejects.toThrow(/Se cortó/);
   });
+  it("no toma la de otro pedido igual con otra foto, ni antes ni después de su respuesta", async () => {
+    const { f, motor, foto } = await montar();
+    let soltar = () => {};
+    const espera = new Promise<void>((ok) => { soltar = ok; });
+    const pedido = async () => ({ ...PEDIDOS.video, inputs: [{ role: "first_frame" as const, key: await foto() }] });
+    const [uno, otro] = [await pedido(), await pedido()];
+    let n = 0;
+    f.antes = async (req, res, cuerpo) => {
+      if (!esCrear(req)) return;
+      if (n++) { req.socket.destroy(); return true; }
+      const p = f.crear(req.url!, JSON.parse(cuerpo.toString()));
+      await espera;
+      res.writeHead(201).end(JSON.stringify(p));
+      return true;
+    };
+    const primero = motor.start(uno);
+    await vi.waitFor(() => expect(f.creadas).toHaveLength(1));
+    await expect(motor.start(otro)).rejects.toThrow(/Se cortó/);
+    soltar();
+    expect((await primero).externalId).toBe([...f.predicciones.keys()][0]);
+    await expect(motor.start(otro)).rejects.toThrow(/Se cortó/);
+    expect(f.creadas).toHaveLength(1);
+  });
+  it("si no se sabe de quién es, avisa y no repite solo", async () => {
+    // Una con otros archivos que este estudio no conoce, y dos iguales en todo.
+    for (const cambiar of [(i: any) => [{ ...i, image: "https://otro.test/x.png" }], (i: any) => [i, i]]) {
+      const { f, motores, foto } = await montar();
+      f.antes = (req, _res, cuerpo) => {
+        if (!esCrear(req)) return;
+        for (const input of cambiar(JSON.parse(cuerpo.toString()).input)) f.crear(req.url!, { input });
+        req.socket.destroy();
+        return true;
+      };
+      const antes = await foto();
+      const e = await mensajeDe(motores.run({ ...PEDIDOS.video, inputs: [{ role: "first_frame", key: antes }] }));
+      expect(e).toBeInstanceOf(ErrorDefinitivo);
+      expect(e.message).toMatch(/pudo haber recibido.*replicate\.com\/predictions/);
+      expect(f.peticiones.filter((p) => /^POST \/models/.test(p))).toHaveLength(1);
+    }
+  });
   it("sin conexión no queda nada pendiente", async () => {
     const f = await replicateFalso();
     const { studio, motor } = await montar({ f });
@@ -353,7 +418,6 @@ describe("errores", () => {
     expect(await con({ status: "failed", error: null })).toMatchObject({ error: "falló sin explicar el motivo", retryable: true });
     expect(await con({ status: "canceled" })).toMatchObject({ status: "failed", retryable: false });
     expect(await con({ status: "aborted" })).toMatchObject({ status: "failed", retryable: true });
-    expect(await con({ status: "succeeded" })).toMatchObject({ status: "failed", error: "terminó sin entregar un archivo" });
   });
   it("al consultar, un corte, un 401 o una respuesta rara no pierden lo pagado", async () => {
     const { f, motores } = await montar({ tiempos: { consulta: 100 } });
@@ -370,19 +434,47 @@ describe("errores", () => {
     expect(fallos).toHaveLength(0);
     expect(f.creadas).toHaveLength(1);
   });
-  it("enlace vencido: pide otra solo si Replicate ya borró el archivo", async () => {
-    const { f, motor } = await montar();
-    f.antes = (req, res) => { if (req.url!.startsWith("/salida/")) { res.writeHead(404).end(); return true; } };
-    const { externalId } = await motor.start(PEDIDOS.image);
-    await expect(motor.poll(externalId, PEDIDOS.image)).rejects.toThrow(/enlace del resultado/);
-    f.predicciones.get(externalId)!.completed_at = new Date(Date.now() - 2 * 3600_000).toISOString();
-    const vencido = { status: "failed", error: expect.stringMatching(/ya borró el resultado/), retryable: true };
-    expect(await motor.poll(externalId, PEDIDOS.image)).toEqual(vencido);
-    Object.assign(f.predicciones.get(externalId)!, { output: null, data_removed: true });
-    expect(await motor.poll(externalId, PEDIDOS.image)).toEqual(vencido);
+  it("un resultado pagado que llega mal se vuelve a leer, pero no se compra otra vez", async () => {
+    const html = (res: ServerResponse) => res.writeHead(200).end("<html>no es un video</html>");
+    const casos: [string, (res: ServerResponse) => void, Prediccion, RegExp][] = [
+      ["otro tipo", html, {}, /no es de video/], ["enlace roto", (res) => res.writeHead(404).end(), {}, /enlace del resultado/],
+      ["sin archivo", html, { output: null }, /terminó sin entregar/],
+    ];
+    for (const [nombre, responder, estado, texto] of casos) {
+      const { f, conCola } = await montarCola();
+      f.estado = estado;
+      f.antes = (req, res) => { if (req.url!.startsWith("/salida/")) { responder(res); return true; } };
+      const t = await conCola(PEDIDOS.video);
+      expect(t, nombre).toMatchObject({ status: "fallido", error: expect.stringMatching(texto) });
+      expect(t.error, nombre).toContain([...f.predicciones.keys()][0]);
+      expect(f.creadas, nombre).toHaveLength(1);
+      expect(f.peticiones.filter((p) => /^GET \/predictions\/pred/.test(p)).length, nombre).toBe(3);
+    }
   });
-  it("una descarga cortada se repite; un archivo de otro tipo se rechaza", async () => {
-    const { f, motor, motores } = await montar();
+  it("si la segunda lectura llega bien, se usa", async () => {
+    const { f, motores } = await montar();
+    let veces = 0;
+    f.antes = (req, res) => { if (req.url!.startsWith("/salida/") && !veces++) { res.writeHead(200).end("<html>"); return true; } };
+    expect((await motores.run(PEDIDOS.video)).key).toBeTruthy();
+    expect(f.creadas).toHaveLength(1);
+  });
+  it("si Replicate ya borró el resultado, avisa sin pagar otro", async () => {
+    const { f, conCola } = await montarCola();
+    f.estado = { output: null, data_removed: true };
+    expect(await conCola(PEDIDOS.video)).toMatchObject({ status: "fallido", error: expect.stringMatching(/ya borró el resultado.*ya se cobró/) });
+    expect(f.creadas).toHaveLength(1);
+  });
+  it("con la forma equivocada hace un solo intento más", async () => {
+    const { f, conCola } = await montarCola();
+    f.antes = (req, res) => { if (req.url!.startsWith("/salida/")) { res.writeHead(200).end(readFileSync(join(dir, "ancho.mp4"))); return true; } };
+    expect(await conCola(PEDIDOS.video, 5)).toMatchObject({ status: "fallido", error: expect.stringMatching(/480x270 y se pidió 9:16/) });
+    expect(f.creadas).toHaveLength(2);
+    // Repetirlo a propósito empieza la cuenta de nuevo.
+    await conCola(PEDIDOS.video, 5);
+    expect(f.creadas).toHaveLength(4);
+  });
+  it("una descarga cortada se repite", async () => {
+    const { f, motores } = await montar();
     let veces = 0;
     f.antes = (req, res) => {
       if (!req.url!.startsWith("/salida/") || veces++) return;
@@ -392,14 +484,56 @@ describe("errores", () => {
     };
     expect((await motores.run(PEDIDOS.video)).key).toBeTruthy();
     expect(veces).toBe(2);
-    f.antes = (req, res) => { if (req.url!.startsWith("/salida/")) { res.writeHead(200).end("<html>no es un video</html>"); return true; } };
-    const { externalId } = await motor.start(PEDIDOS.video);
-    expect(await motor.poll(externalId, PEDIDOS.video)).toMatchObject({ status: "failed", error: "el archivo recibido no es de video" });
   });
   it("un id de otro motor o borrado no se consulta sin fin", async () => {
     const { f, motor } = await montar();
     expect(await motor.poll("mock-123", PEDIDOS.image)).toMatchObject({ status: "failed" });
     expect(f.peticiones).toHaveLength(0);
-    expect(await motor.poll("noexiste1234", PEDIDOS.image)).toMatchObject({ status: "failed", retryable: true });
+    expect(await motor.poll("noexiste1234", PEDIDOS.image)).toMatchObject({ status: "failed", retryable: false });
+  });
+});
+
+describe("tiempo agotado dos veces", () => {
+  const corto = { ENGINE_TIMEOUT_MS: "150" };
+  const lenta = { status: "processing", output: null, completed_at: undefined };
+  it("anula la anterior antes de crear otra", async () => {
+    const { f, conCola } = await montarCola(corto);
+    f.estado = lenta;
+    f.antes = (req) => { if (/cancel$/.test(req.url!)) { expect(f.creadas).toHaveLength(1); f.estado = {}; } };
+    expect(await conCola(PEDIDOS.video)).toMatchObject({ status: "listo" });
+    expect(f.creadas).toHaveLength(2);
+    expect([...f.predicciones.values()].map((p) => p.status)).toEqual(["canceled", "succeeded"]);
+  });
+  it("si terminó justo al anularla, usa ese resultado", async () => {
+    const { f, conCola } = await montarCola(corto);
+    f.estado = lenta;
+    f.antes = (req, res) => {
+      const id = /^\/predictions\/(\w+)\/cancel$/.exec(req.url!)?.[1];
+      if (!id) return;
+      Object.assign(f.predicciones.get(id)!, { status: "succeeded", output: `${f.url}/salida/${id}.mp4`, completed_at: new Date().toISOString() });
+      res.writeHead(200).end("{}");
+      return true;
+    };
+    expect(await conCola(PEDIDOS.video)).toMatchObject({ status: "listo" });
+    expect(f.creadas).toHaveLength(1);
+  });
+  it("si no se puede anular, no crea otra", async () => {
+    const { f, conCola } = await montarCola(corto);
+    f.estado = lenta;
+    f.antes = (req, res) => { if (/cancel$/.test(req.url!)) { res.writeHead(500).end(); return true; } };
+    expect(await conCola(PEDIDOS.video)).toMatchObject({ status: "fallido", error: expect.stringMatching(/No se pudo anular.*pagar dos veces/) });
+    expect(f.creadas).toHaveLength(1);
+  });
+  it("no anula la que otro trabajo igual sigue esperando", async () => {
+    const { f, motor } = await montar({ env: corto });
+    f.estado = lenta;
+    const { externalId } = await motor.start(PEDIDOS.video);
+    const reloj = setInterval(() => void motor.poll(externalId, PEDIDOS.video), 20);
+    try {
+      await new Promise((ok) => setTimeout(ok, 200));
+      await motor.start(PEDIDOS.video);
+    } finally { clearInterval(reloj); }
+    expect(f.creadas).toHaveLength(2);
+    expect(f.peticiones.filter((p) => p.endsWith("/cancel"))).toHaveLength(0);
   });
 });

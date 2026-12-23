@@ -33,7 +33,7 @@ Precios y entradas leídos el 2026-12-22 en la página de cada modelo. Están en
 
 - **Duración:** sube al siguiente segundo admitido para no cortar la escena. Si pasa del máximo usa el máximo, y si pasa del doble avisa antes de gastar.
 - **Aspecto:** el más parecido. 4:5 pasa a 3:4 en video.
-- **Primer cuadro:** el clip toma su aspecto. Las demás fotos no se envían, porque los modelos usan un primer cuadro o referencias, no ambos.
+- **Primer cuadro:** el clip toma su aspecto. Seedance 2.0 Mini es la excepción: recibe además el aspecto pedido, porque si falta usa 16:9. Las demás fotos no se envían, porque los modelos usan un primer cuadro o referencias, no ambos.
 - **Voz:** lo que dice la persona se añade al texto. La voz elegida no se envía; estos modelos no tienen ese campo.
 - Lo que un modelo no sabe hacer falla con `unsupported: …`, sin pagar ni repetir.
 
@@ -41,15 +41,20 @@ Precios y entradas leídos el 2026-12-22 en la página de cada modelo. Están en
 
 - **Crear:** `POST /models/{owner}/{name}/predictions`, sin versión porque todos son [modelos oficiales](https://replicate.com/docs/topics/models/official-models). Un modelo que no lo sea necesita `version`. [Referencia](https://replicate.com/docs/reference/http).
 - **Imágenes de entrada:** se suben con `POST /files`, hasta [100 MB](https://replicate.com/docs/topics/predictions/input-files). Así funciona también con el disco local.
-- **Resultado:** se descarga al terminar, porque Replicate [borra todo al cabo de una hora](https://replicate.com/docs/topics/predictions/data-retention). Si el estudio estuvo apagado más tiempo, hay que generar y pagar otra vez.
+- **Resultado:** se descarga al terminar, porque Replicate [borra todo al cabo de una hora](https://replicate.com/docs/topics/predictions/data-retention). Si el estudio estuvo apagado más tiempo, el trabajo falla con un aviso y tú decides si pagar otro.
 - **Límites:** [600 creaciones por minuto](https://replicate.com/docs/topics/predictions/rate-limits), menos con poco saldo. Con 429 espera lo que pide Replicate, hasta tres intentos.
 - **Estados:** [ciclo de una predicción](https://replicate.com/docs/topics/predictions/lifecycle). Cancelar algo ya empezado puede cobrarse.
 
 ## No pagar dos veces
 
-La documentación de Replicate no ofrece claves de idempotencia. Antes de crear, el estudio anota el pedido en la tabla `replicate_envios`. Si la respuesta se pierde o el servidor se apaga, busca en `GET /predictions` una predicción con el mismo modelo y la misma entrada. Si no puede consultar la lista, no crea otra.
+La documentación de Replicate no ofrece claves de idempotencia. Antes de crear, el estudio anota el pedido en la tabla `replicate_envios`.
 
-Quedan dos casos en que se podría pagar dos veces: que la predicción tarde en aparecer en la lista más que la búsqueda y el reintento, o que pase más de una hora sin poder consultarla.
+- **Respuesta perdida o servidor apagado a mitad:** busca en `GET /predictions` una predicción con el mismo modelo y la misma entrada, archivos incluidos. Si no puede leer la lista, no crea otra. Si encuentra una parecida y no sabe de quién es, falla y pide que lo mires en Replicate.
+- **Tiempo agotado dos veces** (`ENGINE_TIMEOUT_MS`): antes de crear otra anula la anterior y la consulta de nuevo. Si ya había terminado, usa ese resultado. Si no se deja anular, no crea otra. Lo que corrió antes de anularse puede cobrarse.
+- **Resultado que llega mal:** lo vuelve a consultar y bajar, tres lecturas en total. Si sigue mal, falla con el número del pedido y no genera otro.
+- **Forma equivocada** (orientación, sin sonido o demasiado corto): hace un solo intento más.
+
+Quedan dos casos en que se podría pagar dos veces: que la predicción tarde en aparecer en la lista más que la búsqueda y el reintento, o que pase más de una hora sin poder consultarla. Reintentar a mano un trabajo fallido siempre puede crear otra.
 
 ## Si algo falla
 
@@ -59,4 +64,7 @@ Quedan dos casos en que se podría pagar dos veces: que la predicción tarde en 
 | `No hay saldo en Replicate` | Recarga la cuenta |
 | `demasiados pedidos seguidos` | Espera; con poco saldo el límite es más bajo |
 | `refused: …` | El contenido fue rechazado. Cambia el texto o las fotos |
+| `… ya se cobró y no se repite solo` | Busca ese número en [replicate.com/predictions](https://replicate.com/predictions). Reintenta solo si quieres pagar otro |
+| `Replicate pudo haber recibido el pedido…` | Míralo en [replicate.com/predictions](https://replicate.com/predictions) antes de reintentar |
+| `No se pudo anular el pedido anterior` | Anúlalo en Replicate o espera a que termine, y reintenta |
 | `No se pudo comprobar si Replicate recibió el pedido anterior` | La conexión. Reintenta cuando vuelva |

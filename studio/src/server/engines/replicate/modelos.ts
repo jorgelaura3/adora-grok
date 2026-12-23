@@ -20,7 +20,7 @@ interface Base {
   id: string;
   /** Los modelos oficiales no llevan versión: Replicate mantiene estable su API. Los demás la exigen. */
   version?: string;
-  aspectos: { campo: string; valores: readonly string[] };
+  aspectos: { campo: string; valores: readonly string[]; /** Se envía aunque haya primer cuadro; los demás modelos lo ignoran. */ conCuadro?: boolean };
   referencias?: Referencias;
   maxPrompt?: number;
   /** Valores que se envían siempre (resolución, formato). */
@@ -32,7 +32,7 @@ export interface ModeloVideo extends Base {
   kind: "video";
   /** Segundos enteros admitidos. */
   segundos: { campo: string; min: number; max: number };
-  /** Campo del primer cuadro. Con él, el video toma el aspecto de esa imagen. */
+  /** Campo del primer cuadro. Con él, casi todos toman el aspecto de esa imagen (ver `conCuadro`). */
   cuadro: string;
   /** Campo que enciende el sonido; sin él, el modelo no promete sonido. */
   audio?: string;
@@ -65,7 +65,7 @@ export const MODELOS: readonly Modelo[] = [
   },
   {
     id: "bytedance/seedance-2.0-mini", kind: "video",
-    aspectos: { campo: "aspect_ratio", valores: ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "9:21"] },
+    aspectos: { campo: "aspect_ratio", valores: ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "9:21"], conCuadro: true },
     segundos: { campo: "duration", min: 4, max: 15 },
     cuadro: "image", audio: "generate_audio",
     referencias: { campo: "reference_images", max: 9, nombre: (n) => `[Image${n}]` },
