@@ -1,4 +1,4 @@
-# Jimmy Studio
+# Adora AI
 
 Crea videos verticales de marketing con IA. Escribes qué vendes y el estudio hace el guion, las imágenes, los clips, la voz, los subtítulos y el montaje.
 
@@ -62,9 +62,9 @@ Para que salga mejor:
 El estudio necesita un servidor siempre encendido, con FFmpeg y disco propio. No funciona en Cloudflare Pages ni en servicios sin disco.
 
 ```bash
-docker build -t jimmy-studio studio
-docker run -d --name jimmy-studio --restart unless-stopped -p 127.0.0.1:8790:8790 \
-  --env-file studio/.env -e DATA_DIR=/data -v jimmy-datos:/data jimmy-studio
+docker build -t adora-ai studio
+docker run -d --name adora-ai --restart unless-stopped -p 127.0.0.1:8790:8790 \
+  --env-file studio/.env -e DATA_DIR=/data -v adora-datos:/data adora-ai
 ```
 
 - **No tiene usuarios ni contraseña.** Quien pueda abrir la página puede gastar tus ejecuciones y ver tus videos. Ponla detrás de un acceso con contraseña, por ejemplo [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/), antes de darle una dirección pública.
