@@ -26,3 +26,17 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium --only-shell
       - run: npm run test:e2e
+  # La imagen que se publica: arranca, guarda en /data y monta un video con el FFmpeg de Debian.
+  imagen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t studio studio
+      - run: docker run --rm studio npx vitest run tests/t13-montaje.test.ts
+      - run: |
+          cp studio/.env.example prueba.env
+          docker run -d --name studio -p 8790:8790 --env-file prueba.env -e DATA_DIR=/data -v datos:/data studio
+          curl -sf --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8790/api/health
+          curl -sf http://localhost:8790/ | grep -q '<div id="'
+          docker exec studio sh -c 'ls /data | grep .'
+          docker logs studio

@@ -1,5 +1,7 @@
 # Grok Video Generator
 
+> The marketing-video studio is a separate app in [studio/](studio/README.md) (guide in Spanish).
+
 A stateless, database-free web app: a visitor submits a prompt, a Cloudflare Pages Function hands the job to a Grok Bot over a signed webhook, the bot uploads an `.mp4` (or an error JSON) straight into R2 with a presigned URL, and the browser polls until the file exists and then plays it.
 
 Host: **Cloudflare Pages + Pages Functions + R2**. This repo is the application code only.
