@@ -5,7 +5,7 @@ import { TAREA_ANALISIS, type Respuesta } from "./analizar.ts";
 import type { EscenaAnuncio } from "./esquema.ts";
 import type { Medidas } from "./medir.ts";
 
-const HILO: Omit<EscenaAnuncio, "segundos">[] = [
+const HILO: Omit<EscenaAnuncio, "segundos" | "inicio">[] = [
   { objetivo: "gancho", encuadre: "primer plano a la altura de los ojos", movimiento: "acercamiento rápido", queSeVe: "Una persona se detiene de golpe al notar algo que no esperaba" },
   { objetivo: "problema", encuadre: "plano medio", movimiento: "cámara en mano", queSeVe: "La persona intenta resolver la tarea como siempre y se frustra" },
   { objetivo: "producto", encuadre: "plano detalle desde arriba", movimiento: "cámara fija", queSeVe: "Unas manos toman el producto y empiezan a usarlo" },

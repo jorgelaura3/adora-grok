@@ -8,6 +8,8 @@ const Texto = z.string().trim().max(LIMITE_TEXTO);
 
 export const EscenaAnuncio = z.object({
   objetivo: z.enum(OBJETIVOS),
+  /** Segundo del original en que empieza; se conserva aunque se quiten otras escenas. */
+  inicio: z.number().min(0),
   segundos: z.number().positive().max(300),
   encuadre: Texto, movimiento: Texto,
   /** Qué hace la escena por el anuncio, dicho sin el producto original. */
@@ -33,13 +35,21 @@ export const Ajeno = z.object({
 });
 export type Ajeno = z.infer<typeof Ajeno>;
 
-export const RespuestaIA = Analisis.extend({ seEscucho: z.boolean(), ajeno: Ajeno });
+export const RespuestaIA = Analisis.extend({
+  escenas: z.array(EscenaAnuncio.omit({ inicio: true })).min(1).max(MAX_ESCENAS_ANUNCIO), seEscucho: z.boolean(), ajeno: Ajeno,
+});
+
+/** Si el análisis falla en esta etapa, el problema es el archivo y repetir no sirve. */
+export const ETAPA_ARCHIVO = "Revisando el video";
 
 /** Tamaño del video nuevo. */
 export interface Plan { clips: number; segundosPorEscena: number; segundos: number }
 
 export interface VistaReferencia {
-  id: string; estado: "pendiente" | "corriendo" | "listo" | "fallido" | "cancelado";
+  id: string;
+  /** Archivo original; se envía otra vez para repetir un análisis fallido. */
+  video: string;
+  estado: "pendiente" | "corriendo" | "listo" | "fallido" | "cancelado";
   etapa: string; error: string | null;
   resultado: {
     /** Valor de `referencia` en el carrito. Cambia cada vez que se guarda una corrección. */

@@ -7,7 +7,7 @@ import { AssetKey, type Brief, type Guion } from "../../shared/schemas.ts";
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx, type Modulo } from "../contracts.ts";
 import { analizar } from "./analizar.ts";
 import { copiasDelGuion, limpiarAnalisis } from "./copias.ts";
-import { Ajeno, Analisis, type VistaReferencia } from "./esquema.ts";
+import { Ajeno, Analisis, ETAPA_ARCHIVO, type VistaReferencia } from "./esquema.ts";
 import { medir, type Medidas } from "./medir.ts";
 import "./mock.ts";
 import { paraProducir, type ParaProducir } from "./plan.ts";
@@ -28,6 +28,7 @@ interface Carga { id: string; video: string }
 interface Estado { medidas?: Medidas; externalId?: string }
 type Resultado = Omit<Medidas, "audio"> & { voz: NonNullable<VistaReferencia["resultado"]>["voz"] };
 
+const decimo = (n: number) => Math.round(n * 10) / 10;
 const error = (status: 400 | 404 | 409 | 415, message: string) => new HTTPException(status, { message });
 
 export default {
@@ -69,7 +70,7 @@ export default {
       const estado = () => (job.state ?? {}) as Estado;
       let { medidas } = estado();
       if (!medidas) {
-        progress(0.1, "Revisando el video");
+        progress(0.1, ETAPA_ARCHIVO);
         medidas = await medir(ctx.storage, await ctx.storage.local(video), signal);
         signal.throwIfAborted();
         save({ medidas });
@@ -82,7 +83,12 @@ export default {
       signal.throwIfAborted();
       // La IA estima las duraciones; el total es el medido.
       const factor = medidas.duracion / analisis.escenas.reduce((s, e) => s + e.segundos, 0);
-      const escenas = analisis.escenas.map((e) => ({ ...e, segundos: Math.max(0.1, Math.round(e.segundos * factor * 10) / 10) }));
+      let t = 0;
+      const escenas = analisis.escenas.map((e) => {
+        const inicio = decimo(t);
+        t += e.segundos * factor;
+        return { ...e, inicio, segundos: Math.max(0.1, decimo(t - inicio)) };
+      });
       await guardar(id, { ...analisis, escenas }, ajeno);
       if (audio) await ctx.storage.delete(audio).catch(() => { /* queda un archivo de más */ });
       return { ...resto, voz: !audio ? "sin-audio" : seEscucho ? "analizada" : "no-escuchada" };
@@ -95,7 +101,7 @@ export default {
       const u = t.status === "listo" ? ultima(id) : undefined;
       const r = t.result as Resultado | null;
       return {
-        id, estado: t.status, etapa: t.stage, error: t.status === "fallido" ? t.error : null,
+        id, video: (t.payload as Carga).video, estado: t.status, etapa: t.stage, error: t.status === "fallido" ? t.error : null,
         resultado: u && r ? {
           key: u.key, analisis: u.analisis, plan: paraProducir(u.analisis).plan, frases: u.ajeno.frases.length,
           duracion: r.duracion, cortes: r.planos.length - 1, voz: r.voz, cuadros: r.cuadros,
