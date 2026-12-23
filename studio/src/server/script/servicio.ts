@@ -1,0 +1,184 @@
+import { z } from "zod";
+import type { Entrada } from "../../shared/engine.ts";
+import { Guion, OBJETIVOS, type Angulo, type Brief, type Escena } from "../../shared/schemas.ts";
+import { ErrorDefinitivo, type Ctx, type OpcionesMotor } from "../contracts.ts";
+import { limpiarVoz } from "./limpieza.ts";
+import { pedirJson } from "./pedir.ts";
+import { promptAjuste, promptAngulos, promptGuion, promptPropio, type Contexto } from "./prompts.ts";
+import { dividirTexto, normalizar, parrafosHablados, repartirMomentos } from "./reparto.ts";
+import { avisosDeGuion, conTiempos, plano, revisarTexto, SEGUNDOS_POR_ESCENA } from "./revision.ts";
+
+export interface PedidoAngulos { brief: Brief; tematica: string; evitar?: string[]; cantidad?: number }
+export interface PedidoGuion {
+  brief: Brief; tematica: string; clips: number; angulo?: Angulo; indicaciones?: string;
+  /** Análisis de un anuncio ajeno, para `clonar`. */
+  referencia?: unknown;
+  segundosPorEscena?: number;
+}
+export interface PedidoAjuste { brief: Brief; guion: Guion; nota: string }
+export interface PedidoGuionPropio { brief: Brief; tematica: string; texto: string; clips: number }
+export interface GuionConAvisos { guion: Guion; avisos: string[] }
+
+/** Cada método equivale a un solo pedido: basta guardar un `externalId` por trabajo para retomarlo. */
+export interface ServicioGuion {
+  /** Entre 3 y `cantidad` ángulos que respetan la ficha; falla si salen menos. */
+  proponerAngulos(p: PedidoAngulos, opts?: OpcionesMotor): Promise<Angulo[]>;
+  escribirGuion(p: PedidoGuion, opts?: OpcionesMotor): Promise<GuionConAvisos>;
+  ajustarGuion(p: PedidoAjuste, opts?: OpcionesMotor): Promise<GuionConAvisos>;
+  /** Conserva las palabras de `texto`; el cierre queda sin voz. */
+  guionPropio(p: PedidoGuionPropio, opts?: OpcionesMotor): Promise<GuionConAvisos>;
+}
+
+const Texto = z.string().trim();
+const Lleno = Texto.min(1);
+const VisualIA = z.object({ objetivo: z.enum(OBJETIVOS), hablante: Texto, queSeVe: Lleno });
+const TarjetaIA = z.object({ titular: Lleno, oferta: Texto, detalle: Texto, llamado: Lleno });
+const BaseIA = z.object({
+  titulo: Lleno, angulo: Texto,
+  copy: z.object({ titulo: Lleno, textoPrincipal: Lleno, mensajePrecargado: Texto }),
+});
+/** Un ángulo incompleto se descarta sin invalidar a los demás. */
+const AnguloIA = z.object({ nombre: Texto, motivacion: Texto, gancho: Texto, situacion: Texto });
+const GuionIA = (n: number) => BaseIA.extend({ escenas: z.array(VisualIA.extend({ voz: Lleno })).length(n), cierre: TarjetaIA.extend({ voz: Lleno }) });
+const PropioIA = (n: number) => BaseIA.extend({ escenas: z.array(VisualIA).length(n), cierre: TarjetaIA });
+const AjusteIA = BaseIA.extend({ escenas: z.array(VisualIA.extend({ voz: Texto })).min(1).max(15), cierre: TarjetaIA.extend({ voz: Texto }) });
+
+const clave = (t: string) => plano(t).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const fotos = (b: Brief): Entrada[] => b.fotosProducto.map((key) => ({ role: "product", key }));
+
+/** Lo que decide el código y no la IA: numeración, tipo, llamado y voz sin acotaciones. */
+function armar(ia: z.output<typeof AjusteIA>, tipo: Escena["tipo"], llamado: string, limpiar = true): Guion {
+  const quien = (h: string) => ({ narrador: "Narrador", mudo: "Narrador", cancion: "Cantante", dialogo: h || "Personaje" })[tipo];
+  const hablantes = ia.escenas.map((e) => e.hablante);
+  const decir = (voz: string) => (limpiar ? limpiarVoz(voz, hablantes) : voz);
+  return conTiempos(Guion.parse({
+    ...ia,
+    escenas: ia.escenas.map((e, i) => {
+      const voz = decir(e.voz);
+      return { ...e, voz, numero: i + 1, tipo: voz ? tipo : "mudo", hablante: quien(e.hablante) };
+    }),
+    cierre: { ...ia.cierre, llamado, voz: decir(ia.cierre.voz) },
+  }));
+}
+/** Al escribir desde cero todas las escenas hablan. */
+const sinVoz = (g: Guion) => g.escenas.filter((e) => !e.voz).map((e) => `Escena ${e.numero}: no tiene nada que decir.`);
+
+const ESCENA = "(?:escenas?|tomas?|clips?|planos?)";
+const CANTIDAD = "(?:\\d+|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince)";
+const PIDE_CANTIDAD = [
+  `(?:agreg|anad|quit|elimin|borr|sac|sum|junt|une|unir|fusion|divid|separ|parte|partir|duplic|cre|insert|reduc)\\p{L}*\\s+(?:(?:a|la|las|el|los|otr[ao]s?|es[ao]s?|est[ao]s?|ultim[ao]s?|primer[ao]s?|segund[ao]|tercer[ao]?|nuev[ao]s?|mas|menos|solo|${CANTIDAD})\\s+){0,4}${ESCENA}`,
+  `(?:pon|mete|inclu)\\p{L}*\\s+(?:otra|una|${CANTIDAD})\\s+(?:nuevas?\\s+)?${ESCENA}`,
+  `(?<!(?:las|los|estas|esas|ultimas|primeras)\\s+)(?<!\\p{N})(?:${CANTIDAD.replace("una|", "")}|mas|menos)\\s+${ESCENA}`,
+  `sin\\s+(?:la\\s+|las\\s+)?(?:ultimas?\\s+|primeras?\\s+)?escena`,
+  `escena[^.;]*(?:quitala|eliminala|borrala|sacala|sobra|duplicala|dividela|una escena mas|escena extra)`,
+  `(?:una|otra)\\s+escena\\s+(?:mas(?=\\s*(?:$|[.,;]|al|despues|antes|con|de|donde|para|que))|extra|adicional|nueva)`,
+].map((r) => new RegExp(`(?<!\\p{L})(?:${r})`, "u"));
+export const pideOtraCantidad = (nota: string) => PIDE_CANTIDAD.some((r) => r.test(plano(nota)));
+
+const MIN_ANGULOS = 3;
+
+export function crearServicioGuion(ctx: Ctx): ServicioGuion {
+  const contexto = (brief: Brief): Contexto => {
+    const { catalogo } = ctx.services;
+    return { brief, pais: catalogo.pais(brief.pais), llamado: catalogo.todo.destinos.find((d) => d.id === brief.destino)!.descripcion };
+  };
+
+  return {
+    async proponerAngulos({ brief, tematica, evitar = [], cantidad = 5 }, opts) {
+      const t = ctx.services.catalogo.tematica(tematica);
+      const vistos = evitar.map(clave).filter(Boolean);
+      const esNuevo = (a: Angulo, i: number, todos: Angulo[]) => {
+        const nombre = clave(a.nombre), gancho = clave(a.gancho);
+        return !vistos.some((v) => v === nombre || ` ${v} `.includes(` ${gancho} `))
+          && todos.findIndex((b) => clave(b.nombre) === nombre || clave(b.gancho) === gancho) === i;
+      };
+      const defectos = (a: Angulo, i: number, todos: Angulo[]) => [
+        ...(a.nombre && a.gancho && a.motivacion && a.situacion ? [] : [`Ángulo ${i + 1}: está incompleto.`]),
+        ...(esNuevo(a, i, todos) ? [] : [`Ángulo ${i + 1}: «${a.nombre}» repite otro o ya se mostró.`]),
+        ...revisarTexto(`Ángulo ${i + 1}`, Object.values(a).join("\n"), brief),
+      ];
+      const { angulos } = await pedirJson(ctx, {
+        ...opts,
+        // Se le piden `cantidad`, pero una lista más corta no invalida lo que sí sirve.
+        schema: z.object({ angulos: z.array(AnguloIA).min(1).meta({ minItems: cantidad }) }),
+        prompt: promptAngulos(contexto(brief), t, cantidad, evitar.slice(-40)),
+        // Un defecto por ángulo que falta, para que gane el intento con más ángulos útiles.
+        revisar: ({ angulos }) => {
+          const malos = angulos.map(defectos).filter((d) => d.length).map((d) => d.join(" "));
+          const faltan = cantidad - (angulos.length - malos.length);
+          return faltan <= 0 ? [] : [...malos, ...Array<string>(Math.max(0, cantidad - angulos.length)).fill(`Falta un ángulo: deben ser ${cantidad}.`)];
+        },
+      });
+      const buenos = angulos.filter((a, i, todos) => !defectos(a, i, todos).length).slice(0, cantidad);
+      const minimo = Math.min(MIN_ANGULOS, cantidad);
+      if (buenos.length < minimo)
+        throw new ErrorDefinitivo(`Solo ${buenos.length} de ${cantidad} ángulos respetan tu ficha y son nuevos; hacen falta ${minimo}. Agrega datos a la ficha, intenta otra vez o escribe el tuyo.`);
+      return buenos;
+    },
+
+    async escribirGuion({ brief, tematica, clips, angulo, indicaciones, referencia, segundosPorEscena = SEGUNDOS_POR_ESCENA }, opts) {
+      const t = ctx.services.catalogo.tematica(tematica);
+      const revision = { segundosPorEscena, fuentes: [indicaciones ?? ""] };
+      const { llamado } = contexto(brief);
+      const revisar = (g: Guion) => [...sinVoz(g), ...avisosDeGuion(g, brief, revision)];
+      const ia = await pedirJson(ctx, {
+        ...opts,
+        schema: GuionIA(clips),
+        prompt: promptGuion(contexto(brief), {
+          tematica: t, momentos: repartirMomentos(t.estructura, clips), segundos: segundosPorEscena, angulo, indicaciones, referencia,
+        }),
+        inputs: fotos(brief),
+        revisar: (g) => revisar(armar(g, t.tipoEscena, llamado)),
+      });
+      const guion = armar({ ...ia, angulo: ia.angulo || angulo?.nombre || "" }, t.tipoEscena, llamado);
+      return { guion, avisos: revisar(guion) };
+    },
+
+    async ajustarGuion({ brief, guion, nota }, opts) {
+      const tipo = guion.escenas.find((e) => e.tipo !== "mudo")?.tipo ?? "narrador";
+      const revision = { fuentes: [nota] };
+      // Lo que la persona ya tenía no se corrige sin que lo pida.
+      const previos = new Set(avisosDeGuion(guion, brief, revision));
+      const { llamado } = contexto(brief);
+      const antes = guion.escenas.length;
+      const revisar = (g: Guion) => [
+        ...(g.escenas.length === antes || pideOtraCantidad(nota) ? [] : [`Orden: el guion pasó de ${antes} a ${g.escenas.length} escenas sin que la nota lo pida.`]),
+        ...avisosDeGuion(g, brief, revision),
+      ];
+      const ia = await pedirJson(ctx, {
+        ...opts,
+        schema: AjusteIA,
+        prompt: promptAjuste(contexto(brief), guion, nota, tipo, SEGUNDOS_POR_ESCENA),
+        inputs: fotos(brief),
+        revisar: (g) => revisar(armar(g, tipo, llamado)).filter((a) => !previos.has(a)),
+      });
+      const nuevo = armar(ia, tipo, llamado);
+      return { guion: nuevo, avisos: revisar(nuevo) };
+    },
+
+    async guionPropio({ brief, tematica, texto, clips }, opts) {
+      const t = ctx.services.catalogo.tematica(tematica);
+      const voces = dividirTexto(texto, clips);
+      if (!voces.length) throw new ErrorDefinitivo("El guion propio está vacío.");
+      if (normalizar(voces.join(" ")) !== normalizar(parrafosHablados(texto).join(" "))) throw new ErrorDefinitivo("No se pudo dividir el guion sin cambiar sus palabras.");
+      // La voz no se toma de la IA, así no puede cambiarla.
+      const conVoz = (ia: z.output<ReturnType<typeof PropioIA>>) => armar({
+        ...ia, escenas: ia.escenas.map((e, i) => ({ ...e, voz: voces[i]! })), cierre: { ...ia.cierre, voz: "" },
+      }, t.tipoEscena, contexto(brief).llamado, false);
+      const revision = { fuentes: [texto], orden: false };
+      const ia = await pedirJson(ctx, {
+        ...opts,
+        schema: PropioIA(voces.length),
+        prompt: promptPropio(contexto(brief), t, voces, repartirMomentos(t.estructura, voces.length)),
+        inputs: fotos(brief),
+        // Los avisos de las escenas son sobre el texto del vendedor; la IA no puede corregirlos.
+        revisar: (g) => avisosDeGuion(conVoz(g), brief, revision).filter((a) => !a.startsWith("Escena ")),
+      });
+      const guion = conVoz(ia);
+      const avisos = avisosDeGuion(guion, brief, revision);
+      if (voces.length !== clips)
+        avisos.unshift(`Pediste ${clips} escenas y tu texto se dividió en ${voces.length}${voces.length > clips ? " por sus líneas en blanco o títulos" : ": es muy corto para más"}.`);
+      return { guion, avisos };
+    },
+  };
+}
