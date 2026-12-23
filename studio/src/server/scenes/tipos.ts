@@ -1,5 +1,5 @@
 import type { Aspecto, PedidoVideo } from "../../shared/engine.ts";
-import type { Trabajo } from "../contracts.ts";
+import type { OpcionesMotor, Trabajo } from "../contracts.ts";
 
 export interface EscenaVisual {
   numero: number;
@@ -72,11 +72,19 @@ export interface Escenas {
   vigentes(groupId: string, prefijo?: string): EscenaVigente[];
 }
 
-/** `producto.fotos` trae la imagen de referencia si no hay fotos reales; vacío en la propia escena de referencia. */
-export type RevisorImagen = (args: {
-  key: string; escena: EscenaVisual; producto: ProductoVisual; personas: PersonaVisual[]; signal: AbortSignal;
+/**
+ * `producto.fotos` trae la imagen de referencia si no hay fotos reales; vacío en la propia escena de referencia.
+ * Las opciones del motor permiten retomar tras un reinicio una revisión ya pedida.
+ */
+export type RevisorImagen = (args: OpcionesMotor & {
+  key: string; escena: EscenaVisual; estiloVisual: string; producto: ProductoVisual; personas: PersonaVisual[]; signal: AbortSignal;
 }) => Promise<{ aprobada: boolean; puntaje: number; motivo: string }>;
 
 declare module "../contracts.ts" {
-  interface Servicios { escenas: Escenas; revisorImagen?: RevisorImagen }
+  interface Servicios {
+    escenas: Escenas;
+    revisorImagen?: RevisorImagen;
+    /** Imágenes nuevas que se piden, como máximo, si la revisión rechaza la primera. Por defecto, 2. */
+    maxCorreccionesImagen?: number;
+  }
 }

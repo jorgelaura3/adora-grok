@@ -5,13 +5,15 @@ import { validarClip, validarImagen } from "./medios.ts";
 import { pedidoClip, pedidoImagen } from "./pedidos.ts";
 import type { CargaClip, CargaImagen, ResultadoClipEscena, ResultadoImagenEscena } from "./tipos.ts";
 
-const MAX_IMAGENES = 3;
+const MAX_CORRECCIONES = 2;
 
 interface Intento { key: string; aprobada: boolean; puntaje: number | null; motivo: string }
 interface EstadoImagen {
   externalId?: string;
   /** Imagen válida que aún no pasó por el revisor. */
   porRevisar?: string;
+  /** Pedido de revisión de `porRevisar` ya enviado. */
+  revisionId?: string;
   intentos: Intento[];
 }
 
@@ -45,11 +47,13 @@ export function crearTrabajos(ctx: Ctx) {
     const guardar = (e: EstadoImagen) => { estado = e; save(e); };
     const fotos = fotosDe(c);
     const avisos: string[] = [];
+    const maximo = 1 + (ctx.services.maxCorreccionesImagen ?? MAX_CORRECCIONES);
+    const avance = (parte: number) => 0.1 + (0.9 * (estado.intentos.length + parte)) / maximo;
 
-    while (!estado.intentos.at(-1)?.aprobada && estado.intentos.length < MAX_IMAGENES) {
+    while (!estado.intentos.at(-1)?.aprobada && estado.intentos.length < maximo) {
       const { intentos } = estado;
       if (!estado.porRevisar) {
-        progress(0.1 + intentos.length * 0.25, intentos.length ? "Corrigiendo imagen" : "Creando imagen");
+        progress(avance(0), intentos.length ? "Corrigiendo imagen" : "Creando imagen");
         try {
           const pedido = pedidoImagen(c, fotos, [...new Set(intentos.map((i) => i.motivo).filter(Boolean))]);
           const { key } = await generar(pedido, c.motor, signal, estado.externalId,
@@ -65,9 +69,13 @@ export function crearTrabajos(ctx: Ctx) {
       const key = estado.porRevisar!;
       const revisor = ctx.services.revisorImagen;
       if (!revisor) return { key, avisos };
-      progress(0.3 + intentos.length * 0.25, "Revisando imagen");
+      progress(avance(0.7), "Revisando imagen");
       try {
-        const r = await revisor({ key, escena: c.escena, producto: { ...c.producto, fotos }, personas: c.personas, signal });
+        const r = await revisor({
+          key, escena: c.escena, estiloVisual: c.estiloVisual, producto: { ...c.producto, fotos }, personas: c.personas,
+          motor: c.motor, signal, resumeId: estado.revisionId,
+          onStart: (revisionId) => guardar({ porRevisar: key, revisionId, intentos }),
+        });
         signal.throwIfAborted();
         guardar({ intentos: [...intentos, { key, aprobada: r.aprobada, puntaje: r.puntaje, motivo: r.motivo }] });
       } catch (e) {
