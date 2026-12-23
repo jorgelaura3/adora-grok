@@ -362,7 +362,10 @@ describe("música", () => {
     locutor(s.ctx, () => "espera");
     const { audio } = s.ctx.services;
     const pedido = { groupId: "g", segundos: 2 };
-    expect(audio.encolarMusica({ ...pedido, clave: "x", descripcion: "Alegre", motor: "locutor" })).toBeNull();
+    // Con un motor sin música la hace el de por defecto; sin nadie que sepa, no se encola.
+    const solo = await appDePrueba({ ...env, MOTOR: "locutor" });
+    locutor(solo.ctx, () => "espera");
+    expect(solo.ctx.services.audio.encolarMusica({ ...pedido, clave: "x", descripcion: "Alegre" })).toBeNull();
     audio.encolarMusica({ ...pedido, clave: "a", descripcion: "Alegre" });
     audio.encolarMusica({ ...pedido, clave: "b", descripcion: "Alegre [[fallo]]" });
     s.start();
