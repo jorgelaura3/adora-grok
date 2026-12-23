@@ -14,11 +14,13 @@ import { paraProducir, type ParaProducir } from "./plan.ts";
 
 export interface ServicioReferencias {
   /** Lo que necesita el guion de un video que sigue un anuncio. */
-  paraGuion(key: string, brief: Brief, /** Otros textos de la persona: su gancho, sus indicaciones. Nunca cuentan como copia. */ suyos?: string[]): Promise<{
+  paraGuion(key: string, brief: Brief, /** Otros textos de la persona: su gancho, sus indicaciones. Nunca cuentan como copia. */ suyos?: string[]): {
     referencia: ParaProducir; segundosPorEscena: number;
     /** Lo que un guion repite del original. */
     comparar(g: Guion): Parecido;
-  }>;
+  };
+  /** El análisis al que lleva una clave: la de un análisis guardado, que no cambia, o la de su video, que lleva al más reciente. */
+  buscar(key: string): { vista: VistaReferencia; /** Solo si ya está listo. */ version?: { key: string; analisis: Analisis } } | null;
 }
 declare module "../contracts.ts" { interface Servicios { referencias: ServicioReferencias } }
 
@@ -37,12 +39,16 @@ export default {
   schema: `CREATE TABLE IF NOT EXISTS referencias (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, clave TEXT NOT NULL UNIQUE, id TEXT NOT NULL, analisis TEXT NOT NULL, ajeno TEXT NOT NULL
   );
-  CREATE INDEX IF NOT EXISTS referencias_id ON referencias (id);`,
+  CREATE INDEX IF NOT EXISTS referencias_id ON referencias (id);
+  CREATE TABLE IF NOT EXISTS referencias_videos (video TEXT PRIMARY KEY, id TEXT NOT NULL) WITHOUT ROWID;`,
   setup(ctx) {
     const q = {
       crear: ctx.db.prepare("INSERT INTO referencias (clave, id, analisis, ajeno) VALUES (?, ?, ?, ?)"),
       ultima: ctx.db.prepare("SELECT clave, analisis, ajeno FROM referencias WHERE id = ? ORDER BY seq DESC LIMIT 1"),
-      porClave: ctx.db.prepare("SELECT analisis, ajeno FROM referencias WHERE clave = ?"),
+      porClave: ctx.db.prepare("SELECT id, analisis, ajeno FROM referencias WHERE clave = ?"),
+      // El mismo contenido se puede subir varias veces: cada archivo lleva a su análisis.
+      anotar: ctx.db.prepare("INSERT OR IGNORE INTO referencias_videos (video, id) VALUES (?, ?)"),
+      deVideo: ctx.db.prepare("SELECT id FROM referencias_videos WHERE video = ?"),
     };
     /** Cada versión tiene su clave: un video ya pedido conserva la suya. El archivo no lleva lo ajeno. */
     async function guardar(id: string, crudo: Analisis, ajeno: Ajeno) {
@@ -57,12 +63,20 @@ export default {
     };
 
     ctx.services.referencias = {
-      async paraGuion(key, brief, suyos) {
+      paraGuion(key, brief, suyos) {
         const f = q.porClave.get(key) as { analisis: string; ajeno: string } | undefined;
         if (!f) throw new ErrorDefinitivo("Ese archivo no es el análisis de un anuncio. Sube el anuncio otra vez.");
         const referencia = paraProducir(JSON.parse(f.analisis));
         const ajeno = Ajeno.parse(JSON.parse(f.ajeno));
         return { referencia, segundosPorEscena: referencia.plan.segundosPorEscena, comparar: (g) => compararGuion(g, ajeno, brief, suyos) };
+      },
+      buscar(key) {
+        const f = q.porClave.get(key) as { id: string; analisis: string } | undefined;
+        if (f) return { vista: ver(f.id), version: { key, analisis: JSON.parse(f.analisis) } };
+        const id = q.deVideo.get(key)?.id as string | undefined;
+        if (!id) return null;
+        const vista = ver(id), r = vista.resultado;
+        return { vista, ...(r && { version: { key: r.key, analisis: r.analisis } }) };
       },
     };
 
@@ -135,6 +149,7 @@ export default {
       const id = hash.digest("hex").slice(0, 32);
       const t = ctx.queue.enqueue({ type: TIPO, groupId: grupo(id), key: `${TIPO}:${id}`, payload: { id, video: key } satisfies Carga });
       ctx.queue.retry(t.id);
+      q.anotar.run(key, id);
       return c.json(ver(id), 202);
     });
     ctx.app.get("/api/referencias/:id", (c) => c.json(ver(c.req.param("id"))));
