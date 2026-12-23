@@ -21,7 +21,11 @@ export default {
     const servicio = (ctx.services.guion = crearServicioGuion(ctx));
     registrarConsulta(ctx, "/api/angulos", "angulos", CuerpoAngulos, {
       comprobar: (p) => { ctx.services.catalogo.tematica(p.tematica); },
-      hacer: async ({ motor, ...p }, opts) => ({ angulos: await servicio.proponerAngulos(p, { ...opts, motor }) }),
+      hacer: async ({ motor, ...p }, opts) => {
+        const angulos = await servicio.proponerAngulos(p, { ...opts, motor });
+        const avisos = angulos.length < p.cantidad ? [`Salieron ${angulos.length} de ${p.cantidad} ángulos: los demás se repetían o no respetaban tu ficha.`] : [];
+        return { angulos, avisos };
+      },
     });
     registrarConsulta(ctx, "/api/guion/ajustar", "ajuste", CuerpoAjuste, {
       hacer: ({ motor, ...p }, opts) => servicio.ajustarGuion(p, { ...opts, motor }),
