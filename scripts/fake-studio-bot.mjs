@@ -36,6 +36,8 @@ const WORDS_PER_SECOND = 2.5;
 const MAX_SECONDS = 300;
 // The real bot takes voice and music from the sound of a clip, which lasts this at most.
 const MAX_AUDIO_SECONDS = 15;
+/** The real bot loses the rest of a longer message, without any error. Measured on 2026-12-23. */
+const MAX_VISIBLE_CHARS = 4000;
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
 
 // ---------------------------------------------------------------- JSON sample
@@ -370,6 +372,17 @@ async function put(fetchImpl, url, body, contentType) {
   if (!response.ok) throw new Error(`upload failed with status ${response.status}`);
 }
 
+/** A job too long for the message travels in an attached file. */
+async function withAttachedJob(fetchImpl, payload, origin) {
+  const job = (payload.inputs || []).find((input) => input?.role === "media" && input.label === "job");
+  if (!job) return payload;
+  if (!URL.canParse(job.url) || new URL(job.url).origin !== origin) throw new Error("invalid input URL");
+  const response = await fetchImpl(job.url);
+  if (!response.ok) throw new Error("could not download the job input");
+  const { prompt, params, inputs } = await response.json();
+  return { ...payload, prompt, params, inputs };
+}
+
 /** Like the real bot, refuse inputs from another host and fail when one is gone. */
 async function readInputs(fetchImpl, inputs, origin) {
   let firstFrame = null;
@@ -390,9 +403,13 @@ async function readInputs(fetchImpl, inputs, origin) {
  * error_url are not valid. Any later problem is written to error_url and
  * returned as { ok: false, error }.
  */
-export async function handleJob(payload, { fetch: fetchImpl = globalThis.fetch, fail = false } = {}) {
+export async function handleJob(message, { fetch: fetchImpl = globalThis.fetch, fail = false } = {}) {
+  let payload = message;
   if (!payload || !isUuidV4(payload.job_id)) {
     throw new Error("Invalid job: job_id is not a UUID v4.");
+  }
+  if (JSON.stringify(payload).length > MAX_VISIBLE_CHARS) {
+    throw new Error(`Invalid job: the bot only sees ${MAX_VISIBLE_CHARS} characters of the message.`);
   }
   const { job_id: jobId } = payload;
   const uploadUrl = assertJobUrl(payload.upload_url, jobId, "upload_url");
@@ -401,10 +418,11 @@ export async function handleJob(payload, { fetch: fetchImpl = globalThis.fetch, 
   // A message without kind is the original one: a 16:9 clip.
   const legacy = payload.kind === undefined;
   const kind = legacy ? "video" : payload.kind;
-  const params = legacy ? { aspect: "16:9", seconds: 6 } : payload.params || {};
 
   const dir = await mkdtemp(join(tmpdir(), "fake-studio-bot-"));
   try {
+    payload = await withAttachedJob(fetchImpl, payload, uploadUrl.origin);
+    const params = legacy ? { aspect: "16:9", seconds: 6 } : payload.params || {};
     if (fail || /\[fail\]/i.test(payload.prompt || "")) {
       throw new Error("Fake bot forced a failure.");
     }
