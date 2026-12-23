@@ -14,6 +14,8 @@ export interface PedidoProduccion {
   avatares: string[];
   /** Carpeta de almacenamiento propia de este video. */
   prefijo: string;
+  /** Lo que ya se hizo de este video. Solo llega a quien declara `reutiliza`. */
+  anterior?: PlanProduccion;
   /** Crea un trabajo del proyecto. La misma `key` no lo crea dos veces. */
   encolar(trabajo: Pick<NuevoTrabajo, "type" | "dependsOn" | "maxAttempts"> & { key: string; payload: object }): string;
 }
@@ -26,7 +28,11 @@ export interface PlanProduccion {
     numero: number; imagenJobId?: string; clipJobId?: string;
     /** Para las tomas de apoyo, que no son una escena del guion y se numeran después de la última. */
     nombre?: string;
+    /** Resumen de lo que decide cada pieza: si no cambia, la pieza sirve para otra producción. */
+    huellas?: { imagen: string; clip: string };
   }[];
+  /** Voces del catálogo ya encargadas, por parte del guion. */
+  voces?: Record<string, { jobId: string; huella: string }>;
 }
 export interface VideoTerminado {
   key: string; seconds: number; avisos: string[];
@@ -41,7 +47,7 @@ export interface Estimacion {
   revisiones: number;
   /** Si todo sale a la primera. */
   minimo: number;
-  /** Si la revisión hace corregir todas las imágenes. No cuenta los reintentos por fallos del motor. */
+  /** Si la revisión hace corregir todas las imágenes y cada narración se repite por partes. No cuenta los reintentos por entregas que fallan o no sirven. */
   maximo: number;
 }
 
@@ -52,6 +58,11 @@ export interface ProductorFormato {
   faltan?(proyecto: Proyecto): string[];
   /** Ejecuciones que usará un video. Solo lee: no crea trabajos. */
   estimar?(proyecto: Proyecto, guion: Guion): Estimacion;
+  /**
+   * Con true, si algo cambia recibe el plan `anterior` y el mismo `prefijo`, y hace de nuevo solo lo afectado:
+   * la `key` de cada trabajo debe depender de su contenido. Sin esto, cada cambio llega con otro prefijo y se hace todo.
+   */
+  reutiliza?: boolean;
   /** Encola todo el video. Síncrona y todo o nada. */
   producir(p: PedidoProduccion): PlanProduccion;
   /** Rehace una escena y vuelve a montar. Sin ella, la escena no se puede rehacer. */
@@ -72,7 +83,13 @@ export interface VideoProyecto {
 export interface ProduccionProyecto { videos: VideoProyecto[] }
 
 export interface PersonaProyecto { etiqueta: "A" | "B"; avatarId: string; /** Id de la voz en el catálogo. */ voz: (typeof VOCES)[number] }
-export interface AvatarProyecto { personas: PersonaProyecto[] }
+export interface AvatarProyecto {
+  personas: PersonaProyecto[];
+  /** Nombre de `hablante` en los guiones → su letra. La misma en todos los guiones del proyecto. */
+  nombres?: Record<string, PersonaProyecto["etiqueta"]>;
+}
+/** Quién es cada letra, también antes de elegir a las personas. */
+export interface PapelProyecto { etiqueta: PersonaProyecto["etiqueta"]; nombres: string[]; avatarId?: string; voz?: PersonaProyecto["voz"] }
 
 declare module "../projects/tipos.ts" { interface Pasos { avatar: AvatarProyecto; produccion: ProduccionProyecto } }
 
@@ -102,7 +119,7 @@ export interface ServicioProduccion {
   /** Hace falta tener guiones, aprobados o no. */
   estimar(proyectoId: string): EstimacionProyecto;
   ver(proyectoId: string): VistaProduccion;
-  /** Detiene todo lo que esté en marcha. Ejecutar otra vez el paso continúa desde lo terminado. */
+  /** Detiene lo que la producción tenga en marcha, y nada más. Ejecutar otra vez el paso continúa desde lo terminado. */
   cancelar(proyectoId: string): VistaProduccion;
   /** Una imagen nueva trae su clip nuevo. El video anterior sigue hasta que el nuevo está listo. */
   rehacer(proyectoId: string, guionId: string, escena: { numero: number; que: "imagen" | "clip" }): VistaProduccion;

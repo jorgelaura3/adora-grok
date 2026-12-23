@@ -33,29 +33,35 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
     return r;
   };
 
-  /** Encola un video, o un cambio suyo, y anota todos los trabajos en los que se apoya. */
-  function encolar(p: Proyecto, g: GuionProyecto, prefijo: string, avatares: string[], hacer: (pedido: PedidoProduccion) => PlanProduccion) {
+  const faltantes = ctx.db.prepare(`WITH RECURSIVE n(id) AS (
+      SELECT value FROM json_each(?) UNION SELECT d.depende_de FROM trabajos_dependencias d JOIN n ON d.trabajo_id = n.id
+    ) SELECT t.id FROM trabajos t JOIN n ON n.id = t.id WHERE t.status <> 'listo' ORDER BY t.seq`);
+
+  /** Encola un video, o un cambio suyo, y anota los trabajos nuevos y todo lo que aún falta para montarlo. */
+  function encolar(p: Proyecto, g: GuionProyecto, prefijo: string, avatares: string[], anterior: PlanProduccion | undefined, hacer: (pedido: PedidoProduccion) => PlanProduccion) {
     const previos = new Set(queue.group(p.id).map((t) => t.id));
-    const usados = new Set<string>();
     const plan = hacer({
-      proyecto: p, guionId: g.id, guion: g.guion, avatares, prefijo,
-      encolar({ key, ...t }) {
-        const { id } = queue.enqueue({ ...t, groupId: p.id, key: `${prefijo}:${key}` });
-        usados.add(id);
-        return id;
-      },
+      proyecto: p, guionId: g.id, guion: g.guion, avatares, prefijo, ...(anterior && { anterior }),
+      encolar: ({ key, ...t }) => queue.enqueue({ ...t, groupId: p.id, key: `${prefijo}:${key}` }).id,
     });
-    const trabajos = queue.group(p.id).filter((t) => t.type !== TIPO_ENTREGA && (!previos.has(t.id) || (usados.has(t.id) && t.status !== "listo"))).map((t) => t.id);
+    const faltan = new Set(faltantes.all(JSON.stringify(plan.versiones.map((v) => v.jobId))).map((f) => f.id as string));
+    const trabajos = queue.group(p.id).filter((t) => t.type !== TIPO_ENTREGA && (!previos.has(t.id) || faltan.has(t.id))).map((t) => t.id);
     return { plan, trabajos };
   }
 
-  proyectos.registrarTrabajo<"produccion", CargaEntrega>("produccion", TIPO_ENTREGA, async ({ carga: { guionId, nombre, jobId } }) => {
+  type Version = VideoProyecto["versiones"][number];
+  const versionDe = (nombre: string, jobId: string): Version => {
     const { key, seconds, avisos, entrada } = queue.get(jobId)!.result as VideoTerminado;
+    return { nombre, jobId, key, seconds, avisos, ...(entrada && { entrada }) };
+  };
+
+  proyectos.registrarTrabajo<"produccion", CargaEntrega>("produccion", TIPO_ENTREGA, async ({ carga: { guionId, nombre, jobId } }) => {
+    const nueva = versionDe(nombre, jobId);
     return (antes) => ({
       videos: (antes?.videos ?? []).map((v) => {
         const orden = v.plan.versiones.map((x) => x.nombre);
         if (v.guionId !== guionId || !v.plan.versiones.some((x) => x.jobId === jobId)) return v;
-        const versiones = [...v.versiones.filter((x) => x.nombre !== nombre && orden.includes(x.nombre)), { nombre, jobId, key, seconds, avisos, ...(entrada && { entrada }) }];
+        const versiones = [...v.versiones.filter((x) => x.nombre !== nombre && orden.includes(x.nombre)), nueva];
         return { ...v, versiones: versiones.sort((a, b) => orden.indexOf(a.nombre) - orden.indexOf(b.nombre)) };
       }),
     });
@@ -114,8 +120,8 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
       return { videos: videos.map((v) => verVideo(p, v)), avisos: [...new Set(videos.flatMap((v) => v.versiones.flatMap((x) => x.avisos)))] };
     },
     cancelar(id) {
-      // Con la producción en marcha todo lo anterior está aprobado: no hay otros trabajos en el proyecto.
-      if (proyectos.ver(id).pasos.find((x) => x.id === "produccion")!.estado === "generando") queue.cancelGroup(id);
+      // En el mismo grupo puede haber un guion ajustándose, que no es de la producción.
+      queue.cancelGroup(id, proyectos.leer(id, "produccion")?.videos.flatMap((v) => v.trabajos) ?? []);
       return servicio.ver(id);
     },
     rehacer(id, guionId, escena) {
@@ -132,14 +138,13 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
       if (!productor.rehacer) throw error(409, "En este formato no se puede rehacer una escena suelta.");
       ctx.db.exec("SAVEPOINT rehacer");
       try {
-        const { plan, trabajos } = encolar(p, g, v.prefijo, v.avatares, (pedido) => productor.rehacer!(pedido, v.plan, escena));
-        const nueva = plan.escenas.find((e) => e.numero === escena.numero)!;
-        // Una pieza fallida se reintenta con su mismo trabajo, que no es nuevo.
-        const todos = [...new Set([...[nueva.imagenJobId, nueva.clipJobId].filter((x) => !!x) as string[], ...trabajos])];
-        proyectos.guardar(id, "produccion", (antes) => ({ videos: antes!.videos.map((x) => (x.guionId === guionId ? { ...x, plan, trabajos: todos } : x)) }));
+        const { plan, trabajos } = encolar(p, g, v.prefijo, v.avatares, undefined, (pedido) => productor.rehacer!(pedido, v.plan, escena));
+        // Repetir un cambio que se canceló o falló retoma sus mismos trabajos, también el montaje.
+        for (const t of trabajos) queue.retry(t);
+        proyectos.guardar(id, "produccion", (antes) => ({ videos: antes!.videos.map((x) => (x.guionId === guionId ? { ...x, plan, trabajos } : x)) }));
         proyectos.seguir(id, "produccion", (antes) => ({
           ...Object.fromEntries(Object.entries(antes).filter(([parte]) => !parte.startsWith(parteDe(guionId, "")))),
-          ...Object.fromEntries(todos.map((t) => [parteDe(guionId, t), t])),
+          ...Object.fromEntries(trabajos.map((t) => [parteDe(guionId, t), t])),
         }));
         for (const x of plan.versiones) proyectos.agregarTrabajo(id, "produccion", parteDe(guionId, x.nombre), entregaDe(x, guionId));
         ctx.db.exec("RELEASE rehacer");
@@ -174,20 +179,25 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
       const { proyecto: p, antes, repetir } = e;
       const productor = productorDe(p);
       const { guiones } = proyectos.exigir(p.id, "guiones");
-      const personas = catalogo.formato(p.datos.formato).avatar ? proyectos.exigir(p.id, "avatar").personas : [];
-      const avatares = personas.map((x) => x.avatarId);
+      const elegidas = catalogo.formato(p.datos.formato).avatar ? proyectos.exigir(p.id, "avatar") : null;
+      const avatares = (elegidas?.personas ?? []).map((x) => x.avatarId);
       // Una persona pudo cambiar en su propia pantalla después de aprobarla aquí.
       const caras = avatares.length ? ctx.services.avatares.personas(avatares) : [];
       const faltan = productor.faltan?.(p) ?? [];
       if (faltan.length) throw error(409, [...new Set(faltan)].join(" "));
 
       const videos = guiones.map((g): VideoProyecto => {
-        const huella = createHash("sha256").update(JSON.stringify([g.guion, g.escrito, personas, caras, p.datos, proyectos.brief(p.id)])).digest("hex").slice(0, 16);
+        const huella = createHash("sha256").update(JSON.stringify([g.guion, g.escrito, elegidas, caras, p.datos, proyectos.brief(p.id)])).digest("hex").slice(0, 16);
         const previo = antes?.videos.find((v) => v.guionId === g.id);
         // Lo que no cambió se conserva; si quedó a medias, sigue desde donde iba.
         if (previo && previo.huella === huella && !repetir) return previo;
-        const prefijo = randomUUID();
-        return { guionId: g.id, huella, prefijo, avatares, versiones: previo?.versiones ?? [], ...encolar(p, g, prefijo, avatares, (pedido) => productor.producir(pedido)) };
+        const base = productor.reutiliza && !repetir ? previo : undefined;
+        const prefijo = base?.prefijo ?? randomUUID();
+        const hecho = encolar(p, g, prefijo, avatares, base?.plan, (pedido) => productor.producir(pedido));
+        // Un montaje que ya existía se entrega aquí: su trabajo de entrega no vuelve a correr.
+        const versiones = hecho.plan.versiones.flatMap(({ nombre, jobId }) =>
+          queue.get(jobId)!.status === "listo" ? [versionDe(nombre, jobId)] : previo?.versiones.filter((x) => x.nombre === nombre) ?? []);
+        return { guionId: g.id, huella, prefijo, avatares, versiones, ...hecho };
       });
       e.guardar({ videos });
       for (const v of videos) {

@@ -58,7 +58,7 @@ export function crearEscenas(ctx: Ctx): Escenas {
         prefijo, version: 1, escena, producto, aspecto, motor, estiloVisual: p.estiloVisual,
         personas: (p.personas ?? []).filter((x) => escena.personas?.includes(x.label) ?? true),
       });
-      const conImagen = p.escenas.filter((e) => e.imagenDe === undefined);
+      const conImagen = p.escenas.filter((e) => e.imagenDe === undefined && !e.imagenJobId);
       const guia = producto.fotos.length || p.sinReferencia ? undefined : escenaDeReferencia(conImagen, producto.nombre);
 
       return atomico(() => {
@@ -68,7 +68,7 @@ export function crearEscenas(ctx: Ctx): Escenas {
         });
         const referencia = guia && imagen(guia);
         const propias = new Map(conImagen.map((e) => [e.numero, e === guia ? referencia! : imagen(e, referencia)]));
-        const imagenes = p.escenas.map((e) => propias.get(e.imagenDe ?? e.numero)!);
+        const imagenes = p.escenas.map((e) => e.imagenJobId ?? propias.get(e.imagenDe ?? e.numero)!);
         const clips = p.escenas.map((escena, i) => encolarTrabajo(TIPO_CLIP, groupId, {
           ...comun(escena), imagenJobId: imagenes[i]!, referenciaJobId: referencia,
           dependsOn: [imagenes[i]!, ...(escena.vozJobId ? [escena.vozJobId] : [])],
@@ -94,7 +94,7 @@ export function crearEscenas(ctx: Ctx): Escenas {
           const referenciaJobId = c.referenciaJobId ?? (c.esReferencia ? imagen.id : undefined);
           const rechazos = ((imagen.state as EstadoImagen | null)?.intentos ?? []).filter((i) => !i.aprobada && i.motivo).map((i) => i.motivo);
           imagenId = encolarTrabajo(TIPO_IMAGEN, groupId, {
-            ...c, escena: { ...c.escena, numero }, version: c.version + 1, referenciaJobId, correcciones: [...new Set([...(c.correcciones ?? []), ...rechazos])],
+            ...c, prefijo: clip.payload.prefijo, escena: { ...c.escena, numero }, version: c.version + 1, referenciaJobId, correcciones: [...new Set([...(c.correcciones ?? []), ...rechazos])],
           });
         }
         const c = clip.payload;

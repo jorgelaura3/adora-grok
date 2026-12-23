@@ -207,3 +207,24 @@ it("una caída a media revisión la retoma sin repetir imágenes ni revisiones",
     await b.cerrar();
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+it("compara cada cara con las fotos de su persona, en la misma revisión", async () => {
+  const s = await montar({ respuestas: [rechaza(8, "La persona A es otra", "la cara de la persona A tiene otros rasgos"), aprueba, aprueba] });
+  const personas = [{ label: "A", descripcion: "Mujer de 30", keys: ["a1.png", "a2.png"] }, { label: "B", descripcion: "Hombre de 40", keys: ["b1.png"] }];
+  for (const key of personas.flatMap((p) => p.keys)) await s.ctx.storage.put(key, Buffer.from("x"), "image/png");
+  s.servicio.encolar(pedido({ personas, escenas: [{ ...conVaso, personas: ["A"] }] }));
+  s.start();
+  await s.q.idle("g");
+  // Una cara distinta rechaza la imagen aunque la nota sea alta, sin ejecuciones de más.
+  expect(s.pedidos.map((p) => p.kind)).toEqual(["image", "text", "image", "text", "video"]);
+  expect(s.de("image")[1]!.prompt).toContain("la cara de la persona A tiene otros rasgos");
+  const { inputs, prompt } = s.revisiones()[0]!;
+  expect(inputs!.slice(1)).toEqual([{ role: "product", key: FOTO }, { role: "person", key: "a1.png", label: "A" }, { role: "person", key: "a2.png", label: "A" }]);
+  expect(prompt).toMatch(/# Problemas graves[^#]*no es la de sus fotos/);
+  expect(prompt).toMatch(/# Variación normal[^#]*La cara no se ve[^#]*no lo cuentes como problema/);
+
+  s.pedidos.length = 0;
+  s.servicio.encolar(pedido({ groupId: "h", prefijo: "video-2" }));
+  await s.q.idle("h");
+  expect(s.revisiones()[0]!.prompt).not.toContain("«person»");
+});

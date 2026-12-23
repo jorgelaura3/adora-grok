@@ -46,17 +46,30 @@ function lienzo(ctx: Ctx): Lienzo | undefined {
   return m ? { ancho: Number(m[1]), alto: Number(m[2]) } : undefined;
 }
 
+/** Lleva cada corte a su pausa más cercana. Una pausa sirve para un solo corte y los cortes no cambian de orden. */
+function enPausas(estimados: number[], onda: Onda, habla: Tramo): number[] {
+  const pares = estimados.flatMap((t, i) => onda.silencios.map((s, j) => ({ i, j, pausa: (s.inicio + s.fin) / 2, lejos: Math.abs((s.inicio + s.fin) / 2 - t) })))
+    .filter((p) => p.lejos < 0.6).sort((a, b) => a.lejos - b.lejos);
+  const puestos = new Map<number, (typeof pares)[number]>();
+  for (const p of pares)
+    if (!puestos.has(p.i) && [...puestos.values()].every((x) => x.j !== p.j && x.i < p.i === x.j < p.j)) puestos.set(p.i, p);
+  const cortes: number[] = [];
+  for (const [i, t] of estimados.entries()) {
+    const antes = cortes[i - 1] ?? habla.inicio;
+    const despues = [...puestos.values()].filter((x) => x.i > i).reduce((m, x) => Math.min(m, x.pausa), habla.fin);
+    cortes.push(puestos.get(i)?.pausa ?? (t > antes && t < despues ? t : (antes + despues) / 2));
+  }
+  return cortes;
+}
+
 /** Reparte el sonido de un clip entre sus frases. Los trozos son contiguos: un corte algo corrido no pierde palabras. */
 export function repartirVoz(textos: string[], onda: Onda): Tramo[] {
   const habla = onda.habla ?? { inicio: 0, fin: onda.duracion };
   const pesos = textos.map(pesoTexto);
   const total = pesos.reduce((a, b) => a + b, 0);
   let suma = 0;
-  const cortes = (textos.length > 1 ? cortesPorSilencio(textos, onda) : null) ?? pesos.slice(0, -1).map((p) => {
-    const t = habla.inicio + ((suma += p) / total) * (habla.fin - habla.inicio);
-    const pausa = onda.silencios.map((s) => (s.inicio + s.fin) / 2).sort((a, b) => Math.abs(a - t) - Math.abs(b - t))[0];
-    return pausa !== undefined && Math.abs(pausa - t) < 0.6 ? pausa : t;
-  });
+  const estimados = pesos.slice(0, -1).map((p) => habla.inicio + ((suma += p) / total) * (habla.fin - habla.inicio));
+  const cortes = (textos.length > 1 ? cortesPorSilencio(textos, onda) : null) ?? enPausas(estimados, onda, habla);
   const bordes = [Math.max(0, habla.inicio - AIRE.antes), ...cortes, Math.min(onda.duracion, habla.fin + AIRE.despues)];
   return textos.map((_, i) => ({ inicio: bordes[i]!, fin: Math.max(bordes[i]! + 0.2, bordes[i + 1]!) }));
 }
@@ -76,12 +89,10 @@ export function registrarTrabajos(ctx: Ctx) {
 
   ctx.queue.register(TIPO_TOMA, async (c: CargaToma, { signal }: ContextoTrabajo): Promise<ResultadoToma> => {
     const local = async (id: string) => ctx.storage.local(resultado<ResultadoClipEscena>(id, "un clip").key);
-    const avisos: string[] = [];
     let voz: (Tramo & { ruta: string }) | undefined;
     if (c.voz) {
       const ruta = await local(c.voz.clip);
       const onda = await analizar(ruta, signal);
-      if (!onda.habla) avisos.push(`No se oye a la persona que debía decir «${c.voz.textos.join(" ")}»`);
       voz = { ruta, ...repartirVoz(c.voz.textos, onda)[c.voz.parte]! };
     }
     const dir = await mkdtemp(join(tmpdir(), "toma-"));
@@ -89,7 +100,7 @@ export function registrarTrabajos(ctx: Ctx) {
       const guardar = async (ext: string, tipo: string, ruta: string, seconds: number) => {
         const key = ctx.storage.nuevaClave(ext);
         await ctx.storage.put(key, { path: ruta }, tipo);
-        return { key, seconds, avisos };
+        return { key, seconds, avisos: [] };
       };
       if (!c.cuadros.length) {
         const salida = join(dir, "voz.wav");

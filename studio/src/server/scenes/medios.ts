@@ -2,6 +2,10 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { Aspecto } from "../../shared/engine.ts";
+import type { Palabra } from "../../shared/schemas.ts";
+import { contradice } from "../audio/fidelidad.ts";
+import { analizar } from "../audio/sonido.ts";
+import { palabrasDe, pesoTexto } from "../audio/texto.ts";
 import { ErrorDefinitivo, type Almacen } from "../contracts.ts";
 
 const ejecutar = promisify(execFile);
@@ -45,4 +49,20 @@ export async function validarClip(storage: Almacen, key: string, aspecto: Aspect
   if (audio && !pistas.some((p) => p.codec_type === "audio")) throw new ArchivoInvalido("El motor entregó un video sin sonido");
   if (duracion < segundos / 2) throw new ArchivoInvalido(`El motor entregó un clip de ${duracion.toFixed(1)} s y se pidieron ${segundos} s`);
   return duracion;
+}
+
+/** Más rápido no habla nadie: si se pasan los dos topes, faltan palabras. El de sílabas evita culpar a una frase de monosílabos. */
+const PALABRAS_POR_SEGUNDO_MAX = 4.5, PESO_POR_SEGUNDO_MAX = 10.5;
+
+/** Comprueba que en el clip cabe todo lo que la persona debía decir. `segundos` es lo que se calculó para su texto. */
+export async function validarHabla(storage: Almacen, key: string, texto: string, segundos: number, dichas: Palabra[] | undefined, signal: AbortSignal) {
+  const { duracion, habla } = await analizar(await storage.local(key), signal);
+  if (!habla) throw new ArchivoInvalido(`No se oye a la persona, que debía decir «${texto}»`);
+  if (contradice(texto, dichas)) throw new ArchivoInvalido(`La persona no dijo el texto pedido: «${texto}»`);
+  const dura = habla.fin - habla.inicio, n = palabrasDe(texto).length;
+  const imposible = n / dura > PALABRAS_POR_SEGUNDO_MAX && pesoTexto(texto) / dura > PESO_POR_SEGUNDO_MAX;
+  // El clip llegó corto y la voz sigue hasta el último instante: la frase quedó cortada.
+  const cortado = duracion < segundos - 0.5 && habla.fin > duracion - 0.15;
+  if (imposible || cortado)
+    throw new ArchivoInvalido(`Faltan palabras: el clip dura ${duracion.toFixed(1)} s y hacen falta unos ${segundos.toFixed(1)} s para decir entero «${texto}»`);
 }

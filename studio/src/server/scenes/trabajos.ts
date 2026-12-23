@@ -1,9 +1,9 @@
 // Lo que hace cada trabajo: generar la imagen clave (con revisión) y animarla.
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx } from "../contracts.ts";
-import type { PedidoMotor } from "../../shared/engine.ts";
-import { ArchivoInvalido, validarClip, validarImagen } from "./medios.ts";
+import type { PedidoMotor, ResultadoMotor } from "../../shared/engine.ts";
+import { ArchivoInvalido, validarClip, validarHabla, validarImagen } from "./medios.ts";
 import { pedidoClip, pedidoImagen } from "./pedidos.ts";
-import type { CargaClip, CargaImagen, EstadoImagen, ResultadoClipEscena, ResultadoImagenEscena } from "./tipos.ts";
+import type { CargaClip, CargaImagen, EstadoClip, EstadoImagen, ResultadoClipEscena, ResultadoImagenEscena } from "./tipos.ts";
 
 const MAX_CORRECCIONES = 2;
 
@@ -21,11 +21,12 @@ export function crearTrabajos(ctx: Ctx) {
 
   /** `guardar(undefined)` olvida el pedido externo: si su entrega no sirve, el reintento debe pedir otra. */
   async function generar<T>(pedido: PedidoMotor, motor: string | undefined, signal: AbortSignal, resumeId: string | undefined,
-    guardar: (externalId?: string) => void, validar: (key: string) => Promise<T>) {
-    const { key } = await ctx.engines.run(pedido, { motor, signal, resumeId, onStart: guardar });
+    guardar: (externalId?: string) => void, validar: (key: string, r: ResultadoMotor) => Promise<T>) {
+    const r = await ctx.engines.run(pedido, { motor, signal, resumeId, onStart: guardar });
+    const { key } = r;
     try {
       if (!key) throw new ArchivoInvalido("El motor terminó sin entregar un archivo");
-      return { key, valor: await validar(key) };
+      return { key, valor: await validar(key, r) };
     } catch (e) {
       // Solo si el archivo es malo; si falló el almacén, el reintento retoma lo ya generado.
       if (e instanceof ArchivoInvalido) guardar(undefined);
@@ -98,14 +99,22 @@ export function crearTrabajos(ctx: Ctx) {
     const { vozJobId } = c.escena;
     const segundos = vozJobId ? resultado<{ seconds?: number }>(vozJobId, "la voz").seconds : c.escena.segundos;
     if (!segundos || !(segundos > 0)) throw new ErrorDefinitivo(`La escena ${c.escena.numero} no tiene una duración válida`);
-    const pedido = pedidoClip(c, keyImagen, fotosDe(c), segundos);
+    const { externalId: previo, rechazos = [] } = (job.state as EstadoClip | null) ?? {};
+    const pedido = pedidoClip(c, keyImagen, fotosDe(c), segundos, rechazos);
     progress(0.1, "Animando escena");
-    const previo = (job.state as { externalId?: string } | null)?.externalId;
-    const { key, valor: seconds } = await generar(pedido, c.motor, signal, previo, (externalId) => save({ externalId }), (k) => {
+    const guardar = (e: EstadoClip) => save({ rechazos, ...e });
+    const { key, valor: seconds } = await generar(pedido, c.motor, signal, previo, (externalId) => guardar({ externalId }), async (k, r) => {
       progress(0.9, "Comprobando clip");
-      return validarClip(ctx.storage, k, c.aspecto, pedido.audio, pedido.seconds, signal);
+      const dura = await validarClip(ctx.storage, k, c.aspecto, pedido.audio, pedido.seconds, signal);
+      if (pedido.speech) await validarHabla(ctx.storage, k, pedido.speech.text, segundos, r.words, signal);
+      return dura;
+    }).catch((e) => {
+      // El siguiente intento le cuenta al motor qué salió mal.
+      if (e instanceof ArchivoInvalido) guardar({ rechazos: [...new Set([...rechazos, e.message])] });
+      throw e;
     });
-    const avisos = seconds < segundos - 0.5
+    // Un clip hablado se recorta a su voz, que ya se comprobó.
+    const avisos = !pedido.speech && seconds < segundos - 0.5
       ? [`Escena ${c.escena.numero}: el clip dura ${seconds.toFixed(1)} s y hacían falta ${segundos.toFixed(1)} s; el final quedará congelado`] : [];
     return { key, seconds, keyImagen, avisos };
   }
