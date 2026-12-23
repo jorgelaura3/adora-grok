@@ -90,7 +90,12 @@ export const ItemCarrito = z.object({
 });
 export type ItemCarrito = z.infer<typeof ItemCarrito>;
 
+/** Videos que se pueden crear de una vez. */
+export const MAX_VIDEOS_POR_PEDIDO = 30;
+
 export const PedidoV1 = z.object({
+  /** Lo elige quien pide; repetir el mismo devuelve el lote ya creado. */
+  pedidoId: z.string().min(1).max(100).optional(),
   brief: Brief,
   carrito: z.array(ItemCarrito).min(1).max(20),
   calidad: z.enum(CALIDADES).default("economica"),

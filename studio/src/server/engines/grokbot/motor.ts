@@ -27,7 +27,7 @@ function parametros(p: PedidoMotor) {
     case "text": return { json_schema: p.jsonSchema };
     case "image": return { aspect: p.aspect };
     case "video": return { aspect: p.aspect, seconds: p.seconds, audio: p.audio, speech: p.speech };
-    case "voice": return { speech: { text: p.prompt, language: p.language, voice: p.voice } };
+    case "voice": return { speech: { text: p.prompt, language: p.language, voice: p.voice, style: p.style } };
     case "music": return { seconds: p.seconds, lyrics: p.lyrics, language: p.language };
   }
 }
