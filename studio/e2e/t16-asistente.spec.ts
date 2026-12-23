@@ -70,7 +70,9 @@ test("recorrido completo: varias temáticas y ángulos, fotos, cantidades y avan
   const produccion = await simularProduccion(page);
 
   await page.goto("/v1");
-  await expect(page.getByText("Inspirado en un anuncio")).toHaveCount(0);
+  // Sin un anuncio analizado, esa temática solo lleva a subirlo.
+  await expect(page.getByRole("checkbox", { name: "Inspirado en un anuncio" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Subir un anuncio" })).toBeVisible();
   await page.getByRole("button", { name: "Música" }).click();
   await expect(page.getByRole("checkbox", { name: "Anuncio con coro" })).toBeVisible();
   await page.getByRole("button", { name: "Personas" }).click();

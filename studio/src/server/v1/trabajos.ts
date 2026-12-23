@@ -108,9 +108,6 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla) {
     if (!r) throw new ErrorDefinitivo(`Falta ${que}`);
     return r as T;
   }
-  async function leerReferencia(key: string | undefined): Promise<Record<string, unknown> | undefined> {
-    return key ? JSON.parse(new TextDecoder().decode(await ctx.storage.get(key))) : undefined;
-  }
 
   /** Una canción para todo el video, repartida en un tramo por escena más el cierre. */
   function encolarCancion({ id, pedido: { brief, item, motor } }: FilaVideo, guion: Guion) {
@@ -167,7 +164,8 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla) {
     const v = video(videoId);
     const { brief, item, motor } = v.pedido;
     const tematica = ctx.services.catalogo.tematica(item.tematica);
-    const referencia = await leerReferencia(item.referencia);
+    const ajeno = item.referencia ? await ctx.services.referencias.paraGuion(item.referencia, brief,
+      [...Object.values(item.angulos[0] ?? {}), item.indicaciones, item.guionPropio]) : undefined;
     const opts = { ...opcionesDeTrabajo(trabajo), motor };
     const comun = { tematica: item.tematica, clips: item.clips };
     // Antes de gastar en el guion: otro video pudo descubrir que el motor no canta.
@@ -176,18 +174,17 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla) {
     const escrito = v.guion ? { guion: v.guion, avisos: v.avisos }
       : item.guionPropio.trim()
         ? await ctx.services.guion.guionPropio({
-          ...comun, texto: item.guionPropio, brief: { ...brief, indicaciones: indicacionesPropio(v.pedido) },
+          ...comun, texto: item.guionPropio, brief: { ...brief, indicaciones: indicacionesPropio(v.pedido) }, referencia: ajeno?.referencia,
         }, opts)
         : await ctx.services.guion.escribirGuion({
-          ...comun, brief, angulo: item.angulos[0], indicaciones: indicaciones(v.pedido) || undefined, referencia,
+          ...comun, brief, angulo: item.angulos[0], indicaciones: indicaciones(v.pedido) || undefined, ...ajeno,
         }, opts);
     trabajo.signal.throwIfAborted();
     const guion = { ...escrito.guion, cierre: cierreFiel(ctx, v.pedido, escrito.guion.cierre) };
     // La tarjeta pudo cambiar: sus avisos se calculan sobre lo que de verdad se verá.
     const esCierre = (a: string) => a.startsWith("Cierre: ");
     const avisos = [...escrito.avisos.filter((a) => !esCierre(a)), ...avisosDeGuion(guion, brief, { fuentes: fuentesDe(v.pedido) }).filter(esCierre)];
-    const propio = referencia?.estiloVisual;
-    const estilo = tematica.estiloVisual || (typeof propio === "string" ? propio : "Video publicitario realista, luz natural");
+    const estilo = tematica.estiloVisual || ajeno?.referencia.estiloVisual || "Video publicitario realista, luz natural";
     tabla.atomico(() => {
       tabla.guardarGuion(videoId, guion, avisos);
       encolarPiezas(v, guion, [estilo, miradaPropia(v.pedido)].filter(Boolean).join(". "));

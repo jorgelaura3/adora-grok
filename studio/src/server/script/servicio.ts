@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Entrada } from "../../shared/engine.ts";
-import type { Tematica } from "../../shared/catalog.ts";
+import { Tematica } from "../../shared/catalog.ts";
 import { Guion, OBJETIVOS, type Angulo, type Brief, type Escena } from "../../shared/schemas.ts";
 import { ErrorDefinitivo, type Ctx, type OpcionesMotor } from "../contracts.ts";
 import { limpiarVoz } from "./limpieza.ts";
@@ -23,13 +23,15 @@ export interface PedidoGuion extends Ampliacion<Guion> {
   /** Análisis de un anuncio ajeno, para `clonar`. */
   referencia?: unknown;
   segundosPorEscena?: number;
+  /** Lo que el guion copia de la referencia. Se pide corregir todo; si queda algo de `graves`, el guion no se entrega. */
+  comparar?(g: Guion): { graves: string[]; dudas: string[] };
 }
 export interface PedidoAjuste extends Ampliacion<Guion> {
   brief: Brief; guion: Guion; nota: string; segundosPorEscena?: number;
   /** Otros textos que escribió la persona, como notas anteriores; autorizan cifras. */
   fuentes?: string[];
 }
-export interface PedidoGuionPropio { brief: Brief; tematica: string; texto: string; clips: number }
+export interface PedidoGuionPropio { brief: Brief; tematica: string; texto: string; clips: number; referencia?: unknown }
 export interface GuionConAvisos { guion: Guion; avisos: string[] }
 
 /** Cada método equivale a un solo pedido: basta guardar un `externalId` por trabajo para retomarlo. */
@@ -90,6 +92,10 @@ export const pideOtraCantidad = (nota: string) => PIDE_CANTIDAD.some((r) => r.te
 
 const MIN_ANGULOS = 3;
 
+/** Con un anuncio de referencia, el hilo, quién habla y el estilo salen de su análisis. */
+const DeReferencia = Tematica.pick({ estructura: true, tipoEscena: true, estiloVisual: true }).partial();
+const segunReferencia = (t: Tematica, referencia: unknown): Tematica => ({ ...t, ...DeReferencia.safeParse(referencia).data });
+
 export function crearServicioGuion(ctx: Ctx): ServicioGuion {
   const contexto = (brief: Brief): Contexto => {
     const { catalogo } = ctx.services;
@@ -132,11 +138,11 @@ export function crearServicioGuion(ctx: Ctx): ServicioGuion {
       return buenos;
     },
 
-    async escribirGuion({ brief, tematica, clips, angulo, indicaciones, referencia, segundosPorEscena = SEGUNDOS_POR_ESCENA, extra, revisar: propios }, opts) {
-      const t = tematicaDe(tematica);
+    async escribirGuion({ brief, tematica, clips, angulo, indicaciones, referencia, segundosPorEscena = SEGUNDOS_POR_ESCENA, extra, revisar: propios, comparar }, opts) {
+      const t = segunReferencia(tematicaDe(tematica), referencia);
       const revision = { segundosPorEscena, fuentes: [indicaciones ?? ""] };
       const { llamado } = contexto(brief);
-      const revisar = (g: Guion) => [...sinVoz(g), ...avisosDeGuion(g, brief, revision), ...(propios?.(g) ?? [])];
+      const revisar = (g: Guion) => [...sinVoz(g), ...(comparar?.(g).dudas ?? []), ...avisosDeGuion(g, brief, revision), ...(propios?.(g) ?? [])];
       const ia = await pedirJson(ctx, {
         ...opts,
         schema: GuionIA(clips),
@@ -145,6 +151,7 @@ export function crearServicioGuion(ctx: Ctx): ServicioGuion {
         }),
         inputs: fotos(brief),
         revisar: (g) => revisar(armar(g, t.tipoEscena, llamado)),
+        impedir: comparar && ((g) => comparar(armar(g, t.tipoEscena, llamado)).graves),
       });
       const guion = armar({ ...ia, angulo: ia.angulo || angulo?.nombre || "" }, t.tipoEscena, llamado);
       return { guion, avisos: revisar(guion) };
@@ -173,8 +180,8 @@ export function crearServicioGuion(ctx: Ctx): ServicioGuion {
       return { guion: nuevo, avisos: revisar(nuevo) };
     },
 
-    async guionPropio({ brief, tematica, texto, clips }, opts) {
-      const t = ctx.services.catalogo.tematica(tematica);
+    async guionPropio({ brief, tematica, texto, clips, referencia }, opts) {
+      const t = segunReferencia(ctx.services.catalogo.tematica(tematica), referencia);
       const voces = dividirTexto(texto, clips);
       if (!voces.length) throw new ErrorDefinitivo("El guion propio está vacío.");
       if (normalizar(voces.join(" ")) !== normalizar(parrafosHablados(texto).join(" "))) throw new ErrorDefinitivo("No se pudo dividir el guion sin cambiar sus palabras.");

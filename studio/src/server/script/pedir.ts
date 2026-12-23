@@ -9,6 +9,8 @@ export interface PedidoJson<S extends z.ZodType> extends OpcionesMotor {
   inputs?: Entrada[];
   /** Defectos que conviene corregir pero no impiden usar la respuesta. */
   revisar?(valor: z.output<S>): string[];
+  /** Defectos que sí impiden usarla: si la corrección también los tiene, el pedido falla. */
+  impedir?(valor: z.output<S>): string[];
 }
 
 interface Intento<T> { json: unknown; valor?: { dato: T }; defectos: string[] }
@@ -19,13 +21,16 @@ interface Intento<T> { json: unknown; valor?: { dato: T }; defectos: string[] }
  * lo siguiente es siempre un pedido nuevo cuyo `onStart` reemplaza el id guardado.
  */
 export async function pedirJson<S extends z.ZodType>(ctx: Pick<Ctx, "engines">, pedido: PedidoJson<S>): Promise<z.output<S>> {
-  const { schema, prompt, inputs, revisar, resumeId, ...opts } = pedido;
+  const { schema, prompt, inputs, revisar, impedir, resumeId, ...opts } = pedido;
   const jsonSchema = z.toJSONSchema(schema, { unrepresentable: "any" }) as Record<string, unknown>;
 
   const intentar = async (texto: string, id?: string): Promise<Intento<z.output<S>>> => {
     const { json } = await ctx.engines.run({ kind: "text", prompt: texto, inputs, jsonSchema }, { ...opts, resumeId: id });
     const r = schema.safeParse(json);
-    if (r.success) return { json, valor: { dato: r.data }, defectos: revisar?.(r.data) ?? [] };
+    if (r.success) {
+      const graves = impedir?.(r.data) ?? [];
+      return { json, ...(!graves.length && { valor: { dato: r.data } }), defectos: [...graves, ...(revisar?.(r.data) ?? [])] };
+    }
     return { json, defectos: r.error.issues.map((i) => `${i.path.join(".") || "respuesta"}: ${i.message}`) };
   };
 
@@ -47,7 +52,7 @@ ${bloque("respuesta_anterior", primero.json ?? null)}`);
     throw e;
   }
   const mejor = [segundo, primero].filter((r) => r.valor).sort((a, b) => a.defectos.length - b.defectos.length)[0];
-  if (!mejor) throw new ErrorDefinitivo(`La IA no devolvió una respuesta con el formato pedido. ${segundo.defectos.slice(0, 5).join("; ")}`);
+  if (!mejor) throw new ErrorDefinitivo(`La IA no devolvió una respuesta que se pueda usar. ${segundo.defectos.slice(0, 5).join("; ")}`);
   return mejor.valor!.dato;
 }
 
