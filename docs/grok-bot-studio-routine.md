@@ -19,7 +19,7 @@ Reject the delivery if the signature is missing, stale, or does not match. The r
 | `job_id` | UUID v4 |
 | `kind` | `text`, `image`, `video`, `voice` or `music`. Missing: original clip message |
 | `prompt` | What to make |
-| `params` | Only the ones that apply: `aspect`, `seconds`, `audio`, `speech {text, language, voice}`, `language`, `voice`, `lyrics`, `json_schema` |
+| `params` | Only the ones that apply: `aspect`, `seconds`, `audio`, `speech {text, language, voice, style}`, `language`, `voice`, `lyrics`, `json_schema` |
 | `inputs` | `[{role, url, content_type}]`. Roles: `product`, `person`, `first_frame`, `style`, `media`. Presigned GET URLs |
 | `output` | `{extension, content_type}` of the result |
 | `upload_url` | Presigned PUT for `<job_id>.<extension>` |
@@ -56,7 +56,7 @@ You are a media-generation worker. A webhook just delivered one job. Do the foll
        "aspect": "9:16",
        "seconds": 8,
        "audio": true,
-       "speech": { "text": "<exact words>", "language": "es", "voice": "<voice>" },
+       "speech": { "text": "<exact words>", "language": "es", "voice": "<voice>", "style": "<accent, tone and pauses>" },
        "language": "es",
        "voice": "<voice>",
        "lyrics": "<lyrics>",
@@ -130,6 +130,7 @@ You are a media-generation worker. A webhook just delivered one job. Do the foll
 
    **`voice`**
    - One MP3 with a natural voice speaking exactly `params.speech.text` (or `prompt` if there is no speech text): every word, in order, nothing added, no introduction, no stage directions read aloud, no music.
+   - Follow `speech.style` when present: it describes the accent, the tone and the pauses. It is an instruction, never read it aloud.
    - Use `speech.language` and `speech.voice`, or `params.language` and `params.voice`. If that voice does not exist, use the closest one and name it in the metadata `notes`. If you cannot speak the language, write the error file.
 
    **`music`**

@@ -1,0 +1,214 @@
+// Datos del asistente: borrador guardado, validación por paso y armado del pedido. Sin React.
+import type { Catalogo, Tematica } from "../../shared/catalog.ts";
+import { z } from "zod";
+import { AssetKey, MAX_VIDEOS_POR_PEDIDO, type Angulo, type Brief, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
+import { dividirTexto, palabras } from "../../server/script/reparto.ts";
+import { PALABRAS_POR_SEGUNDO, SEGUNDOS_CIERRE, SEGUNDOS_POR_ESCENA } from "../../server/script/revision.ts";
+
+export const PASOS = [
+  { id: "tematica", nombre: "Temática" }, { id: "guion", nombre: "Guion" }, { id: "negocio", nombre: "Negocio" },
+  { id: "voz", nombre: "Duración y voz" }, { id: "angulos", nombre: "Ángulos" }, { id: "resumen", nombre: "Resumen" },
+] as const;
+export type Paso = (typeof PASOS)[number]["id"];
+
+export const LIMITE = {
+  marca: 100, queVende: 500, publico: 200, dolor: 800, oferta: 300, comoFunciona: 1200,
+  precio: 100, prohibido: 800, indicaciones: 1500, guionPropio: 2500, beneficio: 120,
+} as const;
+export const MAX = { fotos: 4, beneficios: 6, porLinea: 10, angulosPorItem: 10, items: 20, videos: MAX_VIDEOS_POR_PEDIDO, vistos: 40 } as const;
+
+export interface AnguloEditable extends Angulo {
+  id: string; elegido: boolean;
+  /** Huella del negocio para el que se pensó. Los escritos por la persona no la llevan. */
+  para?: string;
+}
+export interface Borrador {
+  paso: Paso;
+  tematicas: string[];
+  modo: "ia" | "propio";
+  guionPropio: string;
+  marca: string; queVende: string; publico: string; dolor: string; oferta: string; comoFunciona: string;
+  /** Uno por línea. */
+  beneficios: string;
+  precio: string; mostrarPrecio: boolean; prohibido: string; indicaciones: string;
+  pais: string; destino: string; voz: string;
+  fotos: { key: string; nombre: string }[];
+  /** Escenas elegidas por temática; si falta, se usa la duración intermedia. */
+  clips: Record<string, number>;
+  angulos: AnguloEditable[];
+  /** Ganchos ya mostrados, para no repetirlos. */
+  vistos: string[];
+  /** Pedido de ángulos en curso; permite retomarlo al recargar. */
+  consulta: string | null;
+  /** Huella del negocio con el que se pidió `consulta`. */
+  consultaPara: string;
+  /** Último pedido enviado sin respuesta: si se envía otra vez igual, lleva el mismo id y no se crea dos veces. */
+  envio: { id: string; pedido: string } | null;
+  /** Copias por línea del carrito; si falta, es 1. */
+  cantidades: Record<string, number>;
+}
+export const VACIO: Borrador = {
+  paso: "tematica", tematicas: [], modo: "ia", guionPropio: "",
+  marca: "", queVende: "", publico: "", dolor: "", oferta: "", comoFunciona: "", beneficios: "",
+  precio: "", mostrarPrecio: false, prohibido: "", indicaciones: "", pais: "LA", destino: "whatsapp", voz: "cercano",
+  fotos: [], clips: {}, angulos: [], vistos: [], consulta: null, consultaPara: "", envio: null, cantidades: {},
+};
+
+const CLAVE = "studio.v1.borrador";
+export function guardar(b: Borrador) {
+  try { localStorage.setItem(CLAVE, JSON.stringify(b)); } catch { /* sin almacenamiento se sigue en memoria */ }
+}
+export function leer(cat: Catalogo): Borrador {
+  let previo: unknown;
+  try { previo = JSON.parse(localStorage.getItem(CLAVE) ?? "null"); } catch { /* dañado o bloqueado */ }
+  return ajustarAlCatalogo(combinar(previo), cat);
+}
+const texto = z.string().catch("");
+/** Quita de la lista solo los elementos que no sirven. */
+const lista = <T extends z.ZodType>(elemento: T) => z.array(z.unknown()).catch([])
+  .transform((xs) => xs.flatMap((x): z.output<T>[] => { const r = elemento.safeParse(x); return r.success ? [r.data] : []; }));
+const numeros = (min: number, max: number) => z.record(z.string(), z.unknown()).catch({})
+  .transform((r) => Object.fromEntries(Object.entries(r).filter((e): e is [string, number] => Number.isInteger(e[1]) && (e[1] as number) >= min && (e[1] as number) <= max)));
+const Guardado = z.object({
+  paso: z.enum(PASOS.map((p) => p.id)).catch(VACIO.paso), tematicas: lista(z.string()), modo: z.enum(["ia", "propio"]).catch(VACIO.modo), guionPropio: texto,
+  marca: texto, queVende: texto, publico: texto, dolor: texto, oferta: texto, comoFunciona: texto, beneficios: texto,
+  precio: texto, mostrarPrecio: z.boolean().catch(false), prohibido: texto, indicaciones: texto,
+  pais: z.string().catch(VACIO.pais), destino: z.string().catch(VACIO.destino), voz: z.string().catch(VACIO.voz),
+  fotos: lista(z.object({ key: AssetKey, nombre: z.string().catch("sin nombre") })),
+  clips: numeros(3, 15),
+  angulos: lista(z.object({
+    id: z.string().min(1).catch(() => crypto.randomUUID()), elegido: z.boolean().catch(false),
+    nombre: texto, gancho: texto, motivacion: texto, situacion: texto, para: z.string().optional().catch(undefined),
+  })),
+  vistos: lista(z.string().max(1000)),
+  consulta: z.string().min(1).nullable().catch(null), consultaPara: texto,
+  envio: z.object({ id: z.string().min(1).max(100), pedido: z.string() }).nullable().catch(null),
+  cantidades: numeros(0, MAX.porLinea),
+});
+/** Un borrador dañado o de otra versión no rompe la pantalla: se pierde solo la parte que no se entiende. */
+export function combinar(previo: unknown): Borrador {
+  return Guardado.parse(previo && typeof previo === "object" ? previo : {});
+}
+function ajustarAlCatalogo(b: Borrador, cat: Catalogo): Borrador {
+  const uno = (lista: { id: string }[], id: string, base: string) => [id, base].find((x) => lista.some((o) => o.id === x)) ?? lista[0]?.id ?? "";
+  return {
+    ...b,
+    tematicas: b.tematicas.filter((id) => disponibles(cat).some((t) => t.id === id)),
+    pais: uno(cat.paises, b.pais, VACIO.pais), destino: uno(cat.destinos, b.destino, VACIO.destino), voz: uno(cat.voces, b.voz, VACIO.voz),
+  };
+}
+/** Tras crear se conservan los datos del negocio, que suelen servir para el próximo pedido. */
+export const paraOtroPedido = (b: Borrador): Borrador =>
+  ({ ...b, paso: "tematica", tematicas: [], modo: "ia", guionPropio: "", clips: {}, angulos: [], vistos: [], consulta: null, consultaPara: "", envio: null, cantidades: {} });
+
+/** Quedan fuera las que aún no se producen: partir de un anuncio ajeno (#20) y las cantadas (#21). */
+export const disponibles = (cat: Catalogo) => cat.tematicas.filter((t) => t.grupo !== "referencia" && t.grupo !== "musical");
+export const elegidas = (b: Borrador, cat: Catalogo) => disponibles(cat).filter((t) => b.tematicas.includes(t.id));
+export const pasosDe = (b: Borrador) => PASOS.filter((p) => p.id !== "angulos" || b.modo === "ia");
+
+/** Estimado con los mismos supuestos que el guionista del servidor. */
+export const segundos = (clips: number) => clips * SEGUNDOS_POR_ESCENA + SEGUNDOS_CIERRE;
+export interface OpcionDuracion { nombre: string; clips: number }
+/** Hasta tres largos dentro de la duración ideal de la temática. */
+export function duraciones(t: Tematica): OpcionDuracion[] {
+  const [min, max] = t.duracionIdeal ?? [16, 64];
+  const n = Array.from({ length: 13 }, (_, i) => i + 3).filter((c) => segundos(c) >= min && segundos(c) <= max);
+  if (!n.length) n.push(Math.min(15, Math.max(3, Math.round((max - SEGUNDOS_CIERRE) / SEGUNDOS_POR_ESCENA))));
+  if (n.length === 1) return [{ nombre: "Ideal", clips: n[0]! }];
+  if (n.length === 2) return [{ nombre: "Corta", clips: n[0]! }, { nombre: "Larga", clips: n[1]! }];
+  return [{ nombre: "Corta", clips: n[0]! }, { nombre: "Media", clips: n[(n.length - 1) >> 1]! }, { nombre: "Larga", clips: n.at(-1)! }];
+}
+export function medirGuion(texto: string) {
+  const cuenta = palabras(texto).length;
+  const s = Math.round(cuenta / PALABRAS_POR_SEGUNDO);
+  const ideales = Math.min(15, Math.max(3, Math.ceil(s / SEGUNDOS_POR_ESCENA)));
+  return { palabras: cuenta, segundos: s, clips: cuenta ? Math.min(15, Math.max(3, dividirTexto(texto, ideales).length)) : 3 };
+}
+export function clipsDe(b: Borrador, t: Tematica) {
+  if (b.modo === "propio") return medirGuion(b.guionPropio).clips;
+  const ops = duraciones(t);
+  return ops.find((o) => o.clips === b.clips[t.id])?.clips ?? ops[(ops.length - 1) >> 1]!.clips;
+}
+
+/** Cambia cuando los ángulos ya pensados pueden hablar de otro producto o de otra gente. */
+export const negocioDe = (b: Borrador) => JSON.stringify([b.marca, b.queVende, b.publico].map((t) => t.trim()));
+export const desactualizado = (a: AnguloEditable, b: Borrador) => a.para !== undefined && a.para !== negocioDe(b);
+
+export const listaBeneficios = (b: Borrador) => b.beneficios.split("\n").map((l) => l.trim()).filter(Boolean);
+
+export interface Linea { id: string; tematica: Tematica; angulo?: AnguloEditable; cantidad: number }
+export function lineas(b: Borrador, cat: Catalogo): Linea[] {
+  const angulos = b.modo === "ia" ? b.angulos.filter((a) => a.elegido) : [undefined];
+  return elegidas(b, cat).flatMap((tematica) => angulos.map((angulo) => {
+    const id = `${tematica.id}|${angulo?.id ?? "propio"}`;
+    return { id, tematica, angulo, cantidad: b.cantidades[id] ?? 1 };
+  }));
+}
+export const totalVideos = (ls: Linea[]) => ls.reduce((s, l) => s + l.cantidad, 0);
+
+export type Errores = Record<string, string>;
+export function validar(paso: Paso, b: Borrador, cat: Catalogo, subiendo = 0): Errores {
+  const e: Errores = {};
+  if (paso === "tematica" && !elegidas(b, cat).length) e.tematicas = "Elige al menos una temática para seguir.";
+  if (paso === "guion" && b.modo === "propio" && !palabras(b.guionPropio).length) e.guionPropio = "Pega o escribe tu guion.";
+  if (paso === "negocio") {
+    if (!b.marca.trim()) e.marca = "Escribe el nombre de tu marca o producto.";
+    if (!b.queVende.trim()) e.queVende = "Cuenta qué vendes.";
+    if (b.modo === "ia") {
+      if (!b.publico.trim()) e.publico = "Di a quién le hablas.";
+      if (!b.dolor.trim()) e.dolor = "Describe el problema que resuelves.";
+      if (!b.oferta.trim()) e.oferta = "Escribe qué ofreces en el anuncio.";
+    }
+    const lista = listaBeneficios(b);
+    if (lista.length > MAX.beneficios) e.beneficios = `Deja ${MAX.beneficios} beneficios como máximo; escribiste ${lista.length}.`;
+    else if (lista.some((x) => x.length > LIMITE.beneficio)) e.beneficios = `Cada beneficio admite hasta ${LIMITE.beneficio} caracteres.`;
+    if (b.mostrarPrecio && !b.precio.trim()) e.precio = "Escribe el precio o desmarca la opción de mostrarlo.";
+    if (subiendo) e.fotos = "Espera a que terminen de subir las fotos.";
+  }
+  if (paso === "angulos") {
+    const dentro = b.angulos.filter((a) => a.elegido);
+    if (!dentro.length) e.angulos = "Marca al menos un ángulo o escribe el tuyo.";
+    else if (dentro.some((a) => desactualizado(a, b))) e.angulos = "Hay ángulos marcados que se pensaron para otros datos. Pide ideas nuevas, desmárcalos o confirma que sirven.";
+    for (const a of dentro) if (!a.gancho.trim()) e[`gancho-${a.id}`] = "Escribe la frase con la que empieza el video.";
+  }
+  if (paso === "resumen") {
+    const total = totalVideos(lineas(b, cat));
+    if (!total) e.carrito = "Deja al menos un video en el pedido.";
+    else if (total > MAX.videos) e.carrito = `Un pedido admite hasta ${MAX.videos} videos. Quita ${total - MAX.videos}.`;
+    else if (armarPedido(b, cat).carrito.length > MAX.items) e.carrito = "Son demasiados videos para un solo pedido. Quita algunos.";
+  }
+  return e;
+}
+
+export function armarBrief(b: Borrador): Brief {
+  const t = (s: string) => s.trim();
+  return {
+    marca: t(b.marca), queVende: t(b.queVende), publico: t(b.publico), dolor: t(b.dolor), oferta: t(b.oferta), comoFunciona: t(b.comoFunciona),
+    beneficios: listaBeneficios(b), pais: b.pais as Brief["pais"], destino: b.destino as Brief["destino"],
+    mostrarPrecio: b.mostrarPrecio, precio: t(b.precio), prohibido: t(b.prohibido), indicaciones: t(b.indicaciones),
+    fotosProducto: b.fotos.map((f) => f.key),
+  };
+}
+const limpiar = (a: AnguloEditable): Angulo => {
+  const gancho = a.gancho.trim();
+  return { nombre: a.nombre.trim() || gancho.slice(0, 60), motivacion: a.motivacion.trim(), gancho, situacion: a.situacion.trim() };
+};
+export function armarPedido(b: Borrador, cat: Catalogo): Pick<PedidoV1, "brief" | "carrito"> {
+  const ls = lineas(b, cat).filter((l) => l.cantidad > 0);
+  const carrito = elegidas(b, cat).flatMap((t): ItemCarrito[] => {
+    const base = { tematica: t.id, clips: clipsDe(b, t), voz: b.voz as ItemCarrito["voz"], indicaciones: "", guionPropio: "", angulos: [], cantidad: 1 };
+    const suyas = ls.filter((l) => l.tematica.id === t.id);
+    if (b.modo === "propio") return suyas.map((l) => ({ ...base, cantidad: l.cantidad, guionPropio: b.guionPropio.trim() }));
+    // Cada ángulo es un video, así que las copias se piden repitiéndolo.
+    const angulos = suyas.flatMap((l) => Array<Angulo>(l.cantidad).fill(limpiar(l.angulo!)));
+    return Array.from({ length: Math.ceil(angulos.length / MAX.angulosPorItem) }, (_, i) =>
+      ({ ...base, angulos: angulos.slice(i * MAX.angulosPorItem, (i + 1) * MAX.angulosPorItem) }));
+  });
+  return { brief: armarBrief(b), carrito };
+}
+
+/** El mismo pedido conserva su id aunque se recargue la página; si cambió algo, es otro pedido. */
+export function prepararEnvio(b: Borrador, cat: Catalogo): NonNullable<Borrador["envio"]> {
+  const pedido = JSON.stringify(armarPedido(b, cat));
+  return b.envio?.pedido === pedido ? b.envio : { id: crypto.randomUUID(), pedido };
+}

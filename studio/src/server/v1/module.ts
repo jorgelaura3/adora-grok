@@ -1,0 +1,35 @@
+import { z } from "zod";
+import { PedidoV1 } from "../../shared/schemas.ts";
+import type { Modulo } from "../contracts.ts";
+import { crearVideos, type ServicioVideos } from "./servicio.ts";
+import { crearTabla, ESQUEMA } from "./tabla.ts";
+import { registrarTrabajos } from "./trabajos.ts";
+
+export type { VistaVideo } from "./tipos.ts";
+declare module "../contracts.ts" { interface Servicios { videos: ServicioVideos } }
+
+const Pagina = z.object({ lote: z.string().optional(), antes: z.coerce.number().int().positive().optional(), limite: z.coerce.number().int().min(1).max(100).default(20) });
+const Rehacer = z.object({ que: z.enum(["imagen", "clip", "ambos"]) });
+const Numero = z.coerce.number().int().min(1);
+
+export default {
+  name: "v1",
+  order: 20,
+  schema: ESQUEMA,
+  setup(ctx) {
+    const tabla = crearTabla(ctx.db);
+    registrarTrabajos(ctx, tabla);
+    const videos = (ctx.services.videos = crearVideos(ctx, tabla));
+    ctx.app.post("/api/videos", async (c) => c.json(await videos.crear(PedidoV1.parse(await c.req.json())), 201));
+    ctx.app.get("/api/videos", (c) => {
+      const { lote, ...pagina } = Pagina.parse(c.req.query());
+      return c.json(lote ? { videos: videos.deLote(lote) } : videos.recientes(pagina));
+    });
+    ctx.app.get("/api/videos/:id", (c) => c.json(videos.ver(c.req.param("id"))));
+    ctx.app.post("/api/videos/:id/cancelar", (c) => c.json(videos.cancelar(c.req.param("id"))));
+    ctx.app.post("/api/videos/:id/reintentar", (c) => c.json(videos.reintentar(c.req.param("id"))));
+    ctx.app.post("/api/videos/:id/escenas/:numero/rehacer", async (c) =>
+      c.json(videos.rehacerEscena(c.req.param("id"), Numero.parse(c.req.param("numero")), Rehacer.parse(await c.req.json()).que)));
+    ctx.app.delete("/api/videos/:id", async (c) => { await videos.borrar(c.req.param("id")); return c.json({ ok: true }); });
+  },
+} satisfies Modulo;

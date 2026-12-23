@@ -17,6 +17,8 @@ const guion = Guion.parse(JSON.parse(readFileSync(join(import.meta.dirname, "fix
 const subs = clasico.subtitulos;
 const lienzo = { ancho: 180, alto: 320 };
 const dir = mkdtempSync(join(tmpdir(), "t13-"));
+// Carpeta temporal propia: otros archivos de prueba también montan videos a la vez.
+process.env.TMPDIR = dir;
 const en = (n: string) => join(dir, n);
 const ff = (...a: string[]) => execFileSync("ffmpeg", ["-v", "error", "-y", ...a]);
 const tono = (hz: number, seg: number, vol = 0.3) => ["-f", "lavfi", "-i", `sine=f=${hz}:d=${seg}:r=48000,volume=${vol}`];
