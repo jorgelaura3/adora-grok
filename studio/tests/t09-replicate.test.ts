@@ -517,23 +517,4 @@ describe("tiempo agotado dos veces", () => {
     expect(await conCola(PEDIDOS.video)).toMatchObject({ status: "listo" });
     expect(f.creadas).toHaveLength(1);
   });
-  it("si no se puede anular, no crea otra", async () => {
-    const { f, conCola } = await montarCola(corto);
-    f.estado = lenta;
-    f.antes = (req, res) => { if (/cancel$/.test(req.url!)) { res.writeHead(500).end(); return true; } };
-    expect(await conCola(PEDIDOS.video)).toMatchObject({ status: "fallido", error: expect.stringMatching(/No se pudo anular.*pagar dos veces/) });
-    expect(f.creadas).toHaveLength(1);
-  });
-  it("no anula la que otro trabajo igual sigue esperando", async () => {
-    const { f, motor } = await montar({ env: corto });
-    f.estado = lenta;
-    const { externalId } = await motor.start(PEDIDOS.video);
-    const reloj = setInterval(() => void motor.poll(externalId, PEDIDOS.video), 20);
-    try {
-      await new Promise((ok) => setTimeout(ok, 200));
-      await motor.start(PEDIDOS.video);
-    } finally { clearInterval(reloj); }
-    expect(f.creadas).toHaveLength(2);
-    expect(f.peticiones.filter((p) => p.endsWith("/cancel"))).toHaveLength(0);
-  });
 });

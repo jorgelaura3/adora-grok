@@ -17,7 +17,6 @@ const BUSQUEDAS = 3;
 /** Veces que se vuelve a leer y bajar un resultado que llegó mal. */
 const LECTURAS = 3;
 const INCIERTO = "Replicate pudo haber recibido el pedido, pero no se puede saber cuál es. No se repite solo para no pagarlo dos veces: míralo en https://replicate.com/predictions antes de volver a intentarlo.";
-const positivo = (v: string | undefined, porDefecto: number) => (Number(v) > 0 ? Number(v) : porDefecto);
 const CONTENIDO_RECHAZADO = /sensitive|nsfw|moderat|safety|content polic|policy violation|prohibited content|flagged/i;
 
 interface Prediccion { id?: unknown; status?: unknown; output?: unknown; error?: unknown; model?: unknown; data_removed?: unknown; completed_at?: unknown }
@@ -33,8 +32,6 @@ export function crearMotorReplicate({ env, db, almacen, base = API, tiempos: t }
   const token = () => env.REPLICATE_API_TOKEN?.trim() ?? "";
   const api = crearApi(base, token, tiempos);
   const envios = crearEnvios(db);
-  /** Consultas de este proceso a cada predicción: cuántas empezaron, si hay una en marcha y cuándo acabó la última. */
-  const consultas = new Map<string, { inicios: number; enMarcha: number; fin: number }>();
   const lecturasMalas = new Map<string, number>();
   const fallo = (error: string, retryable = true): EstadoMotor => ({ status: "failed", error, retryable });
 
@@ -82,41 +79,6 @@ export function crearMotorReplicate({ env, db, almacen, base = API, tiempos: t }
     }
     if (!ultima) throw error;
     return ultima;
-  }
-
-  /**
-   * Tras agotarse el tiempo dos veces, el registro olvida la predicción y pide otra. Antes de pagarla se anula
-   * la anterior; si mientras tanto terminó, se devuelve para usarla.
-   */
-  async function abandonada(huella: string, signal?: AbortSignal): Promise<string | null> {
-    // El registro consulta como mucho cada 5 intervalos: con más silencio, ya nadie la espera.
-    const silencio = positivo(env.ENGINE_POLL_MS, 3000) * 6 + 200;
-    for (const { id: envio, prediccion } of envios.sinTerminar(huella, positivo(env.ENGINE_TIMEOUT_MS, 20 * 60_000))) {
-      envios.enCurso.add(envio);
-      try {
-        const c = consultas.get(prediccion);
-        const inicios = c?.inicios;
-        // Una consulta que quedó a medias (hasta una descarga) puede traer el resultado: se la deja acabar.
-        while (c && (c.enMarcha || Date.now() < c.fin + silencio) && c.inicios === inicios)
-          await dormir(Math.min(silencio, 500), undefined, { signal });
-        if (c?.inicios !== inicios) continue; // otro trabajo la está esperando
-        for (let i = 0; ; i++) {
-          if (i) await dormir(tiempos.busqueda);
-          const { status } = await api.pedir(`/predictions/${prediccion}`, {}, tiempos.consulta)
-            .catch((e) => { if (e instanceof ErrorHttp && e.status === 404) return { status: "canceled" }; throw e; }) as Prediccion ?? {};
-          if (status === "succeeded") return prediccion;
-          if (["failed", "canceled", "aborted"].includes(String(status))) { envios.terminado(prediccion); break; }
-          if (i >= BUSQUEDAS) throw new Error("sigue en marcha");
-          // Puede haber terminado justo ahora: lo dirá la siguiente consulta.
-          if (!i) await api.pedir(`/predictions/${prediccion}/cancel`, { method: "POST" }, tiempos.consulta).catch(() => {});
-        }
-      } catch (e) {
-        signal?.throwIfAborted();
-        if (e instanceof ErrorHttp && [401, 402, 403].includes(e.status)) throw new ErrorDefinitivo(e.message);
-        throw new Error(`No se pudo anular el pedido anterior en Replicate (${prediccion}). No se crea otro para no pagar dos veces.`);
-      } finally { envios.enCurso.delete(envio); }
-    }
-    return null;
   }
 
   /** Si un envío anterior igual se quedó sin respuesta, devuelve su predicción en vez de pagar otra. */
@@ -177,7 +139,6 @@ export function crearMotorReplicate({ env, db, almacen, base = API, tiempos: t }
   }
   function pagadaInservible(id: string, motivo: string): EstadoMotor {
     lecturasMalas.delete(id);
-    envios.terminado(id);
     return fallo(`${motivo}. El pedido ${id} ya se cobró y no se repite solo; reinténtalo si quieres pagar otro.`, false);
   }
 
@@ -243,7 +204,7 @@ export function crearMotorReplicate({ env, db, almacen, base = API, tiempos: t }
       const modelo = modeloDe(pedido);
       const plan = planificar(modelo, pedido as PedidoReplicate);
       const huella = huellaDe([modelo.id, pedido]);
-      const recuperada = await recuperar(huella) ?? await abandonada(huella, signal);
+      const recuperada = await recuperar(huella);
       if (recuperada) return { externalId: recuperada };
       signal?.throwIfAborted();
       const input = await completar(plan, signal);
@@ -262,21 +223,11 @@ export function crearMotorReplicate({ env, db, almacen, base = API, tiempos: t }
       if (pedido.kind !== "image" && pedido.kind !== "video") return fallo("Replicate solo genera imágenes y videos.", false);
       if (!ID.test(id)) return fallo("el pedido guardado no es de Replicate");
       envios.entregado(id);
-      const c = consultas.get(id) ?? { inicios: 0, enMarcha: 0, fin: 0 };
-      consultas.set(id, c);
-      c.inicios++;
-      c.enMarcha++;
-      try {
-        const estado = await consultar(id, pedido);
-        if (estado.status !== "running") envios.terminado(id);
-        return estado;
-      } finally { c.enMarcha--; c.fin = Date.now(); }
+      return consultar(id, pedido);
     },
 
     async cancel(id) {
-      if (!ID.test(id)) return;
-      await api.pedir(`/predictions/${id}/cancel`, { method: "POST" }, tiempos.consulta);
-      envios.terminado(id);
+      if (ID.test(id)) await api.pedir(`/predictions/${id}/cancel`, { method: "POST" }, tiempos.consulta);
     },
   };
 

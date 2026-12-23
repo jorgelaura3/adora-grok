@@ -7,7 +7,7 @@ import type { Api } from "./api.ts";
 export const ESQUEMA = `CREATE TABLE IF NOT EXISTS replicate_envios (
   id TEXT PRIMARY KEY, huella TEXT NOT NULL, modelo TEXT NOT NULL, input TEXT NOT NULL,
   creado INTEGER NOT NULL, prediccion TEXT, entregado INTEGER NOT NULL DEFAULT 0,
-  terminado INTEGER NOT NULL DEFAULT 0, rechazado INTEGER NOT NULL DEFAULT 0);
+  rechazado INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS replicate_envios_huella ON replicate_envios (huella);
 CREATE INDEX IF NOT EXISTS replicate_envios_prediccion ON replicate_envios (prediccion);`;
 
@@ -16,7 +16,7 @@ export const VIGENCIA_MS = 60 * 60_000;
 /** Margen por si los relojes no coinciden. */
 const DESFASE_MS = 2 * 60_000;
 const MAX_PAGINAS = 5;
-/** Lo que se recuerda un envío para reconocer predicciones ajenas, abandonadas o rechazadas. */
+/** Lo que se recuerda un envío para reconocer predicciones ajenas o rechazadas. */
 const MEMORIA_MS = 24 * 60 * 60_000;
 
 export interface Envio { id: string; modelo: string; input: string; creado: number; prediccion: string | null }
@@ -42,11 +42,6 @@ export function crearEnvios(db: DatabaseSync) {
       void db.prepare("UPDATE replicate_envios SET prediccion = ?, entregado = ? WHERE id = ?").run(prediccion, Number(entregado), id),
     entregado: (prediccion: string) =>
       void db.prepare("UPDATE replicate_envios SET entregado = 1 WHERE prediccion = ? AND entregado = 0").run(prediccion),
-    /** Entregados hace más de `edadMs` que nunca se vieron terminar. */
-    sinTerminar: (huella: string, edadMs: number) =>
-      (db.prepare("SELECT * FROM replicate_envios WHERE huella = ? AND entregado = 1 AND terminado = 0 AND creado <= ? ORDER BY creado")
-        .all(huella, Date.now() - edadMs) as unknown as (Envio & { prediccion: string })[]).filter((e) => !enCurso.has(e.id)),
-    terminado: (prediccion: string) => void db.prepare("UPDATE replicate_envios SET terminado = 1 WHERE prediccion = ?").run(prediccion),
     /** Anota un resultado pagado que no sirvió. Devuelve si queda un intento más para ese pedido. */
     rechazar(prediccion: string): boolean {
       db.prepare("UPDATE replicate_envios SET rechazado = 1 WHERE prediccion = ?").run(prediccion);

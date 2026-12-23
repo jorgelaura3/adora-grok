@@ -50,7 +50,7 @@ Precios y entradas leídos el 2026-12-22 en la página de cada modelo. Están en
 La documentación de Replicate no ofrece claves de idempotencia. Antes de crear, el estudio anota el pedido en la tabla `replicate_envios`.
 
 - **Respuesta perdida o servidor apagado a mitad:** busca en `GET /predictions` una predicción con el mismo modelo y la misma entrada, archivos incluidos. Si no puede leer la lista, no crea otra. Si encuentra una parecida y no sabe de quién es, falla y pide que lo mires en Replicate.
-- **Tiempo agotado dos veces** (`ENGINE_TIMEOUT_MS`): antes de crear otra anula la anterior y la consulta de nuevo. Si ya había terminado, usa ese resultado. Si no se deja anular, no crea otra. Lo que corrió antes de anularse puede cobrarse.
+- **Tiempo agotado dos veces** (`ENGINE_TIMEOUT_MS`): antes de crear otra anula la anterior y la consulta de nuevo. Si ya había terminado, usa ese resultado. Lo que corrió antes de anularse puede cobrarse.
 - **Resultado que llega mal:** lo vuelve a consultar y bajar, tres lecturas en total. Si sigue mal, falla con el número del pedido y no genera otro.
 - **Forma equivocada** (orientación, sin sonido o demasiado corto): hace un solo intento más.
 
@@ -66,5 +66,4 @@ Quedan dos casos en que se podría pagar dos veces: que la predicción tarde en 
 | `refused: …` | El contenido fue rechazado. Cambia el texto o las fotos |
 | `… ya se cobró y no se repite solo` | Busca ese número en [replicate.com/predictions](https://replicate.com/predictions). Reintenta solo si quieres pagar otro |
 | `Replicate pudo haber recibido el pedido…` | Míralo en [replicate.com/predictions](https://replicate.com/predictions) antes de reintentar |
-| `No se pudo anular el pedido anterior` | Anúlalo en Replicate o espera a que termine, y reintenta |
 | `No se pudo comprobar si Replicate recibió el pedido anterior` | La conexión. Reintenta cuando vuelva |
