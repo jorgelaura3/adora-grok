@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, expect, it } from "vitest";
 import type { Ctx } from "../src/server/contracts.ts";
+import { escenaDeReferencia } from "../src/server/scenes/servicio.ts";
 import type { EscenaVisual, PedidoEscenas, ResultadoClipEscena, ResultadoImagenEscena } from "../src/server/scenes/tipos.ts";
 import type { PedidoImagen, PedidoMotor, PedidoVideo } from "../src/shared/engine.ts";
 import guion from "./fixtures/guion-licuamas.json" with { type: "json" };
@@ -294,4 +295,70 @@ it("rechaza pedidos incompletos sin dejar trabajos a medias", async () => {
   expect(con({ personas: ["Z"] })).toThrow("persona Z");
   expect(con({ vozJobId: "no-existe" })).toThrow("no-existe");
   expect(q.group("g")).toEqual([]);
+});
+
+/** Motor que entrega siempre el mismo clip, de la duración dada. */
+async function motorDeClip(m: Awaited<ReturnType<typeof montar>>, segundos: number) {
+  const ruta = join(m.dir, "corto.mp4");
+  await promisify(execFile)("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `color=s=36x64:d=${segundos}`, "-pix_fmt", "yuv420p", ruta]);
+  await m.ctx.storage.put("corto.mp4", { path: ruta }, "video/mp4");
+  let pedidos = 0;
+  m.ctx.engines.register({
+    ...m.mock, id: "corto", nombre: "Corto",
+    start: async (p) => (p.kind === "video" ? (pedidos++, { externalId: "corto" }) : m.mock.start(p)),
+    poll: async (id, p) => (id === "corto" ? { status: "done", result: { key: "corto.mp4" } } : m.mock.poll(id, p)),
+  });
+  return () => pedidos;
+}
+
+it("un clip algo corto se usa con un aviso; uno de menos de la mitad se pide otra vez", async () => {
+  const m = await montar();
+  await motorDeClip(m, 5);
+  m.start();
+  m.servicio.encolar(pedido({ prefijo: "a", motor: "corto", escenas: [{ ...escenas[0]!, segundos: 7 }] }));
+  const [, usable] = await m.q.idle("g");
+  expect(usable).toMatchObject({ status: "listo", attempts: 1, result: { avisos: [expect.stringContaining("dura 5.0 s")] } });
+  m.servicio.encolar(pedido({ groupId: "h", prefijo: "b", motor: "corto", escenas: [{ ...escenas[0]!, segundos: 12 }] }));
+  expect((await m.q.idle("h"))[1]).toMatchObject({ status: "fallido", attempts: 3, error: expect.stringContaining("se pidieron 12 s") });
+});
+
+it("si falla el almacén no se genera otro clip", async () => {
+  const m = await montar();
+  const pedidos = await motorDeClip(m, 3);
+  const { local } = m.ctx.storage;
+  let fallos = 1;
+  m.ctx.storage.local = async (k) => { if (k === "corto.mp4" && fallos-- > 0) throw new Error("sin conexión"); return local.call(m.ctx.storage, k); };
+  m.start();
+  m.servicio.encolar(pedido({ motor: "corto", escenas: [escenas[0]!] }));
+  expect((await m.q.idle("g"))[1]).toMatchObject({ status: "listo", attempts: 2 });
+  expect(pedidos()).toBe(1);
+});
+
+it("el clip recibe el estilo visual, sin exigir realismo", async () => {
+  const { q, servicio, espia, start } = await montar();
+  start();
+  servicio.encolar(pedido({ estiloVisual: "plastilina cuadro a cuadro", escenas: [escenas[0]!] }));
+  await q.idle("g");
+  expect(espia.clips()[0]!.prompt).toContain("ESTILO: plastilina cuadro a cuadro");
+  expect(espia.clips()[0]!.prompt).not.toContain("físicamente posible");
+});
+
+it("un clip pendiente que ya fue reemplazado no se genera", async () => {
+  const { ctx, q, servicio, espia, start } = await montar();
+  const una = pedido({ escenas: [escenas[0]!] });
+  const v1 = servicio.encolar(una);
+  // Imagen lista y clip aún en espera, como cuando la cola está llena.
+  await ctx.storage.put("lista.png", new TextEncoder().encode("x"), "image/png");
+  ctx.db.prepare("UPDATE trabajos SET status = 'listo', result = ? WHERE id = ?").run(JSON.stringify({ key: "lista.png", avisos: [] }), v1.imagenes[0]!);
+  const v2 = servicio.repetir({ groupId: "g", numero: 1, que: "imagen" });
+  start();
+  await q.idle("g");
+  expect(q.get(v1.clips[0]!)).toMatchObject({ status: "fallido", attempts: 1, error: expect.stringContaining("reemplazado") });
+  expect(q.get(v2.clip)!.status).toBe("listo");
+  expect(espia.clips()).toHaveLength(1);
+});
+
+it("la referencia busca el nombre como palabra completa", () => {
+  const e = (numero: number, queSeVe: string): EscenaVisual => ({ numero, objetivo: "problema", queSeVe, segundos: 3 });
+  expect(escenaDeReferencia([e(1, "Una consola encendida"), e(2, "La crema Sol, sobre la mesa")], "Sol")?.numero).toBe(2);
 });
