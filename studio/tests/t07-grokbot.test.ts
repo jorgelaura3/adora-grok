@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { globSync, readFileSync } from "node:fs";
 import { createServer, type RequestListener, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer as servidorTcp, type AddressInfo, type Server as ServidorTcp } from "node:net";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { crearMotorGrokBot } from "../src/server/engines/grokbot/motor.ts";
 import { firmar } from "../src/server/engines/grokbot/firma.ts";
 import type { PedidoMotor } from "../src/shared/engine.ts";
 import { ErrorDefinitivo } from "../src/server/contracts.ts";
@@ -19,9 +20,9 @@ const SECRETO = "secreto-de-prueba-ñ";
 const cierres: (() => void)[] = [];
 afterEach(() => { for (const c of cierres.splice(0)) c(); });
 
-async function escuchar(server: Server) {
+async function escuchar(server: Server | ServidorTcp) {
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
-  cierres.push(() => { server.closeAllConnections(); server.close(); });
+  cierres.push(() => { if ("closeAllConnections" in server) server.closeAllConnections(); server.close(); });
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
@@ -39,12 +40,13 @@ async function montar(env: Record<string, string>, dataDir?: string) {
 const conBot = async () => montar({ GROK_BOT_WEBHOOK_URL: await escuchar(bot.createBotServer({ secret: SECRETO })) });
 
 /** Webhook que guarda los mensajes y responde lo que diga la prueba. */
-async function conWebhook(status = 200, env: Record<string, string> = {}) {
+async function conWebhook(status = 200, env: Record<string, string> = {}, tardaMs = 0) {
   const mensajes: { raw: string; headers: Record<string, unknown>; body: any }[] = [];
   const recibir: RequestListener = async (req, res) => {
     let raw = "";
     for await (const c of req.setEncoding("utf8")) raw += c;
     mensajes.push({ raw, headers: req.headers, body: JSON.parse(raw) });
+    if (tardaMs) await new Promise((ok) => setTimeout(ok, tardaMs));
     res.writeHead(status).end("detalle interno");
   };
   const url = await escuchar(createServer(recibir));
@@ -110,6 +112,44 @@ describe("aviso al webhook", () => {
     expect(e.cause).toBeUndefined();
   });
 
+  it("da por recibido un aviso cuya respuesta tarda, y no uno que no llegó a conectar", async () => {
+    const m = await conWebhook(200, {}, 400);
+    const deps = { almacen: () => m.almacen, limites: () => m.services.limites, esperaWebhookMs: 100 };
+    const con = (url: string) => crearMotorGrokBot({ ...deps, env: { ...m.config.env, GROK_BOT_WEBHOOK_URL: url } });
+    const { externalId } = await con(m.url).start(PEDIDOS.image);
+    expect(m.mensajes.map((x) => x.body.job_id)).toEqual([externalId]);
+    // Acepta la conexión pero nunca completa el saludo TLS: el aviso no salió.
+    const mudo = await escuchar(servidorTcp((s) => { cierres.push(() => s.destroy()); s.on("error", () => {}); }));
+    for (const url of [mudo.replace("http:", "https:"), "http://no-existe.invalid/x"])
+      await expect(con(url).start(PEDIDOS.image)).rejects.toThrow("No se pudo conectar con Grok Bot.");
+  });
+
+  it("si el servidor se apaga durante el envío, al volver retoma el mismo pedido", async () => {
+    const a = await conWebhook(200, {}, 300);
+    const registrar = (s: Pick<Montaje, "queue" | "engines">) => s.queue.register("ia", (p, { job, save, signal }) =>
+      s.engines.run(p, { signal, resumeId: (job.state as { id: string } | null)?.id, onStart: (id) => save({ id }) }));
+    registrar(a);
+    a.start();
+    const { id } = a.queue.enqueue({ type: "ia", payload: PEDIDOS.text, groupId: "g" });
+    await expect.poll(() => a.mensajes.length).toBe(1);
+    await a.cerrar();
+    const b = await montar({ GROK_BOT_WEBHOOK_URL: a.url }, a.dir);
+    registrar(b);
+    b.start();
+    await b.almacen.put(`${a.mensajes[0]!.body.job_id}.json`, bytes({ titular: "Hola" }), "");
+    await b.queue.idle("g");
+    expect(b.queue.get(id)).toMatchObject({ status: "listo", result: { json: { titular: "Hola" } } });
+    expect(a.mensajes).toHaveLength(1);
+  });
+
+  it("esperar cupo no agota el tiempo del pedido", async () => {
+    const m = await conWebhook(200, { ENGINE_TIMEOUT_MS: "50" });
+    const tomar = m.services.limites.tomar;
+    m.services.limites.tomar = async (...a) => { await new Promise((ok) => setTimeout(ok, 200)); return tomar(...a); };
+    await expect(m.engines.run(PEDIDOS.image)).rejects.toThrow(/no respondió/);
+    expect(m.mensajes).toHaveLength(1);
+  });
+
   it("no avisa si falta un archivo de entrada", async () => {
     const m = await conWebhook();
     await expect(m.engines.run({ ...PEDIDOS.image, inputs: [{ role: "product", key: "no-esta.png" }] })).rejects.toThrow(ErrorDefinitivo);
@@ -143,7 +183,9 @@ describe("resultado", () => {
     ["un fallo pasajero", { error: "generation timed out" }, "generation timed out", true],
     ["una conexión caída", { error: "connection refused" }, "connection refused", true],
     ["algo que no sabe hacer", { error: "unsupported: voice: no speech tool available" }, "unsupported: voice: no speech tool available", false],
-    ["un rechazo", { error: "Refused to generate explicit sexual content." }, "Refused to generate explicit sexual content.", false],
+    ["un rechazo", { error: "refused: sexual content" }, "refused: sexual content", false],
+    ["un servidor que no conecta", { error: "server refused to connect" }, "server refused to connect", true],
+    ["un tope ajeno", { error: "rejected: rate limit" }, "rejected: rate limit", true],
     ["un error con enlaces", { error: "PUT https://x.test/a?X-Amz-Signature=1 failed" }, "PUT [enlace] failed", true],
     ["un error sin motivo", {}, "falló sin explicar el motivo", true],
     ["texto suelto", "se cortó", "se cortó", true],
@@ -176,13 +218,28 @@ describe("resultado", () => {
     expect(estado).toEqual({ status: "done", result: { json: { titular: "Hola" }, model: "grok" } });
   });
 
-  it.each([
-    ["no es JSON", "Claro, aquí tienes", /no es JSON/],
-    ["no cumple el esquema", '{"titular":""}', /formato pedido \(titular/],
-    ["le falta un campo", "{}", /titular/],
-  ])("pide repetir el texto si %s", async (_n, cuerpo, error) => {
-    const { estado } = await entregar(await conWebhook(), texto, { json: cuerpo });
-    expect(estado).toEqual({ status: "failed", error: expect.stringMatching(error), retryable: true });
+  it("pide repetir el texto si no es JSON", async () => {
+    const { estado } = await entregar(await conWebhook(), texto, { json: "Claro, aquí tienes" });
+    expect(estado).toEqual({ status: "failed", error: "la respuesta no es JSON válido", retryable: true });
+  });
+
+  it("entrega un JSON que no cumple el esquema para que lo corrija quien pidió", async () => {
+    const { estado } = await entregar(await conWebhook(), texto, { json: '{"titular":"","otro":1}' });
+    expect(estado).toEqual({ status: "done", result: { json: { titular: "", otro: 1 } } });
+  });
+
+  it("solo llama dañado a un archivo que ffprobe pudo abrir y rechazó", async () => {
+    const m = await conBot();
+    const mp3 = await m.almacen.get((await m.engines.run(PEDIDOS.voice)).key!);
+    const roto = new Uint8Array(64);
+    roto.set([0x49, 0x44, 0x33]);
+    expect((await entregar(m as unknown as Montaje, PEDIDOS.voice, { mp3: roto })).estado).toMatchObject({ status: "failed", error: "el archivo recibido está dañado", retryable: true });
+    vi.stubEnv("PATH", "/no-existe");
+    try {
+      const e = await entregar(m as unknown as Montaje, PEDIDOS.voice, { mp3 }).catch((x) => x);
+      expect(e).toBeInstanceOf(ErrorDefinitivo);
+      expect(e.message).toMatch(/ffprobe/);
+    } finally { vi.unstubAllEnvs(); }
   });
 
   it("mide la duración y descarta metadatos inválidos", async () => {
