@@ -9,7 +9,7 @@ import type { CargaClip, EscenaVisual } from "../../scenes/tipos.ts";
 import { cierreFiel } from "../../v1/cierre.ts";
 import { comoTematica } from "../projects/contexto.ts";
 import type { Proyecto } from "../projects/tipos.ts";
-import { asignarLetras, CIERRE, FORMATOS_PERSONAS, hablantes, MAX_HABLA, planear, seDice, type FormatoPersonas, type PlanVideo, type Quien } from "./plan.ts";
+import { asignarLetras, CIERRE, FORMATOS_PERSONAS, hablantes, MAX_HABLA, planear, seDice, type FormatoPersonas, type PlanoPropio, type PlanVideo, type Quien } from "./plan.ts";
 import type { Estimacion, PedidoProduccion, PlanProduccion, ProductorFormato } from "./tipos.ts";
 import { TIPO_MONTAJE, TIPO_TOMA, TIPO_VOZ, type CargaMontaje, type CargaToma, type CargaVoz } from "./trabajos.ts";
 
@@ -34,7 +34,7 @@ const letrasDe = (p: Proyecto) => asignarLetras((p.leer("guiones")?.guiones ?? [
 export interface VarianteFormato {
   formato: string;
   /** Cómo se filma ese guion. Puede faltar algo todavía: entonces no falla, lo dice `faltan`. */
-  como(p: Proyecto, guion: Guion): { formato: FormatoPersonas; /** Encuadre propio, por número de escena. */ planos?: Record<number, string> };
+  como(p: Proyecto, guion: Guion): { formato: FormatoPersonas; /** Por número de escena. */ planos?: Record<number, PlanoPropio> };
   estiloVisual(p: Proyecto): string;
   detalle?(p: Proyecto): string;
   faltan(p: Proyecto): string[];
@@ -184,7 +184,7 @@ export function crearProductorPersonas(ctx: Ctx, variante?: VarianteFormato): Pr
         const salen = (x: EscenaVisual) => personas.filter((q) => x.personas?.includes(q.label) ?? true);
         const imagen = resumir([comun, salen(suya), suya.fotograma ?? suya.queSeVe, suya.objetivo]);
         const segundos = e.segundos && segundosDeClip(e.segundos);
-        return { imagen, clip: resumir([imagen, salen(e), e.queSeVe, e.objetivo, segundos, e.vozJobId && voces[e.numero]!.huella, e.tono, e.speech]) };
+        return { imagen, clip: resumir([imagen, salen(e), e.queSeVe, e.objetivo, segundos, e.vozJobId && voces[e.numero]!.huella, e.tono, e.speech, ...(e.camara ? [e.camara] : [])]) };
       };
       const previas = p.anterior?.escenas ?? [];
       const nuevas: EscenaVisual[] = [];
