@@ -53,6 +53,7 @@
 .vid-guion dd { margin: 0; overflow-wrap: anywhere; max-width: 65ch; }
 .vid-guion dd span { display: block; }
 .vid-cierre dl { margin-top: 10px; }
+.vid-resto > .motor-costo { margin-top: 12px; }
 .v1 .vid-borrar { margin-top: 24px; color: var(--danger); }
 .v1 .vid-dialogo { color: var(--text); max-width: min(460px, calc(100vw - 32px)); padding: 20px; }
 .vid-dialogo::backdrop { background: rgb(0 0 0 / .5); }
