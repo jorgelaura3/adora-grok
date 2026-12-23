@@ -1,5 +1,5 @@
 import type { Catalogo } from "../../shared/catalog.ts";
-import { clipsDe, elegidas, lineas, MAX, segundos, totalVideos, type Paso } from "./borrador.ts";
+import { clipsDe, elegidas, lineas, MAX, segundosDe, totalVideos, type Paso } from "./borrador.ts";
 import { MensajeError, type PropsPaso } from "./campos.tsx";
 
 export const cuenta = (n: number) => `${n} ${n === 1 ? "video" : "videos"}`;
@@ -20,7 +20,7 @@ export function PasoResumen({ b, cambiar, errores, cat, ir }: PropsPaso & { cat:
       {elegidas(b, cat).map((t) => (
         <section key={t.id} className="panel v1-tema" aria-labelledby={`tema-${t.id}`}>
           <h3 id={`tema-${t.id}`}>{t.nombre}</h3>
-          <p className="muted">{b.modo === "propio" ? `${clipsDe(b, t)} escenas, según tu texto` : `Unos ${segundos(clipsDe(b, t))} segundos, ${clipsDe(b, t)} escenas`}</p>
+          <p className="muted">{b.modo === "propio" ? `${clipsDe(b, t)} escenas, según tu texto` : `Unos ${segundosDe(b, t)} segundos, ${clipsDe(b, t)} escenas`}</p>
           <ul>
             {ls.filter((l) => l.tematica.id === t.id).map((l) => {
               const nombre = l.angulo ? l.angulo.nombre || l.angulo.gancho : "Con tu guion";

@@ -45,6 +45,8 @@
 .v1-tarjeta:has(:checked), .v1-opcion:has(:checked), .v1-angulo[data-elegido] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .v1-tarjeta:has(:focus-visible), .v1-opcion:has(:focus-visible), .v1-subir:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .v1-tarjeta input:focus-visible, .v1-opcion input:focus-visible { outline: none; }
+.v1 .v1-referencia { display: grid; cursor: default; border-style: dashed; }
+.v1-referencia .btn { justify-self: start; align-self: end; }
 .v1-opciones { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); }
 .v1 .v1-opcion { display: flex; gap: 12px; align-items: center; padding: 12px 14px; cursor: pointer; }
 .v1-opcion small { display: block; font-weight: 400; }
