@@ -355,6 +355,20 @@ function guionCon(n: number, voz: string) {
 }
 
 describe("cambios en un paso anterior", () => {
+  it("quien ya leyó que cambió un paso anterior aprueba lo que sigue de una vez", async () => {
+    const s = await abrir();
+    const id = await s.crear();
+    await s.hasta(id, "guiones");
+    const { supuestos } = (await s.paso(id, "estrategia")).datos!;
+    await s.bien(s.editar(id, "estrategia", { supuesto: { id: supuestos[0]!.id, estado: "confirmado" } }));
+    await s.bien(s.aprobar(id, "estrategia"));
+    for (const k of ["angulos", "guiones"] as const) {
+      expect((await s.aprobar(id, k)).status).toBe(409);
+      await s.bien(s.aprobar(id, k, { aceptarCambio: true }));
+      expect((await s.paso(id, k)).estado).toBe("aprobado");
+    }
+  });
+
   it("marca lo que sigue como desactualizado, no lo borra ni lo rehace solo", async () => {
     const s = await abrir();
     const id = await s.crear();
@@ -374,10 +388,6 @@ describe("cambios en un paso anterior", () => {
     expect((await s.aprobar(id, "angulos")).status).toBe(409);
     await s.bien(s.aprobar(id, "angulos", { aceptarAvisos: true }));
     expect((await s.aprobar(id, "guiones")).cuerpo.error).toContain("se escribió con datos anteriores");
-    // Quien ya leyó que cambió un paso anterior no tiene que aceptarlo dos veces.
-    await s.bien(s.aprobar(id, "guiones", { aceptarCambio: true }));
-    expect((await s.pedir(`/${id}`)).cuerpo.pasos.find((x: VistaPaso) => x.id === "guiones").estado).toBe("aprobado");
-    await s.bien(s.pedir(`/${id}/pasos/guiones/volver`, {}));
     const g = antes!.guiones[0]!;
     expect((await s.pedir(`/${id}/guiones/${g.id}/ajustar`, { nota: "Escena 2", version: g.version })).status).toBe(409);
     await s.generar(id, "guiones");
