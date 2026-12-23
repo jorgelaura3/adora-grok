@@ -153,6 +153,22 @@ describe("run", () => {
     expect(g.start).toHaveBeenCalledTimes(2);
   });
 
+  it("un servicio que no contesta ni al consultar ni al anular no deja el trabajo esperando", async () => {
+    const nunca = () => new Promise<never>(() => {});
+    const m = (g: Motor) => sinMotor({ MOTOR: "g", ENGINE_TIMEOUT_MS: "40" }, g);
+    const mudo = motorGuiado("g");
+    mudo.poll.mockImplementation(nunca);
+    const onStart = vi.fn();
+    await expect(m(mudo).run(PEDIDOS.image, { resumeId: "viejo", onStart })).rejects.toThrow(/no respondió/);
+    // No se sabe si terminó: se conserva para no pagar otro.
+    expect(onStart).not.toHaveBeenCalled();
+
+    const sinAnular = motorGuiado("g");
+    sinAnular.cancel.mockImplementation(nunca);
+    await expect(m(sinAnular).run(PEDIDOS.image, { resumeId: "viejo", onStart })).rejects.toThrow(/no respondió/);
+    expect(onStart).toHaveBeenCalledExactlyOnceWith("");
+  }, 3000);
+
   it("al apagar guarda el id de un pedido que se estaba enviando", async () => {
     const g = motorGuiado("g", { start: () => new Promise((ok) => setTimeout(() => ok({ externalId: "tarde" }), 60)) });
     const corte = new AbortController();
