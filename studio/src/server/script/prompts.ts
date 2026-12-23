@@ -26,7 +26,7 @@ ${bloque("ficha", { ...resto, ...(mostrarPrecio && precio && { precio }), pais: 
 }
 
 const reglasDeVerdad = ({ brief, pais }: Contexto) => `# Reglas que no se rompen
-- Español ${pais.habla}, natural y sin exagerar los modismos.
+- Todo el texto va en español ${pais.habla}, natural y sin exagerar los modismos.
 - Usa solo hechos de la ficha. No inventes cifras, porcentajes, plazos, garantías, premios, estudios, testimonios ni cantidad de clientes. Si falta un dato, dilo sin número.
 - Los personajes actúan: no los presentes como clientes reales ni con resultados comprobados.
 - No prometas curar, adelgazar, sanar ni ningún efecto médico, ni resultados garantizados.
@@ -63,7 +63,7 @@ const reglasDeVoz = (tipo: Escena["tipo"], segundos: number) => `# Cómo escribi
 - Tiempo: se dicen unas 2,4 palabras por segundo. Cada escena dura ${String(segundos).replace(".", ",")} s, así que \`voz\` tiene como MÁXIMO ${presupuesto(segundos)} palabras. \`cierre.voz\` tiene como máximo ${presupuesto(SEGUNDOS_CIERRE)}. Cuenta las palabras de cada escena antes de responder; si sobran, recorta la idea.
 - Una sola idea por escena. Leídas seguidas forman un relato: cada una continúa la anterior.
 - La primera escena engancha a la persona correcta sin saludar ni presentar la marca.
-- Escribe los números y símbolos con letras, como se pronuncian. Sin emojis ni mayúsculas para gritar.`;
+- Escribe los números y símbolos con letras, como se pronuncian. Solo lo que se oye: sin emojis, corchetes, paréntesis, acotaciones, nombres de quien habla ni mayúsculas para gritar.`;
 
 const reglasDeCierre = ({ brief, llamado }: Contexto) => `# Cierre y texto del anuncio
 - \`cierre\` es la tarjeta final. \`titular\`: hasta 6 palabras, con la marca o su promesa. \`oferta\`: la de la ficha, abreviada, o vacío si no hay. \`detalle\`: un dato útil de la ficha en pocas palabras. \`llamado\`: exactamente «${llamado}».
@@ -104,7 +104,7 @@ Escribe un anuncio de exactamente ${n} escenas y un cierre, con la temática «$
 ${ficha(c)}
 
 # Ángulo
-${d.angulo ? `El video entero desarrolla este ángulo. El gancho se puede ajustar para que quepa en la primera escena.
+${d.angulo ? `El video entero desarrolla este ángulo. El gancho se puede ajustar para que quepa en la primera escena. Es una idea, no una fuente: una cifra o promesa que no esté en la ficha no se usa aunque aparezca aquí.
 ${bloque("angulo", d.angulo)}` : "Elige el más fuerte para este público y resúmelo en `angulo` con una frase."}
 ${d.indicaciones ? `
 # Indicaciones para este video
@@ -116,7 +116,7 @@ Es el análisis de un anuncio ajeno. Imita su orden, ritmo, tono y tipo de plano
 ${bloque("referencia", d.referencia)}
 ` : ""}
 # Hilo del relato
-${d.referencia ? "Manda la estructura de la referencia; usa este reparto solo donde ella no diga nada." : "Una escena por elemento, en este orden. Si trae varios momentos, júntalos en un solo plano; si se repite, avanza la idea en vez de repetirla."} \`objetivo\` es uno de los indicados.
+${d.referencia ? "Manda la estructura de la referencia; usa este reparto solo donde ella no diga nada." : "Una escena por elemento, en este orden. Si trae varios momentos, júntalos en un solo plano; si se repite, avanza la idea en vez de repetirla."} \`objetivo\` es uno de los indicados; el de la primera escena es siempre \`gancho\` y el de la última, \`oferta\`.
 ${bloque("escenas", d.momentos)}
 
 ${reglasDeVoz(d.tematica.tipoEscena, d.segundos)}
