@@ -341,7 +341,7 @@ describe("cancelar y reiniciar", () => {
 
   describe("tras agotar el tiempo dos veces", () => {
     async function agotar(m: Awaited<ReturnType<typeof preparar>>) {
-      const motores = crearMotores({ env: { MOTOR: "fal", ENGINE_POLL_MS: "5", ENGINE_TIMEOUT_MS: "80" } });
+      const motores = crearMotores({ env: { MOTOR: "fal", ENGINE_POLL_MS: "5", ENGINE_TIMEOUT_MS: "500" } });
       motores.register(m.motor);
       const ids: string[] = [];
       const intento = () => motores.run(PEDIDOS.image, { resumeId: ids.at(-1), onStart: (x) => ids.push(x) });

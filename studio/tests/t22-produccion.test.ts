@@ -262,7 +262,9 @@ it("no gasta nada hasta que todo está aprobado y se puede producir", async () =
 
 it("un formato sin productor lo dice antes de gastar", async () => {
   const s = await abrir();
-  const { id } = s.proyectos.crear({ datos: { formato: "trend", brief: { marca: "x", queVende: "y" }, video: FOTO } });
+  const { formatos } = s.ctx.services.catalogo.todo;
+  formatos.push({ ...formatos.find((f) => f.id === "ugc-sin-producto")!, id: "nuevo" });
+  const { id } = s.proyectos.crear({ datos: { formato: "nuevo", brief: { marca: "x", queVende: "y" } } });
   // Sin pasar por los pasos: aquí solo importa quién produce.
   const { produccion } = s.ctx.services;
   expect(() => produccion.registrar({ formatos: ["moda"], producir: () => ({ versiones: [], escenas: [] }) })).toThrow("ya tiene productor");
@@ -272,7 +274,7 @@ it("un formato sin productor lo dice antes de gastar", async () => {
   await s.aprobar(id, "estrategia");
   s.proyectos.guardar(id, "angulos", () => ({ propuestos: [{ id: "g1", nombre: "g1", motivacion: "", gancho: "Hola", situacion: "", escrito: [] }], elegidos: ["g1"] }));
   await s.aprobar(id, "angulos");
-  s.proyectos.guardar(id, "guiones", (_, version) => ({ guiones: [{ id: "g1", version, guion: guionDe("trend"), avisos: [], escrito: [], huella: "" }] }));
+  s.proyectos.guardar(id, "guiones", (_, version) => ({ guiones: [{ id: "g1", version, guion: guionDe("nuevo"), avisos: [], escrito: [], huella: "" }] }));
   await s.aprobar(id, "guiones");
   await s.conPersonas(id, [await s.persona("Rosa")]);
   expect(await s.pedir(`${id}/pasos/produccion/ejecutar`, {})).toMatchObject({ status: 409, cuerpo: { error: expect.stringContaining("todavía no está disponible") } });

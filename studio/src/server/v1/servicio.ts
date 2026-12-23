@@ -5,6 +5,7 @@ import { ErrorDefinitivo, type Ctx, type Trabajo } from "../contracts.ts";
 import { TEXTO } from "../costs/prever.ts";
 import type { Previsto } from "../costs/tipos.ts";
 import { motorPorDefecto } from "../engines/registry.ts";
+import { ESTILOS } from "../montage/styles/index.ts";
 import type { Tabla } from "./tabla.ts";
 import { TIPO_CLIP, TIPO_IMAGEN } from "../scenes/servicio.ts";
 import type { CargaClip } from "../scenes/tipos.ts";
@@ -59,6 +60,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
     for (const item of carrito) {
       let tematica;
       try { tematica = ctx.services.catalogo.tematica(item.tematica); } catch (e) { throw error(400, (e as Error).message); }
+      if (item.estilo !== undefined && !Object.hasOwn(ESTILOS, item.estilo)) throw error(400, `No existe el estilo «${item.estilo}».`);
       if (tematica.tipoEscena === "cancion") {
         cantadas.add(item.tematica);
         try { ctx.services.canciones.comprobar(motor); } catch (e) { throw error(400, `«${tematica.nombre}» necesita una canción. ${(e as Error).message}`); }

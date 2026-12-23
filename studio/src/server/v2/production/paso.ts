@@ -2,6 +2,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { ResultadoClipEscena, ResultadoImagenEscena } from "../../scenes/tipos.ts";
 import { ErrorDefinitivo, type Ctx, type Trabajo } from "../../contracts.ts";
+import { ESTILO_BASE } from "../../montage/styles/index.ts";
+import type {} from "../styles/servicio.ts";
 import { error } from "../projects/errores.ts";
 import { previstosDe } from "./costo.ts";
 import { ORDEN, type DefinicionPaso, type GuionProyecto, type Proyecto } from "../projects/tipos.ts";
@@ -10,14 +12,14 @@ import type {
 } from "./tipos.ts";
 
 const TIPO_ENTREGA = "produccion.entrega";
-interface CargaEntrega { guionId: string; nombre: string; jobId: string }
+interface CargaEntrega { guionId: string; nombre: string; jobId: string; /** Mantiene el estilo que la persona eligió para el video anterior. */ mismoEstilo?: true }
 
 const activo = (t: Trabajo) => t.status === "pendiente" || t.status === "corriendo";
 const roto = (t: Trabajo) => t.status === "fallido" || t.status === "cancelado";
 const completo = (v: VideoProyecto) => v.plan.versiones.every((x) => v.versiones.some((y) => y.jobId === x.jobId));
 const parteDe = (guionId: string, resto: string) => `${guionId}:${resto}`;
-const entregaDe = (v: { nombre: string; jobId: string }, guionId: string) => ({
-  type: TIPO_ENTREGA, key: `entrega:${v.jobId}`, dependsOn: [v.jobId], payload: { guionId, ...v } satisfies CargaEntrega,
+const entregaDe = (v: { nombre: string; jobId: string }, guionId: string, mismoEstilo = false) => ({
+  type: TIPO_ENTREGA, key: `entrega:${v.jobId}`, dependsOn: [v.jobId], payload: { guionId, ...v, ...(mismoEstilo && { mismoEstilo }) } satisfies CargaEntrega,
 });
 const ETAPA: Record<string, keyof VistaVideoProyecto["etapas"]> = {
   "escena.imagen": "imagenes", "escena.clip": "clips", "voz.narracion": "voz", "voz.escena": "voz", "produccion.voz": "voz", "musica.generar": "voz",
@@ -56,17 +58,24 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
     return { nombre, jobId, key, seconds, avisos, ...(entrada && { entrada }) };
   };
 
-  proyectos.registrarTrabajo<"produccion", CargaEntrega>("produccion", TIPO_ENTREGA, async ({ carga: { guionId, nombre, jobId } }) => {
+  proyectos.registrarTrabajo<"produccion", CargaEntrega>("produccion", TIPO_ENTREGA, async ({ proyecto, carga: { guionId, nombre, jobId, mismoEstilo } }) => {
     const nueva = versionDe(nombre, jobId);
     return (antes) => ({
       videos: (antes?.videos ?? []).map((v) => {
         const orden = v.plan.versiones.map((x) => x.nombre);
         if (v.guionId !== guionId || !v.plan.versiones.some((x) => x.jobId === jobId)) return v;
+        ctx.services.estilos.entregada(proyecto.id, guionId, nueva, v.versiones.find((x) => x.nombre === nombre), mismoEstilo);
         const versiones = [...v.versiones.filter((x) => x.nombre !== nombre && orden.includes(x.nombre)), nueva];
         return { ...v, versiones: versiones.sort((a, b) => orden.indexOf(a.nombre) - orden.indexOf(b.nombre)) };
       }),
     });
   });
+
+  /** Rehacer una escena se monta ya con el estilo elegido después de producir. */
+  function conSuEstilo(p: Proyecto, v: VideoProyecto): Proyecto {
+    const estilo = v.versiones[0] && ctx.services.estilos.elegido(p.id, v.guionId, v.versiones[0]);
+    return estilo && estilo !== (p.datos.opciones.estilo ?? ESTILO_BASE) ? { ...p, datos: { ...p.datos, opciones: { ...p.datos.opciones, estilo } } } : p;
+  }
 
   function verVideo(p: Proyecto, v: VideoProyecto): VistaVideoProyecto {
     const trabajos = trabajosDe(v);
@@ -141,7 +150,7 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
       if (!productor.rehacer) throw error(409, "En este formato no se puede rehacer una escena suelta.");
       ctx.db.exec("SAVEPOINT rehacer");
       try {
-        const { plan, trabajos } = encolar(p, g, v.prefijo, v.avatares, undefined, (pedido) => productor.rehacer!(pedido, v.plan, escena));
+        const { plan, trabajos } = encolar(conSuEstilo(p, v), g, v.prefijo, v.avatares, undefined, (pedido) => productor.rehacer!(pedido, v.plan, escena));
         // Repetir un cambio que se canceló o falló retoma sus mismos trabajos, también el montaje.
         for (const t of trabajos) queue.retry(t);
         proyectos.guardar(id, "produccion", (antes) => ({ videos: antes!.videos.map((x) => (x.guionId === guionId ? { ...x, plan, trabajos } : x)) }));
@@ -149,7 +158,7 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
           ...Object.fromEntries(Object.entries(antes).filter(([parte]) => !parte.startsWith(parteDe(guionId, "")))),
           ...Object.fromEntries(trabajos.map((t) => [parteDe(guionId, t), t])),
         }));
-        for (const x of plan.versiones) proyectos.agregarTrabajo(id, "produccion", parteDe(guionId, x.nombre), entregaDe(x, guionId));
+        for (const x of plan.versiones) proyectos.agregarTrabajo(id, "produccion", parteDe(guionId, x.nombre), entregaDe(x, guionId, true));
         ctx.db.exec("RELEASE rehacer");
       } catch (e) {
         ctx.db.exec("ROLLBACK TO rehacer; RELEASE rehacer");
@@ -200,6 +209,7 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
         // Un montaje que ya existía se entrega aquí: su trabajo de entrega no vuelve a correr.
         const versiones = hecho.plan.versiones.flatMap(({ nombre, jobId }) =>
           queue.get(jobId)!.status === "listo" ? [versionDe(nombre, jobId)] : previo?.versiones.filter((x) => x.nombre === nombre) ?? []);
+        for (const x of versiones) ctx.services.estilos.entregada(p.id, g.id, x, previo?.versiones.find((y) => y.nombre === x.nombre));
         return { guionId: g.id, huella, prefijo, avatares, versiones, ...hecho };
       });
       e.guardar({ videos });
@@ -210,6 +220,7 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
       }
     },
     revisar: (p, { videos }) => ({
+      faltan: ctx.services.estilos.enMarcha(p.id) ? ["Se está cambiando el estilo de un video. Espera a que termine o cancélalo."] : [],
       porAceptar: videos.filter((v) => !completo(v)).map((v) => `No está listo el video de «${p.leer("guiones")?.guiones.find((g) => g.id === v.guionId)?.guion.titulo ?? v.guionId}».`),
     }),
     async borrar(p) {
