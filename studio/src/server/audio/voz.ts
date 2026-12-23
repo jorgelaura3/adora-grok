@@ -16,7 +16,7 @@ export interface AudioVoz {
   /** Archivo que entregó el motor, del que salió este tramo. */
   original?: string;
 }
-interface Locucion { /** Id de la voz en el catálogo. */ voz: string; pais: string; motor?: string }
+interface Locucion { /** Id de la voz en el catálogo. */ voz: string; pais: string; motor?: string; /** Descripción de quien habla, para que la voz le corresponda. */ quien?: string }
 export interface PedidoVozEscena extends Locucion { texto: string }
 export interface PedidoNarracion extends Locucion { partes: { id: string; texto: string }[] }
 export interface ResultadoNarracion {
@@ -36,13 +36,13 @@ export const TABLA_PARTES = `CREATE TABLE IF NOT EXISTS narracion_partes (
 const RITMO_IMPOSIBLE = 25;
 const PAUSA_ENTRE_ESCENAS = "Haz una pausa clara de un segundo entre un párrafo y otro, con la misma voz de principio a fin.";
 
-export function pedidoVoz(ctx: Ctx, texto: string, { voz, pais }: Locucion, extra = ""): PedidoVoz {
+export function pedidoVoz(ctx: Ctx, texto: string, { voz, pais, quien }: Locucion, extra = ""): PedidoVoz {
   const { catalogo } = ctx.services;
   const v = catalogo.todo.voces.find((x) => x.id === voz);
   if (!v) throw new ErrorDefinitivo(`No existe la voz «${voz}».`);
   const p = catalogo.pais(pais);
   if (!palabrasDe(texto).length) throw new ErrorDefinitivo("Falta el texto de la voz.");
-  return { kind: "voice", prompt: texto, language: p.idioma, voice: voz, style: `${v.prompt} Español ${p.habla}.${extra && ` ${extra}`}` };
+  return { kind: "voice", prompt: texto, language: p.idioma, voice: voz, style: `${v.prompt} Español ${p.habla}.${quien ? ` Es la voz de esta persona: ${quien}` : ""}${extra && ` ${extra}`}` };
 }
 
 interface Entrega { key: string; ruta: string; onda: Onda & { habla: Tramo }; words?: Palabra[] }
