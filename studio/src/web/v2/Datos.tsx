@@ -43,7 +43,7 @@ function Resumen({ x, c: { cat, paso, p } }: { x: Ficha; c: PropsPaso<"datos"> }
     ["Precio", x.precio && `${x.precio}${x.mostrarPrecio ? ", se muestra en el video" : ", no se muestra"}`],
     ["Cómo funciona", x.comoFunciona], ["Beneficios", x.beneficios.split("\n").join(", ")], ["No decir", x.prohibido], ["Indicaciones", x.indicaciones],
     ["País", cat.paises.find((p) => p.id === x.pais)?.nombre ?? ""], ["Lleva a", cat.destinos.find((d) => d.id === x.destino)?.nombre ?? ""],
-    ["Duración", `${x.duracion} s`],
+    ["Duración", `${paso.datos!.duracion} s${x.duracion === null ? ", como el original" : ""}`],
     ...f.opciones.flatMap((g): [string, string][] => { const o = opcionesDe(cat, g).find((y) => y.id === x.opciones[g]); return o ? [[GRUPO[g][0], o.nombre]] : []; }),
   ];
   return (

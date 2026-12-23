@@ -33,8 +33,8 @@ const usaFotos = (f: Formato) => f.archivo !== null;
 export const maxFotos = (f: Formato) => (f.archivo?.tipo === "imagen" ? f.archivo.max : 4);
 export const minFotos = (f: Formato) => (f.archivo?.tipo === "imagen" ? f.archivo.min : 0);
 
-export const aFicha = ({ brief, duracion, opciones, video }: DatosProyecto): Ficha => ({
-  ...brief, beneficios: brief.beneficios.join("\n"), duracion, opciones, video: video ? { key: video, nombre: "guardado", analizado: true } : null,
+export const aFicha = ({ brief, duracion, duracionAutomatica, opciones, video }: DatosProyecto): Ficha => ({
+  ...brief, beneficios: brief.beneficios.join("\n"), duracion: duracionAutomatica ? null : duracion, opciones, video: video ? { key: video, nombre: "guardado", analizado: true } : null,
   fotos: brief.fotosProducto.map((key, i) => ({ key, nombre: `${i + 1}` })),
 });
 /** Lo que se envía. Deja fuera lo que este formato no usa, p. ej. al venir de otro. */
@@ -44,7 +44,7 @@ export function aDatos(x: Ficha, f: Formato): z.input<typeof EntradaDatos> {
   const duracion = elegida ? x.duracion : esTendencia(f) ? undefined : mitad(f.duracion);
   return {
     formato: f.id, brief: armarBrief({ ...VACIO, ...x, fotos: usaFotos(f) ? x.fotos : [] }),
-    ...(duracion && { duracion }),
+    ...(duracion && { duracion }), ...(duracion && esTendencia(f) && { duracionAutomatica: false }),
     opciones: Object.fromEntries(Object.entries(x.opciones).filter(([g, id]) => id && f.opciones.includes(g as never))),
     ...(f.archivo?.tipo === "video" && x.video && { video: esTendencia(f) ? x.video.key : x.video.archivo ?? x.video.key }),
   };

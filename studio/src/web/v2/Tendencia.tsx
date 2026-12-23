@@ -41,7 +41,7 @@ export function Tendencia({ etiqueta, video, error, proyecto, cambiar, alSubir }
   return (
     <>
       <Video id="video" etiqueta={etiqueta} video={video && { ...video, archivo: video.archivo ?? vista?.video }} error={analizando ? undefined : error} alSubir={alSubir}
-        ayuda="De 4 segundos a 3 minutos. Se toman su estructura, su ritmo y sus planos; no su marca, su música ni sus frases." cambiar={(v) => { accion.olvidar(); cambiar({ video: v, duracion: null }); }} />
+        ayuda="De 4 segundos a 3 minutos. Se toman su estructura, su ritmo y sus planos; no su marca, su música ni sus frases." cambiar={(v) => { accion.olvidar(); cambiar({ video: v }); }} />
       {analizando && (
         <div className="panel clon-espera">
           <p role="status">{seguir.aviso ?? `${vista?.etapa || "En espera"}. Puede tardar un par de minutos; mientras, sigue con lo demás.`}</p>

@@ -252,7 +252,13 @@ test("seguir una tendencia: el video se analiza en el primer paso y se puede cor
   // Al abrirlo otra vez, sigue el mismo video con lo corregido.
   await boton(page, /^Datos/).click();
   await expect(page.getByLabel("Video que sigues")).toBeVisible();
+  await expect(page.getByText(/^\d+ s, como el original$/)).toBeVisible();
   await boton(page, "Hacer cambios").click();
   await boton(page, "Ver y corregir el análisis").click();
   await expect(campo(page, "Tono")).toHaveValue("Muy tranquilo");
+  await page.getByRole("radio", { name: /^Corto/ }).check();
+  await aprobar(page, "Guardar y aprobar");
+  await paso(page, "Por qué te comprarían");
+  await boton(page, /^Datos/).click();
+  await expect(page.getByText(/^\d+ s$/)).toBeVisible();
 });

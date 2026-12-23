@@ -16,7 +16,8 @@
 .v2 .vid-tarjeta :is(h3, h4) a { color: inherit; text-decoration: none; }
 .v2 .vid-tarjeta :is(h3, h4) a::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
 .v2 .vid-tarjeta a:focus-visible { outline: none; }
-.v2 .v2-formatos .v1-datos { margin-top: auto; }
+.v2 .v2-formatos .v1-datos { margin: auto 0 0; justify-content: flex-start; text-align: left; }
+.v2-estimado { display: grid; gap: 10px; }
 
 .v2 .v1-pasos :is([data-estado=fallido], [data-estado=desactualizado]) b { color: var(--danger); }
 .v2-marcha { display: grid; gap: 10px; }
