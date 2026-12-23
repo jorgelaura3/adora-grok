@@ -9,9 +9,13 @@ const font = {
   fontFiles: ["500Medium", "800ExtraBold"].map((f) => join(import.meta.dirname, "fuentes", `Montserrat_${f}.ttf`)),
 };
 
-/** Quita lo que la tipografía no sabe dibujar (emojis, sobre todo). */
+/** Lo que no está entre los signos que la tipografía dibuja: latín, comillas, rayas, monedas, fracciones, flechas y matemáticos comunes. */
+const AJENOS = /[^\s\u0021-\u007e\u00a1-\u00ac\u00ae-\u017f\u2010\u2012-\u2015\u2018-\u201a\u201c-\u201e\u2022\u2026\u2030\u2032\u2033\u2044\u20a1\u20a3\u20a4\u20a6\u20a7\u20a9\u20ab-\u20ae\u20b1\u20b2\u20b4\u20b5\u20b8-\u20ba\u20bc-\u20bd\u20bf\u2116\u2122\u2153\u2154\u215b-\u215e\u2190-\u2193\u2212\u2248\u2260\u2264\u2265]/gu;
+
+/** Cambia por su equivalente lo que la tipografía no sabe dibujar; lo que no tiene (emojis, sobre todo) se quita. */
 export const limpiar = (texto: string) => texto.normalize("NFC")
-  .replace(/[^\s\u0021-\u007e\u00a1-\u017f\u2013\u2014\u2018-\u201e\u2022\u2026\u20ac\u2122]/gu, " ")
+  .replace(/\u2011/g, "-").replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/g, "")
+  .replace(AJENOS, (c) => (/\p{M}/u.test(c) ? "" : c.normalize("NFKC").replace(AJENOS, " ")))
   .replace(/\s+/g, " ").trim();
 
 export const escapar = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
