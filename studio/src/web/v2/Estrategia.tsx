@@ -56,7 +56,7 @@ function FilaSupuesto({ s, c }: { s: Supuesto; c: C }) {
       ) : c.editable ? (
         <div className="row" role="group" aria-label={s.texto}>
           {(Object.keys(RESPUESTA) as (keyof typeof RESPUESTA)[]).map((estado) => (
-            <button key={estado} type="button" aria-pressed={s.estado === estado} disabled={c.ocupado}
+            <button key={estado} type="button" data-editar={estado === "corregido" ? clave : undefined} aria-pressed={s.estado === estado} disabled={c.ocupado}
               onClick={() => { if (estado === "corregido") c.bor.poner(clave, s.correccion ?? s.texto); else void responder(s.estado === estado ? "sin_confirmar" : estado); }}>{RESPUESTA[estado]}</button>
           ))}
         </div>
@@ -103,7 +103,7 @@ function Lista({ c, e, clave, titulo, singular }: { c: C; e: Estrategia; clave: 
       ) : (
         <>
           {e[clave].length ? <ul>{e[clave].map((i) => <li key={i.id}>{i.texto}<Nota idea={i} e={e} /></li>)}</ul> : <p className="muted">Sin ideas todavía.</p>}
-          {c.editable && <button type="button" aria-label={`Editar: ${titulo}`} onClick={() => { setEnfocar(0); c.bor.poner(id, e[clave].length ? e[clave].map(({ id, texto }) => ({ id, texto })) : [{ texto: "" }]); }}>Editar</button>}
+          {c.editable && <button type="button" data-editar={id} aria-label={`Editar: ${titulo}`} onClick={() => { setEnfocar(0); c.bor.poner(id, e[clave].length ? e[clave].map(({ id, texto }) => ({ id, texto })) : [{ texto: "" }]); }}>Editar</button>}
         </>
       )}
     </section>
@@ -133,7 +133,7 @@ function Mecanismo({ c, e }: { c: C; e: Estrategia }) {
             <div><dt>Por qué le sigue pasando</dt><dd>{problema.texto || "Sin definir"}<Nota idea={problema} e={e} /></dd></div>
             <div><dt>Por qué tu producto lo resuelve</dt><dd>{solucion.texto || "Sin definir"}<Nota idea={solucion} e={e} /></dd></div>
           </dl>
-          {c.editable && <button type="button" aria-label="Editar: Por qué funciona" onClick={() => c.bor.poner(id, { problema: problema.texto, solucion: solucion.texto })}>Editar</button>}
+          {c.editable && <button type="button" data-editar={id} aria-label="Editar: Por qué funciona" onClick={() => c.bor.poner(id, { problema: problema.texto, solucion: solucion.texto })}>Editar</button>}
         </>
       )}
     </section>

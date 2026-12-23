@@ -28,8 +28,8 @@ async function empezar(page: Page, formato: string, { marca = "LicuaMás", vende
   await campo(page, "Qué vendes").fill(vende);
 }
 /** De la ficha enviada a los guiones escritos. */
-async function hastaGuiones(page: Page, angulos = ["Por dentro"]) {
-  await boton(page, "Crear la estrategia").click();
+async function hastaGuiones(page: Page, angulos = ["Por dentro"], empezar = "Crear la estrategia") {
+  await boton(page, empezar).click();
   await paso(page, "Por qué te comprarían");
   await expect(page.getByRole("heading", { name: "Lo que la IA supuso" })).toBeVisible(LARGO);
   await aprobar(page, "Aprobar y buscar ángulos");
@@ -129,7 +129,7 @@ test("con personas: cambios en cada paso, recargas y un video que se puede ver y
   await expect(page.getByText("Recomendada")).toBeVisible();
   await expect(boton(page, /^Aprobar y/)).toBeDisabled();
   await boton(page, /^Pedir otras opciones/).click();
-  await campo(page, "Qué cambiarías").fill("Con lentes");
+  await campo(page, "Qué quieres cambiar").fill("Con lentes");
   await boton(page, "Crear otras 4").click();
   await expect(boton(page, "Elegir: opción 5")).toBeVisible(LARGO);
   await boton(page, "Elegir: opción 5").click();
@@ -175,7 +175,7 @@ test("con personas: cambios en cada paso, recargas y un video que se puede ver y
   expect(errores).toEqual([]);
 });
 
-test("sin personas: una foto dañada falla con su motivo, se cambia y el video sale", async ({ page }) => {
+test("sin personas: una foto dañada se rechaza al principio, y cambiarla después solo pide revisar cada paso una vez", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await empezar(page, "Solo el producto");
   await boton(page, "Crear la estrategia").click();
@@ -184,34 +184,133 @@ test("sin personas: una foto dañada falla con su motivo, se cambia y el video s
   await subir("rota.png", Buffer.concat([PNG.subarray(0, 40), Buffer.alloc(200)]));
   await expect(boton(page, "Quitar rota.png")).toBeVisible();
   await sinDesborde(page);
-  await hastaGuiones(page);
+  await boton(page, "Crear la estrategia").click();
+  await paso(page, "Tu negocio y tu video");
+  await expect(page.getByText("La foto 1 no se puede leer. Sube otra.")).toBeVisible();
+  await boton(page, "Quitar 1").click();
+  await subir("buena.png", PNG);
+  await expect(boton(page, "Quitar buena.png")).toBeVisible();
+  await hastaGuiones(page, ["Por dentro"], "Aprobar y crear la estrategia");
   await sinDesborde(page);
   await expect(boton(page, /Personas/)).toHaveCount(0);
   await aprobar(page, "Aprobar y preparar los videos");
   await paso(page, "Tus videos");
   await boton(page, "Producir 1 video").click(LARGO);
-  await expect(page.getByText("No se pudo producir.")).toBeVisible(LARGO);
-  await sinDesborde(page);
+  await comprobarVideo(page);
 
-  await boton(page, "Revisar datos y archivos").click();
+  await boton(page, /^Datos/).click();
   await boton(page, "Hacer cambios").click();
   await boton(page, "Quitar 1").click();
-  await subir("buena.png", PNG);
-  await expect(boton(page, "Quitar buena.png")).toBeVisible();
+  await subir("otra.png", PNG);
+  await expect(boton(page, "Quitar otra.png")).toBeVisible();
   await boton(page, "Guardar y aprobar").click();
-  // Lo escrito con la foto anterior todavía sirve: se aprueba como está.
-  for (const [titulo, texto] of [["Por qué te comprarían", "Aprobar y seguir"], ["Elige los ángulos", "Aprobar y seguir"], ["Revisa los guiones", /^Aprobar y/]] as const) {
+  // Lo escrito con la foto anterior todavía sirve: un solo clic por paso.
+  for (const titulo of ["Por qué te comprarían", "Elige los ángulos", "Revisa los guiones"]) {
     await paso(page, titulo);
     await expect(page.getByText("Cambiaste un paso anterior.")).toBeVisible();
-    await boton(page, texto).click();
-    const aceptar = boton(page, "Aprobar de todos modos");
-    await expect.poll(async () => !(await page.getByRole("heading", { level: 2, name: titulo }).isVisible()) || (await aceptar.isVisible()), LARGO).toBe(true);
-    if (await aceptar.isVisible()) await aceptar.click();
+    await boton(page, "Aprobar y seguir").click();
   }
   await paso(page, "Tus videos");
-  await boton(page, "Intentar otra vez").click(LARGO);
+  await boton(page, "Actualizar los videos").click(LARGO);
+  await expect(boton(page, "Producir todo de nuevo")).toBeVisible(LARGO);
   await comprobarVideo(page);
   await sinDesborde(page);
+});
+
+test("cambiar la opción de la persona pide revisar los videos ya aprobados y rehace la escena con la cara nueva", async ({ page }) => {
+  await empezar(page, "Persona a cámara");
+  await hastaGuiones(page);
+  await aprobar(page, "Aprobar y elegir personas");
+  await paso(page, "Elige quién sale");
+
+  // El error nombra el campo como en pantalla, y lo escrito vuelve al cambiar de persona.
+  await campo(page, "Cómo es la persona").fill("Una niña de 10 años");
+  await boton(page, "Crear opciones").click();
+  await expect(page.getByRole("alert").filter({ hasText: "Cómo es la persona:" })).toBeVisible();
+  await expect(page.getByText("descripcion:")).toHaveCount(0);
+  await campo(page, "Cómo es la persona").fill("Mujer de 35 años [[fallo]]");
+  await boton(page, "Crear opciones").click();
+  await expect(boton(page, "Intentar otra vez")).toBeVisible(LARGO);
+  await boton(page, /^Cambiar de persona/).click();
+  await expect(campo(page, "Cómo es la persona")).toHaveValue("Mujer de 35 años [[fallo]]");
+  await campo(page, "Cómo es la persona").fill("Mujer de 35 años");
+  await boton(page, "Crear opciones").click();
+  await boton(page, "Elegir: opción 1").click(LARGO);
+  await expect(page.getByText("Persona lista.")).toBeVisible(LARGO);
+  await boton(page, "Aprobar y preparar los videos").click(LARGO);
+  await paso(page, "Tus videos");
+  await boton(page, "Producir 1 video").click();
+  await comprobarVideo(page);
+
+  // Aprobar con un estilo a medias avisa, y el aviso se va cuando termina.
+  const impacto = boton(page, /^Impacto/);
+  await impacto.click();
+  await boton(page, "Aprobar el video").click();
+  await expect(page.getByText(/Espera a que termine/)).toBeVisible();
+  await expect(impacto).toHaveAttribute("aria-pressed", "true", LARGO);
+  await expect(page.getByText(/Espera a que termine/)).toHaveCount(0);
+  // El foco queda en el estilo si no se movió a otro botón.
+  await boton(page, /^Contraste/).click();
+  await expect(boton(page, /^Contraste/)).toHaveAttribute("aria-pressed", "true", LARGO);
+  await expect(boton(page, /^Contraste/)).toBeFocused();
+  await boton(page, "Aprobar el video").click(LARGO);
+  await expect(page.getByText("Videos aprobados")).toBeVisible();
+
+  await boton(page, /^Personas/).click();
+  await boton(page, "Hacer cambios").click();
+  await boton(page, "Elegir: opción 3").click();
+  await expect(boton(page, "Elegida: opción 3")).toBeVisible(LARGO);
+  await expect(page.getByText("Persona lista.")).toBeVisible(LARGO);
+  await expect(boton(page, /^Producción ?, por revisar$/)).toBeVisible();
+  await recargar(page, "Elige quién sale");
+  await expect(boton(page, "Elegida: opción 3")).toBeVisible(LARGO);
+  await boton(page, /^Aprobar y/).click(LARGO);
+  await paso(page, "Tus videos");
+  await expect(page.getByText("Videos aprobados")).toHaveCount(0);
+  await expect(boton(page, "Otra imagen: Escena 1")).toHaveCount(0);
+  const antes = await page.locator("video.vid-final").getAttribute("src");
+  await boton(page, "Actualizar los videos").click(LARGO);
+  await expect(page.locator("video.vid-final")).not.toHaveAttribute("src", antes!, LARGO);
+});
+
+test("lo que se escribía sobre algo que otra ventana rehízo se quita con un aviso y deja aprobar", async ({ page, context }) => {
+  await empezar(page, "Solo el producto");
+  await page.getByLabel("Agregar: Fotos del producto").setInputFiles({ name: "a.png", mimeType: "image/png", buffer: PNG });
+  await expect(boton(page, "Quitar a.png")).toBeVisible();
+  await boton(page, "Crear la estrategia").click();
+  const corregir = page.getByRole("button", { name: "Corregir" }).first();
+  await expect(corregir).toBeVisible(LARGO);
+
+  // Al guardar o descartar, el foco vuelve al botón que abrió el editor.
+  await boton(page, "Editar: Lo que quiere").click();
+  await campo(page, "Deseo 1").fill("Desayunar sin prisa");
+  await boton(page, "Guardar").click();
+  await expect(boton(page, "Editar: Lo que quiere")).toBeFocused();
+  await corregir.click();
+  await boton(page, "Descartar").click();
+  await expect(corregir).toBeFocused();
+
+  const otra = await context.newPage();
+  await otra.goto(page.url());
+  await expect(boton(otra, "Pedir otra estrategia")).toBeVisible(LARGO);
+  await corregir.click();
+  await campo(page, "Qué es lo correcto").fill("Mi corrección larga");
+  await expect(boton(page, "Aprobar y buscar ángulos")).toBeDisabled();
+  const estrategia = async () => {
+    const { pasos } = await (await page.request.get(`/api${new URL(page.url()).pathname.replace("v2", "proyectos")}`)).json();
+    const { version, estado } = pasos.find((x: { id: string }) => x.id === "estrategia");
+    return `${version} ${estado}`;
+  };
+  const version = parseInt(await estrategia());
+  await boton(otra, "Pedir otra estrategia").click();
+  await expect.poll(estrategia, LARGO).toBe(`${version + 1} listo`);
+  await otra.close();
+  await page.reload();
+  await expect(page.getByText("Quitamos un texto que no habías guardado.")).toBeVisible(LARGO);
+  await expect(boton(page, "Aprobar y buscar ángulos")).toBeEnabled();
+  await boton(page, "Entendido").click();
+  await aprobar(page, "Aprobar y buscar ángulos");
+  await paso(page, "Elige los ángulos");
 });
 
 test("un paso que falla dice por qué y se puede repetir", async ({ page }) => {

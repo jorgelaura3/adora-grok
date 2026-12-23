@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import type { ServicioProyectos } from "../../server/v2/projects/tipos.ts";
 import type { Formato } from "../../shared/catalog.ts";
-import { api } from "../api.ts";
+import { api } from "./campos.ts";
 import { useSeguir } from "../v1/seguir.ts";
 import { ESTADO, mayuscula, useBorradores, useCatalogo } from "./comun.ts";
 import { minFotos } from "./ficha.ts";

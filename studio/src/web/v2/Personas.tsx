@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Avatar, AvatarGuardado } from "../../server/v2/avatar/tipos.ts";
 import type { PapelProyecto, PersonaProyecto } from "../../server/v2/production/tipos.ts";
-import { api, ApiError } from "../api.ts";
+import { ApiError } from "../api.ts";
+import { api } from "./campos.ts";
 import { UsoMotores } from "../engines/Costo.tsx";
 import { Campo } from "../v1/campos.tsx";
 import { useAccion, useSeguir } from "../v1/seguir.ts";
 import { Fotos, type Foto } from "./Archivos.tsx";
-import { pasoDe, useCarga, type PropsPaso } from "./comun.ts";
+import { pasoDe, useCarga, useDevolverFoco, type PropsPaso } from "./comun.ts";
 import { Pie } from "./Pie.tsx";
 
 type C = PropsPaso<"avatar">;
@@ -39,6 +40,8 @@ export function PasoPersonas(c: C) {
 
 function Papel({ c, letra, nombre, persona, avisar }: { c: C; letra: Letra; nombre: string; persona?: PersonaProyecto; avisar(estado?: string): void }) {
   const { bor, editable, paso } = c;
+  // Lo último que se pidió para este papel, por si no sale o hay que cambiar algo. No es un borrador: no impide aprobar.
+  const ultima = `pedida.${letra}`;
   const clave = `avatar.${letra}.nueva`, nueva = bor.de<Nueva>(clave);
   const id = `papel-${letra}`;
   /** Cambia solo a esta persona; la otra se envía como estaba. */
@@ -48,9 +51,9 @@ function Papel({ c, letra, nombre, persona, avisar }: { c: C; letra: Letra; nomb
   }, "PUT"));
   return (
     <section className="panel v2-papel" aria-labelledby={id}>
-      <h3 id={id}>{nombre}</h3>
-      {persona && !(nueva && editable) && <VerAvatar key={persona.avatarId} c={c} letra={letra} nombre={nombre} avatarId={persona.avatarId} avisar={avisar} />}
-      {editable && (nueva || !persona) && <Crear c={c} letra={letra} nombre={nombre} clave={clave} x={nueva ?? NUEVA} conSalida={!!persona} alUsar={(avatarId) => guardar(clave, { avatarId })} />}
+      <h3 id={id} tabIndex={-1} data-parte={`avatar.${letra}`}>{nombre}</h3>
+      {persona && !(nueva && editable) && <VerAvatar key={persona.avatarId} c={c} letra={letra} nombre={nombre} avatarId={persona.avatarId} opcion={persona.opcion} avisar={avisar} />}
+      {editable && (nueva || !persona) && <Crear c={c} letra={letra} nombre={nombre} clave={clave} x={nueva ?? NUEVA} conSalida={!!persona} alCrear={() => bor.poner(ultima, nueva)} alUsar={(a) => guardar(clave, { avatarId: a.id, opcion: a.elegida })} />}
       {persona && (
         <div className="v1-campo v2-voz">
           <label htmlFor={`voz-${letra}`}>Voz de {nombre === "La persona del video" ? "la persona" : nombre}</label>
@@ -60,12 +63,12 @@ function Papel({ c, letra, nombre, persona, avisar }: { c: C; letra: Letra; nomb
           {c.error(`voz-${letra}`) && <p role="alert" className="error">{c.error(`voz-${letra}`)}</p>}
         </div>
       )}
-      {editable && persona && !nueva && <button type="button" aria-label={`Cambiar de persona: ${nombre}`} disabled={c.ocupado} onClick={() => bor.poner(clave, NUEVA)}>Cambiar de persona</button>}
+      {editable && persona && !nueva && <button type="button" data-editar={clave} aria-label={`Cambiar de persona: ${nombre}`} disabled={c.ocupado} onClick={() => bor.poner(clave, bor.de<Nueva>(ultima) ?? NUEVA)}>Cambiar de persona</button>}
     </section>
   );
 }
 
-function Crear({ c, letra, nombre, clave, x, conSalida, alUsar }: { c: C; letra: Letra; nombre: string; clave: string; x: Nueva; conSalida: boolean; alUsar(avatarId: string): Promise<boolean> }) {
+function Crear({ c, letra, nombre, clave, x, conSalida, alCrear, alUsar }: { c: C; letra: Letra; nombre: string; clave: string; x: Nueva; conSalida: boolean; alCrear(): void; alUsar(a: AvatarGuardado): Promise<boolean> }) {
   const guardadas = useCarga<{ avatares: AvatarGuardado[] }>("/avatares");
   const [subiendo, setSubiendo] = useState(0);
   const [falta, setFalta] = useState<string>();
@@ -83,7 +86,7 @@ function Crear({ c, letra, nombre, clave, x, conSalida, alUsar }: { c: C; letra:
       ...(x.modo === "inspiracion" && { fotoInspiracion: x.inspiracion[0]!.key }),
       ...(x.modo === "propias" && { fotosPropias: x.propias.map((f) => f.key), consentimiento: x.consentimiento }),
     }));
-    if (bien) c.bor.poner(clave, undefined);
+    if (bien) { alCrear(); c.bor.poner(clave, undefined); }
   }
   return (
     <form className="v1-edicion" noValidate onSubmit={(e) => void crear(e)}>
@@ -104,7 +107,7 @@ function Crear({ c, letra, nombre, clave, x, conSalida, alUsar }: { c: C; letra:
                 <img src={`/api/files/${a.referencias[0]!.key}`} alt="" loading="lazy" />
                 <p><strong>{a.nombre}</strong></p>
                 <p className="muted v2-corto">{a.descripcion}</p>
-                <button type="button" aria-label={`Usar a ${a.nombre}`} disabled={c.ocupado} onClick={() => void alUsar(a.id).then((bien) => { if (bien) c.bor.poner(clave, undefined); })}>Usar</button>
+                <button type="button" aria-label={`Usar a ${a.nombre}`} disabled={c.ocupado} onClick={() => void alUsar(a).then((bien) => { if (bien) c.bor.poner(clave, undefined); })}>Usar</button>
               </li>
             ))}
           </ul>
@@ -118,7 +121,7 @@ function Crear({ c, letra, nombre, clave, x, conSalida, alUsar }: { c: C; letra:
               <label className="v1-check"><input type="checkbox" checked={x.consentimiento} onChange={(e) => poner({ consentimiento: e.target.checked })} /><span>Las fotos son mías y acepto que se use mi imagen en estos videos.</span></label>
             </>
           )}
-          <Campo id={`${id}-desc`} etiqueta={x.modo === "describir" ? "Cómo es la persona" : "Algo más sobre cómo se ve"} filas={3} max={1500} opcional={x.modo !== "describir"} valor={x.descripcion}
+          <Campo id={`${id}-desc`} etiqueta="Cómo es la persona" filas={3} max={1500} opcional={x.modo !== "describir"} valor={x.descripcion}
             placeholder="Mujer de unos 35 años, pelo negro recogido, ropa sencilla y gesto amable" alCambiar={(descripcion) => poner({ descripcion })} />
           <p className="muted">Se crean 4 opciones y un revisor descarta las que tengan defectos. Tarda 1 o 2 minutos. Siempre son personas adultas.</p>
         </>
@@ -132,9 +135,11 @@ function Crear({ c, letra, nombre, clave, x, conSalida, alUsar }: { c: C; letra:
   );
 }
 
-function VerAvatar({ c, letra, nombre, avatarId, avisar }: { c: C; letra: Letra; nombre: string; avatarId: string; avisar(estado?: string): void }) {
-  const { datos: a, aviso, noExiste, poner, recargar } = useSeguir(avatarId, (signal) => api<Avatar>(`/avatares/${avatarId}`, { signal }), (x) => x.estado === "creando" || x.estado === "preparando");
+function VerAvatar({ c, letra, nombre, avatarId, opcion, avisar }: { c: C; letra: Letra; nombre: string; avatarId: string; /** La que usa este proyecto. */ opcion?: number; avisar(estado?: string): void }) {
+  const cual = opcion ? `?opcion=${opcion}` : "";
+  const { datos: a, aviso, noExiste, poner, recargar } = useSeguir(avatarId, (signal) => api<Avatar>(`/avatares/${avatarId}${cual}`, { signal }), (x) => x.estado === "creando" || x.estado === "preparando");
   const accion = useAccion();
+  useDevolverFoco(accion.activa);
   const claveNota = `avatar.${letra}.nota`, nota = c.bor.de<string>(claveNota);
   const avisa = useRef(avisar);
   avisa.current = avisar;
@@ -151,6 +156,12 @@ function VerAvatar({ c, letra, nombre, avatarId, avisar }: { c: C; letra: Letra;
     });
     return bien;
   };
+  /** Se guarda en el proyecto: los videos hechos con otra quedan por revisar. */
+  const elegir = (numero: number) => accion.hacer("elegir", async () => {
+    await c.llamar(`/personas/${letra}/elegir`, { opcion: numero }).catch((e) => { recargar(); throw e; });
+    const nuevo = await api<Avatar>(`/avatares/${avatarId}?opcion=${numero}`);
+    poner(() => nuevo);
+  });
   const enMarcha = a.estado === "creando" || a.estado === "preparando", libre = c.editable && !enMarcha;
   const opciones = a.rondas.findLast((r) => r.opciones.length)?.opciones ?? [];
   // La elegida puede ser de una ronda anterior.
@@ -174,7 +185,7 @@ function VerAvatar({ c, letra, nombre, avatarId, avisar }: { c: C; letra: Letra;
       {a.error && !enMarcha && (
         <div role="alert" className="v2-fallo">
           <p className="error">{a.error}</p>
-          {libre && <button type="button" disabled={accion.activa} onClick={() => void enviar("reintentar", "/reintentar")}>Intentar otra vez</button>}
+          {libre && <button type="button" disabled={accion.activa} onClick={() => void enviar("reintentar", `/reintentar${cual}`)}>Intentar otra vez</button>}
         </div>
       )}
       {vistas.length > 0 && a.estado !== "creando" && (
@@ -186,7 +197,7 @@ function VerAvatar({ c, letra, nombre, avatarId, avisar }: { c: C; letra: Letra;
                 <img src={`/api/files/${o.key}`} alt={`Opción ${o.numero}: ${o.descripcion}`} />
                 <p><strong>Opción {o.numero}</strong> <span className="muted">{o.puntaje} de 10</span>{o.recomendada && <b className="v2-hecho"> Recomendada</b>}</p>
                 <p className="muted">{o.motivo}</p>
-                {c.editable && <button type="button" aria-pressed={elegida} aria-label={`${elegida ? "Elegida" : "Elegir"}: opción ${o.numero}`} disabled={!libre || accion.activa || elegida} onClick={() => void enviar("elegir", "/elegir", { opcion: o.numero })}>{elegida ? "Elegida" : "Elegir"}</button>}
+                {c.editable && <button type="button" aria-pressed={elegida} aria-label={`${elegida ? "Elegida" : "Elegir"}: opción ${o.numero}`} aria-disabled={!libre || accion.activa || elegida || undefined} onClick={() => { if (libre && !accion.activa && !elegida) void elegir(o.numero); }}>{elegida ? "Elegida" : "Elegir"}</button>}
               </li>
             );
           })}
@@ -198,11 +209,11 @@ function VerAvatar({ c, letra, nombre, avatarId, avisar }: { c: C; letra: Letra;
       <UsoMotores grupo={`avatar-${avatarId}`} motor={a.creadoEn >= c.p.creado ? c.p.motor : undefined} refrescar={`${a.estado} ${a.progreso}`} />
       {libre && (nota !== undefined ? (
         <form className="v1-edicion" noValidate onSubmit={(e) => void otras(e)}>
-          <Campo id={`nota-${letra}`} etiqueta="Qué cambiarías" opcional filas={2} max={1000} valor={nota} autoFocus ayuda="Por ejemplo: «Como la opción 2, pero con lentes». Vacío, se crean cuatro personas distintas." alCambiar={(v) => c.bor.poner(claveNota, v)} />
+          <Campo id={`nota-${letra}`} etiqueta="Qué quieres cambiar" opcional filas={2} max={1000} valor={nota} autoFocus ayuda="Por ejemplo: «Como la opción 2, pero con lentes». Vacío, se crean cuatro personas distintas." alCambiar={(v) => c.bor.poner(claveNota, v)} />
           {accion.en === "otras" && accion.error && <p role="alert" className="error">{accion.error}</p>}
           <div className="row"><button className="primary" disabled={accion.activa}>Crear otras 4</button><button type="button" onClick={() => c.bor.poner(claveNota, undefined)}>Descartar</button></div>
         </form>
-      ) : <button type="button" aria-label={`Pedir otras opciones: ${nombre}`} onClick={() => c.bor.poner(claveNota, "")}>Pedir otras opciones</button>)}
+      ) : <button type="button" data-editar={claveNota} aria-label={`Pedir otras opciones: ${nombre}`} onClick={() => c.bor.poner(claveNota, "")}>Pedir otras opciones</button>)}
     </>
   );
 }

@@ -6,6 +6,7 @@
 .v2-paso > form { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
 .v2-paso button { justify-self: start; }
 .v2 .v1-cambio button, .v2 .v1-fallo button { margin-top: 10px; }
+.v2 button[aria-disabled=true] { opacity: .5; cursor: not-allowed; }
 .v2-hecho { color: var(--accent); font-weight: 600; }
 .v2 h4 { font-size: 1rem; margin: 0; }
 .v2 .v2-grupo { margin: 18px 0 10px; }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { EstimacionProyecto, VistaProduccion, VistaVideoProyecto } from "../../server/v2/production/tipos.ts";
-import { api, ApiError } from "../api.ts";
+import { ApiError } from "../api.ts";
+import { api } from "./campos.ts";
 import { CostoEstimado, UsoMotores } from "../engines/Costo.tsx";
 import { useSeguir } from "../v1/seguir.ts";
 import { Avisos } from "../v1/video.tsx";
@@ -136,7 +137,7 @@ function Video({ v, n, c, alDia, enMarcha, pedir, producir, alCambiar }: {
           {conVideo && <Avisos avisos={[...new Set(v.versiones.flatMap((x) => x.avisos))]} />}
         </div>
         <div className="vid-resto">
-          {conVideo && <Estilos proyecto={p.id} v={v} aprobado={c.paso.estado === "aprobado"} ocupado={enMarcha} alCambiar={alCambiar} />}
+          {conVideo && <Estilos proyecto={p.id} v={v} aprobado={c.paso.estado === "aprobado"} ocupado={enMarcha} alCambiar={alCambiar} alTerminar={() => c.olvidar("aprobar")} />}
           {conVideo && guion && (
             <section className="panel vid-anuncio" aria-label="Texto para tu anuncio">
               <h4>Texto para tu anuncio</h4>

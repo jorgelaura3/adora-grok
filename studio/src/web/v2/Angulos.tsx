@@ -46,7 +46,7 @@ export function PasoAngulos(c: C) {
                 <span>{a.nombre}</span>
               </label>
               {borrador && c.editable ? <Editor c={c} clave={clave} a={borrador} alGuardar={(x) => guardarAngulo(clave, x, a.id)} />
-                : <Ver a={a} alEditar={c.editable ? () => bor.poner(clave, { nombre: a.nombre, gancho: a.gancho, motivacion: a.motivacion, situacion: a.situacion }) : undefined} />}
+                : <Ver a={a} clave={clave} alEditar={c.editable ? () => bor.poner(clave, { nombre: a.nombre, gancho: a.gancho, motivacion: a.motivacion, situacion: a.situacion }) : undefined} />}
             </li>
           );
         })}
@@ -54,20 +54,20 @@ export function PasoAngulos(c: C) {
           <li className="panel v1-angulo"><h3>Tu ángulo</h3><Editor c={c} clave={NUEVO} a={bor.de<Angulo>(NUEVO)!} alGuardar={(x) => guardarAngulo(NUEVO, x)} /></li>
         )}
       </ul>
-      {c.editable && bor.de(NUEVO) === undefined && <div className="row"><button type="button" onClick={() => bor.poner(NUEVO, VACIO)}>Escribir el mío</button></div>}
+      {c.editable && bor.de(NUEVO) === undefined && <div className="row"><button type="button" data-editar={NUEVO} onClick={() => bor.poner(NUEVO, VACIO)}>Escribir el mío</button></div>}
       <Repetir c={c} texto={elegidos.length ? "Cambiar los no elegidos" : "Pedir otros"} antes={guardar} />
       <Pie c={c} antes={guardar} falta={elegidos.length ? undefined : "Elige al menos un ángulo."} />
     </>
   );
 }
 
-function Ver({ a, alEditar }: { a: AnguloProyecto; alEditar?: () => void }) {
+function Ver({ a, clave, alEditar }: { a: AnguloProyecto; clave: string; alEditar?: () => void }) {
   return (
     <>
       <p className="v1-gancho">«{a.gancho}»</p>
       {a.motivacion && <p className="muted">{a.motivacion}</p>}
       {a.situacion && <p className="muted">{a.situacion}</p>}
-      {alEditar && <button type="button" aria-label={`Editar ${a.nombre}`} onClick={alEditar}>Editar</button>}
+      {alEditar && <button type="button" data-editar={clave} aria-label={`Editar ${a.nombre}`} onClick={alEditar}>Editar</button>}
     </>
   );
 }

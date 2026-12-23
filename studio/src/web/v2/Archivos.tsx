@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "../api.ts";
+import { api } from "./campos.ts";
 import { MAX_MB, motivoRechazo, subir } from "../clone/subir.ts";
 import { mensaje } from "../v1/ideas.ts";
 import { MensajeError } from "../v1/campos.tsx";

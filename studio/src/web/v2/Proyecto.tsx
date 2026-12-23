@@ -1,11 +1,12 @@
 import { useEffect, useState, type ComponentType } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import type { IdPaso, VistaProyecto } from "../../server/v2/projects/tipos.ts";
-import { api, ApiError } from "../api.ts";
+import { ApiError } from "../api.ts";
+import { api } from "./campos.ts";
 import { useAccion, useSeguir } from "../v1/seguir.ts";
 import { Confirmar } from "../videos/partes.tsx";
 import { PasoAngulos } from "./Angulos.tsx";
-import { claveBorrador, ESTADO, useBorradores, useCatalogo, useFoco, type PropsPaso } from "./comun.ts";
+import { claveBorrador, ESTADO, huerfanos, useBorradores, useCatalogo, useDevolverFoco, useFoco, useFocoAlCerrar, type PropsPaso } from "./comun.ts";
 import { PasoDatos } from "./Datos.tsx";
 import { PasoEstrategia } from "./Estrategia.tsx";
 import { PasoGuiones } from "./Guiones.tsx";
@@ -56,6 +57,15 @@ function Recorrido({ p, cat, aviso, poner, recargar }: Pick<PropsPaso, "p" | "ca
   const indice = pedido >= 0 && abierto(pedido) ? pedido : alcance;
   const paso = p.pasos[indice]!;
   const titulo = useFoco<HTMLHeadingElement>(paso.id);
+  useFocoAlCerrar(bor.claves, titulo);
+  useDevolverFoco(accion.activa);
+  const [perdidos, setPerdidos] = useState<string[]>([]);
+  const sueltos = huerfanos(p, bor);
+  useEffect(() => {
+    if (!sueltos.length) return;
+    for (const x of sueltos) bor.poner(x.clave, undefined);
+    setPerdidos((a) => [...new Set([...a, ...sueltos.map((x) => p.pasos.find((y) => y.id === x.paso)!.nombre)])]);
+  }, [sueltos.map((x) => x.clave).join()]);
   // El paso va en la dirección: recargar lo conserva y «atrás» retrocede.
   useEffect(() => { if (params.get("paso") !== paso.id || state?.fallo) setParams({ paso: paso.id }, { replace: true, state: null }); }, [params, paso.id, state]);
 
@@ -67,7 +77,7 @@ function Recorrido({ p, cat, aviso, poner, recargar }: Pick<PropsPaso, "p" | "ca
       return v;
     } catch (e) {
       // Cambió desde otra ventana o avanzó solo: se muestra cómo está ahora.
-      if (e instanceof ApiError && e.status === 409) recargar();
+      if (e instanceof ApiError && (e.status === 409 || e.status === 404)) recargar();
       throw e;
     }
   };
@@ -79,7 +89,7 @@ function Recorrido({ p, cat, aviso, poner, recargar }: Pick<PropsPaso, "p" | "ca
   };
   const aprobar: PropsPaso["aprobar"] = ({ aceptar, antes } = {}) => void hacer("aprobar", async () => {
     let v = (await antes?.()) ?? p;
-    v = await llamar(`/pasos/${paso.id}/aprobar`, { version: v.pasos[indice]!.version, ...(aceptar && { aceptarAvisos: true }) });
+    v = await llamar(`/pasos/${paso.id}/aprobar`, { version: v.pasos[indice]!.version, ...(paso.estado === "desactualizado" && { aceptarCambio: true }), ...(aceptar && { aceptarAvisos: true }) });
     const { actual: siguiente } = v;
     if (!siguiente) return;
     setParams({ paso: siguiente });
@@ -89,7 +99,7 @@ function Recorrido({ p, cat, aviso, poner, recargar }: Pick<PropsPaso, "p" | "ca
 
   const previo = p.pasos.slice(0, indice).find((x) => x.estado !== "aprobado");
   const c: PropsPaso = {
-    p, paso, cat, bor, ir, llamar, hacer, aprobar, recargar, ocupado: accion.activa,
+    p, paso, cat, bor, ir, llamar, hacer, aprobar, recargar, ocupado: accion.activa, olvidar: (en) => { if (accion.en === en) accion.olvidar(); },
     editable: !previo && paso.estado !== "aprobado" && paso.estado !== "generando",
     error: (en) => (accion.en === en ? accion.error : undefined),
   };
@@ -118,6 +128,12 @@ function Recorrido({ p, cat, aviso, poner, recargar }: Pick<PropsPaso, "p" | "ca
       <h2 ref={titulo} tabIndex={-1}>{TITULO[paso.id] ?? paso.nombre} <small className="muted">Paso {indice + 1} de {p.pasos.length}</small></h2>
       <div className="v2-paso" key={paso.id}>
         {aviso && <p role="alert" className="error">{aviso}</p>}
+        {perdidos.length > 0 && (
+          <div role="status" className="panel v1-cambio">
+            <p><strong>Quitamos un texto que no habías guardado.</strong> Era de {perdidos.map((x) => `«${x}»`).join(" y ")}, sobre algo que ya no existe porque ese paso se hizo otra vez.</p>
+            <button type="button" onClick={() => { setPerdidos([]); titulo.current?.focus(); }}>Entendido</button>
+          </div>
+        )}
         {previo ? (
           <div role="status" className="panel v1-cambio">
             <p><strong>Falta aprobar «{previo.nombre}».</strong> {previo.estado === "desactualizado" ? "Cambió algo de lo que depende." : "Mientras tanto, aquí solo puedes mirar."}</p>

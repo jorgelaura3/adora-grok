@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ETAPA_ARCHIVO, type VistaReferencia } from "../../server/clone/esquema.ts";
 import type { VistaTendencia } from "../../server/v2/trend/referencia.ts";
-import { api } from "../api.ts";
+import { api } from "./campos.ts";
 import { VerAnalisis } from "../clone/Analisis.tsx";
 import "../clone/clone.css";
 import { useAccion, useSeguir } from "../v1/seguir.ts";

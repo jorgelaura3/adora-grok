@@ -47,7 +47,7 @@ function Uno({ c, g, n, angulo }: { c: C; g: GuionProyecto; n: number; angulo: s
   }
   return (
     <section className="panel v2-guion" aria-labelledby={id} aria-busy={!!parte && !parte.error}>
-      <h3 id={id}>{n > 0 && `${n}. `}{guion.titulo}</h3>
+      <h3 id={id} tabIndex={-1} data-parte={`guiones.${g.id}`}>{n > 0 && `${n}. `}{guion.titulo}</h3>
       <p className="muted">Ángulo: {angulo}. {guion.escenas.length} escenas{segundos(guion)}.</p>
       {parte && !parte.error && <><p role="status">Aplicando tu cambio…</p><progress max={1} value={parte.progreso} aria-label={`Cambio en ${guion.titulo}`} /></>}
       {parte?.error && <p className="error">El último cambio no salió. {parte.error}</p>}
@@ -82,9 +82,9 @@ function Uno({ c, g, n, angulo }: { c: C; g: GuionProyecto; n: number; angulo: s
           ) : (
             <div className="row">
               {/* Con un paso anterior cambiado, el servidor no acepta ajustes hasta escribirlo otra vez o aprobarlo. */}
-              {paso.estado !== "desactualizado" ? <button type="button" aria-label={`Pedir un ajuste al guion${cual}`} onClick={() => bor.poner(claveNota, "")}>Pedir un ajuste</button>
+              {paso.estado !== "desactualizado" ? <button type="button" data-editar={claveNota} aria-label={`Pedir un ajuste al guion${cual}`} onClick={() => bor.poner(claveNota, "")}>Pedir un ajuste</button>
                 : nota !== undefined && <button type="button" onClick={() => bor.poner(claveNota, undefined)}>Descartar la nota sin enviar</button>}
-              <button type="button" aria-label={`Editar el texto del guion${cual}`} onClick={() => bor.poner<Edicion>(claveEd, { base: g.version, guion })}>Editar el texto</button>
+              <button type="button" data-editar={claveEd} aria-label={`Editar el texto del guion${cual}`} onClick={() => bor.poner<Edicion>(claveEd, { base: g.version, guion })}>Editar el texto</button>
             </div>
           ))}
         </>

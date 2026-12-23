@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import type { VistaProyecto } from "../../server/v2/projects/tipos.ts";
 import type { Catalogo, Formato } from "../../shared/catalog.ts";
-import { api } from "../api.ts";
+import { api } from "./campos.ts";
 import { useAccion } from "../v1/seguir.ts";
 import { SelectorMotor } from "../engines/SelectorMotor.tsx";
 import { mensaje } from "../v1/ideas.ts";
