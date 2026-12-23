@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { grupoDe } from "../src/server/v2/avatar/servicio.ts";
-import { FORMATOS_PERSONAS, planear, type FormatoPersonas } from "../src/server/v2/production/plan.ts";
+import { maxHabla } from "../src/server/v2/production/personas.ts";
+import { asignarLetras, FORMATOS_PERSONAS, planear, type FormatoPersonas } from "../src/server/v2/production/plan.ts";
 import type { EstimacionProyecto, VistaProduccion } from "../src/server/v2/production/tipos.ts";
 import { repartirVoz } from "../src/server/v2/production/trabajos.ts";
 import type { Motor, PedidoImagen, PedidoMotor, PedidoVideo } from "../src/shared/engine.ts";
@@ -141,6 +142,35 @@ describe("plan", () => {
     const [a, b] = repartirVoz(["Hola qué tal estás", "Muy bien gracias hoy"], onda);
     expect(a!.fin).toBeCloseTo(3.1);
     expect(b).toMatchObject({ inicio: a!.fin, fin: 5.75 });
+  });
+  it("una pausa no sirve para dos cortes", () => {
+    const tramos = repartirVoz(["Compra hoy la tuya", "Ya", "Licuamás"], { duracion: 5, habla: { inicio: 0.2, fin: 4.8 }, silencios: [{ inicio: 3.1, fin: 3.3 }] });
+    const cortes = tramos.slice(1).map((t) => t.inicio);
+    expect(cortes).toContain(3.2);
+    expect(cortes[1]! - cortes[0]!).toBeGreaterThan(0.2);
+    expect(tramos.map((t) => t.fin)).toEqual([...cortes, 5]);
+  });
+  it("ninguna frase pasa del clip más largo: la que no cabe se parte en una pausa", () => {
+    const guion = guionDe("ugc-con-producto");
+    const larga = "Yo salía cada mañana sin desayunar y llegaba cansada al trabajo. Hasta que una amiga me contó cómo se prepara un batido en medio minuto, sin cables.";
+    guion.escenas[1]!.voz = larga;
+    for (const formato of FORMATOS_PERSONAS) for (const maxHabla of [undefined, 6]) {
+      const p = planear({ formato, guion, conFotos: true, vozFija: false, maxHabla });
+      expect(Math.max(...p.visuales.map((v) => v.segundos!))).toBeLessThanOrEqual(maxHabla ?? 8);
+      expect(p.guion.escenas.map((e) => e.voz).join(" ")).toBe(guion.escenas.map((e) => e.voz).join(" "));
+    }
+    const p = planear({ formato: "ugc-con-producto", guion, conFotos: true, vozFija: false });
+    expect(p.guion.escenas.map((e) => e.numero)).toEqual([1, 2, 5, 3, 4]);
+    expect(p.guion.escenas[1]!.voz).toMatch(/trabajo\.$/);
+    expect(p.visuales.find((v) => v.numero === 5)!.nombre).toBe("Escena 2, parte 2");
+    expect(["", "x", "2", "99", "6", "7.9"].map(maxHabla)).toEqual([8, 8, 8, 8, 6, 7]);
+  });
+  it("cada nombre tiene una letra en todos los guiones, y solo cambia si dos que conversan la comparten", () => {
+    const con = (...n: string[]) => { const g = guionDe("podcast"); g.escenas.forEach((e, i) => { e.hablante = n[i % n.length]!; }); return g; };
+    expect(asignarLetras([con("Ana", "Luis"), con("Luis", "Ana"), con("Eva", "Luis")]).letras).toEqual({ Ana: "A", Luis: "B", Eva: "A" });
+    expect(asignarLetras([con("Luis", "Ana")], { Ana: "A", Luis: "B" }).letras).toEqual({ Ana: "A", Luis: "B" });
+    expect(asignarLetras([con("Ana", "Eva")], { Ana: "A", Eva: "A" })).toEqual({ letras: { Ana: "A", Eva: "B" } });
+    expect(asignarLetras([con("Ana", "Luis"), con("Eva", "Luis"), con("Ana", "Eva")]).choque).toEqual(["Ana", "Eva"]);
   });
 });
 
@@ -327,4 +357,183 @@ it("cancelar detiene todo y se puede continuar; un reinicio no repite lo termina
   const { videos: [v] } = await b.terminar(id);
   expect(v).toMatchObject({ estado: "listo", versiones: [{ nombre: "Voz original" }] });
   expect(b.de("image")).toEqual([]);
+}, 60_000);
+
+it("con varios guiones, cada nombre conserva su cara y su voz, y el paso dice qué letra es", async () => {
+  const s = await abrir();
+  const uno = guionDe("podcast", "Uno"), dos = guionDe("podcast", "Dos");
+  dos.escenas.forEach((e, i) => { e.hablante = i % 2 ? "Ana" : "Luis"; });
+  const id = await s.conGuiones("podcast", { guiones: [uno, dos] });
+  const papeles = async () => (await s.pedir(`${id}/personas`)).cuerpo.personas;
+  expect(await papeles()).toEqual([{ etiqueta: "A", nombres: ["Ana"] }, { etiqueta: "B", nombres: ["Luis"] }]);
+  await s.conPersonas(id, [await s.persona("Ana"), await s.persona("Luis")]);
+  await s.producir(id);
+  await s.terminar(id);
+  const quien = new Map([uno, dos].flatMap((g) => g.escenas.map((e) => [`${g.titulo} ${e.voz}`, e.hablante === "Ana" ? "A" : "B"])));
+  const habladas = s.de("video").filter((p) => p.speech);
+  expect(habladas).toHaveLength(8);
+  for (const p of habladas) {
+    const titulo = /MOVIMIENTO:.*?(Uno|Dos), escena/.exec(p.prompt)![1];
+    const linea = [...quien.keys()].find((k) => k.startsWith(titulo!) && p.speech!.text.startsWith(k.slice(4)))!;
+    expect([linea, p.speech!.speaker]).toEqual([linea, quien.get(linea)]);
+  }
+
+  // Aunque ahora empiece Luis, nadie cambia de letra.
+  s.proyectos.guardar(id, "guiones", (a, version) => ({ guiones: a!.guiones.map((g) => ({ ...g, version, guion: dos })) }));
+  await s.aprobar(id, "guiones");
+  await s.aprobar(id, "avatar");
+  expect((await papeles()).map((x: any) => x.nombres)).toEqual([["Ana"], ["Luis"]]);
+  expect(s.proyectos.leer(id, "avatar")!.nombres).toEqual({ Ana: "A", Luis: "B" });
+}, 60_000);
+
+it("solo se filma otra vez lo que cambió", async () => {
+  const s = await abrir();
+  const id = await s.listo("ugc-sin-producto", [await s.persona("Rosa")]);
+  await s.producir(id);
+  let v = (await s.terminar(id)).videos[0]!;
+  const seguir = async (desde: string[]) => {
+    for (const paso of desde) await s.aprobar(id, paso);
+    s.espia.pedidos.length = 0;
+    const antes = v;
+    await s.producir(id);
+    v = (await s.terminar(id)).videos[0]!;
+    expect([v.estado, v.error, s.estado(id, "produccion").estado]).toEqual(["listo", null, "listo"]);
+    return { pedidos: s.espia.pedidos.map((p) => p.kind), antes };
+  };
+  const guion = (cambiar: (g: Guion) => void) => s.proyectos.guardar(id, "guiones", (a, version) => ({
+    guiones: a!.guiones.map((g) => { const nuevo = structuredClone(g.guion); cambiar(nuevo); return { ...g, version, guion: nuevo }; }),
+  }));
+
+  guion((g) => { g.copy.titulo = "Otro texto"; });
+  let r = await seguir(["guiones", "avatar"]);
+  expect([r.pedidos, v.versiones[0]!.key]).toEqual([[], r.antes.versiones[0]!.key]);
+
+  guion((g) => { g.cierre.titular = "Otro titular"; });
+  r = await seguir(["guiones", "avatar"]);
+  expect(r.pedidos).toEqual([]);
+  expect(v.versiones[0]!.key).not.toBe(r.antes.versiones[0]!.key);
+  // Y si se deshace, vuelve el montaje que ya estaba hecho.
+  guion((g) => { g.cierre.titular = "Licuamás"; });
+  r = await seguir(["guiones", "avatar"]);
+  expect([r.pedidos, v.versiones]).toMatchObject([[], [{ nombre: "Voz original" }]]);
+
+  guion((g) => { g.escenas[0]!.voz = "¿Otra vez sin tiempo para desayunar?"; });
+  r = await seguir(["guiones", "avatar"]);
+  expect(r.pedidos).toEqual(["video"]);
+  expect(v.escenas.map((e, i) => e.clipKey === r.antes.escenas[i]!.clipKey)).toEqual([false, true, true, true]);
+  expect(v.escenas.map((e) => e.imagenKey)).toEqual(r.antes.escenas.map((e) => e.imagenKey));
+
+  const datos = structuredClone(s.proyectos.proyecto(id).datos);
+  s.proyectos.editar(id, "datos", { version: s.estado(id, "datos").version, cambio: { ...datos, opciones: { modoVoz: "fija" } } });
+  r = await seguir(["datos", "estrategia", "angulos", "guiones", "avatar"]);
+  expect(new Set(r.pedidos)).toEqual(new Set(["voice"]));
+  expect(v.versiones.map((x) => x.nombre)).toEqual(["Voz original", "Voz fija"]);
+  expect(v.versiones[0]!.key).toBe(r.antes.versiones[0]!.key);
+
+  // Una escena que viene de otra producción también se puede rehacer sola, aquí y en la que se filmó después.
+  for (const [numero, que, pedidos] of [[1, "imagen", ["image", "text", "video"]], [2, "clip", ["video"]]] as const) {
+    s.espia.pedidos.length = 0;
+    expect((await s.pedir(`${id}/produccion/g1/escenas/${numero}/rehacer`, { que })).status).toBe(202);
+    v = (await s.terminar(id)).videos[0]!;
+    expect([v.estado, s.espia.pedidos.map((p) => p.kind)]).toEqual(["listo", pedidos]);
+  }
+}, 90_000);
+
+it("en la voz en off, cambiar una frase graba y filma solo esa escena", async () => {
+  const s = await abrir();
+  const id = await s.listo("voz-en-off", [await s.persona("Rosa")]);
+  await s.producir(id);
+  const antes = (await s.terminar(id)).videos[0]!;
+  s.proyectos.guardar(id, "guiones", (a, version) => ({ guiones: a!.guiones.map((g) => ({ ...g, version, guion: { ...g.guion, escenas: g.guion.escenas.map((e) => (e.numero === 2 ? { ...e, voz: "A mí también me pasaba." } : e)) } })) }));
+  await s.aprobar(id, "guiones");
+  await s.aprobar(id, "avatar");
+  s.espia.pedidos.length = 0;
+  await s.producir(id);
+  const v = (await s.terminar(id)).videos[0]!;
+  expect([v.estado, s.espia.pedidos.map((p) => [p.kind, p.kind === "voice" && p.prompt])]).toEqual(["listo", [["voice", "A mí también me pasaba."], ["video", false]]]);
+  expect(v.escenas.map((e, i) => e.clipKey === antes.escenas[i]!.clipKey)).toEqual([true, false, true, true]);
+}, 60_000);
+
+it("un cambio cancelado se termina al pedirlo otra vez, con el mismo clip", async () => {
+  const s = await abrir();
+  const id = await s.listo("ugc-sin-producto", [await s.persona("Rosa")]);
+  await s.producir(id);
+  const viejo = (await s.terminar(id)).videos[0]!;
+  // Como Grok Bot, que no anula lo ya enviado: se retoma.
+  delete s.ctx.engines.list().find((m) => m.id === "espia")!.cancel;
+  const rehacer = () => s.pedir(`${id}/produccion/g1/escenas/1/rehacer`, { que: "clip" });
+  s.espia.pedidos.length = 0;
+  s.espia.retener = (p) => p.kind === "video";
+  await rehacer();
+  await expect.poll(() => s.de("video").length, { timeout: 10_000 }).toBe(1);
+  await s.pedir(`${id}/produccion/cancelar`, {});
+  expect((await s.terminar(id)).videos[0]).toMatchObject({ estado: "cancelado", versiones: viejo.versiones });
+
+  s.espia.retener = () => false;
+  expect((await rehacer()).status).toBe(202);
+  const v = (await s.terminar(id)).videos[0]!;
+  expect([v.estado, s.espia.pedidos.length]).toEqual(["listo", 1]);
+  expect(v.versiones[0]!.key).not.toBe(viejo.versiones[0]!.key);
+}, 60_000);
+
+it("cancelar la producción no toca el ajuste de un guion", async () => {
+  const s = await abrir();
+  const id = await s.listo("ugc-sin-producto", [await s.persona("Rosa")]);
+  s.espia.retener = () => true;
+  await s.producir(id);
+  s.proyectos.volver(id, "guiones");
+  const { version } = s.proyectos.leer(id, "guiones")!.guiones[0]!;
+  expect((await s.pedir(`${id}/guiones/g1/ajustar`, { nota: "Más corto", version })).cuerpo.error).toBeUndefined();
+  await s.pedir(`${id}/produccion/cancelar`, {});
+  const abiertos = s.ctx.queue.group(id).filter((t) => t.status === "pendiente" || t.status === "corriendo");
+  expect(abiertos.map((t) => t.type)).toEqual(["proyecto.ajuste"]);
+  s.espia.retener = () => false;
+  await s.terminar(id);
+  expect(s.estado(id, "guiones").error).toBeNull();
+}, 30_000);
+
+it("un clip hablado al que le faltan palabras se pide otra vez diciendo por qué, y nunca se entrega", async () => {
+  const s = await abrir();
+  const guion = guionDe("ugc-con-producto");
+  guion.escenas[0]!.voz = "Yo salía cada mañana sin desayunar, llegaba cansada al trabajo y no rendía nada.";
+  const id = await s.listo("ugc-con-producto", [await s.persona("Rosa")], { guiones: [guion] });
+  // El motor entrega menos segundos de los pedidos, con la voz sonando hasta el corte.
+  let cortos = 1;
+  const motor = s.ctx.engines.list().find((m) => m.id === "espia")!;
+  const { start } = motor;
+  motor.start = async (p, signal) => {
+    const corta = p.kind === "video" && p.speech?.text.startsWith("Yo salía") && cortos-- > 0;
+    const r = await start(corta ? { ...p, seconds: 4 } : p, signal);
+    if (corta) s.espia.pedidos[s.espia.pedidos.length - 1] = p;
+    return r;
+  };
+  await s.producir(id);
+  let v = (await s.terminar(id)).videos[0]!;
+  expect([v.estado, v.versiones[0]!.avisos]).toEqual(["listo", []]);
+  const suyos = s.de("video").filter((p) => p.speech?.text.startsWith("Yo salía"));
+  expect(suyos.map((p) => /CORRIGE[^]*Faltan palabras: el clip dura 4\.0 s/.test(p.prompt))).toEqual([false, true]);
+
+  cortos = Infinity;
+  s.espia.pedidos.length = 0;
+  await s.pedir(`${id}/produccion/g1/escenas/1/rehacer`, { que: "clip" });
+  const antes = v.versiones;
+  v = (await s.terminar(id)).videos[0]!;
+  expect([v.estado, v.versiones, s.espia.pedidos.length]).toEqual(["fallido", antes, 3]);
+  expect(v.error).toContain("Faltan palabras");
+}, 60_000);
+
+it("el máximo estimado cubre una narración que hay que pedir por partes", async () => {
+  const s = await abrir();
+  const motor = s.ctx.engines.list().find((m) => m.id === "espia")!;
+  const { poll } = motor;
+  motor.poll = async (x, p) => {
+    const r = await poll(x, p);
+    return p.kind === "voice" && r.status === "done" ? { ...r, result: { ...r.result, words: undefined } } : r;
+  };
+  const id = await s.listo("ugc-sin-producto", [await s.persona("Rosa")], { opciones: { modoVoz: "fija" } });
+  const e = ((await s.pedir(`${id}/produccion/estimacion`)).cuerpo as EstimacionProyecto).videos[0]!.estimacion!;
+  await s.producir(id);
+  await s.terminar(id);
+  expect(s.de("voice")).toHaveLength(6);
+  expect(e.maximo).toBe(s.espia.pedidos.length + 2 * e.imagenes * s.ctx.services.maxCorreccionesImagen!);
 }, 60_000);

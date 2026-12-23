@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Modulo } from "../../contracts.ts";
-import { crearPersonas, NuevaPersona, pasoAvatar } from "./avatar.ts";
+import { crearPersonas, NuevaPersona, papeles, pasoAvatar } from "./avatar.ts";
 import { crearProduccion } from "./paso.ts";
 import { crearProductorPersonas } from "./personas.ts";
 
@@ -18,6 +18,7 @@ export default {
     servicio.registrar(crearProductorPersonas(ctx));
     const crearPersona = crearPersonas(ctx);
 
+    app.get("/api/proyectos/:id/personas", (c) => c.json({ personas: papeles(ctx, c.req.param("id")) }));
     app.post("/api/proyectos/:id/personas", async (c) => c.json(await crearPersona(c.req.param("id"), NuevaPersona.parse(await c.req.json())), 202));
     const BASE = "/api/proyectos/:id/produccion";
     app.get(BASE, (c) => c.json(servicio.ver(c.req.param("id"))));

@@ -20,6 +20,8 @@ export interface Toma {
   cuadros: number[];
 }
 export interface PlanVideo {
+  /** El guion que se filma: el mismo, con las frases largas partidas en dos escenas. */
+  guion: Guion;
   aspecto: Aspecto;
   /** Los que pasan del número de escenas son tomas de apoyo. */
   visuales: (EscenaVisual & { quien?: Quien; nombre?: string })[];
@@ -30,8 +32,8 @@ export interface PlanVideo {
   narrado: boolean;
 }
 
-/** Un clip más largo suele llegar recortado, y con él la frase. */
-const MAX_HABLA = 10;
+/** Un clip más largo puede llegar recortado, y con él la frase. */
+export const MAX_HABLA = 8;
 const SEGUNDOS_MUDA = 3;
 const SEGUNDOS_REACCION = 5;
 
@@ -43,14 +45,67 @@ const turno = <T>(lista: T[], i: number) => lista[i % lista.length]!;
 
 export const hablantes = (g: Guion) => [...new Set(g.escenas.filter((e) => seDice(e.voz)).map((e) => e.hablante.trim()))];
 
-interface Datos { formato: FormatoPersonas; guion: Guion; conFotos: boolean; grabacion?: string; vozFija: boolean }
+export type Letras = Record<string, Quien>;
+/**
+ * Una letra por nombre para todos los guiones: la misma persona no cambia de cara ni de voz entre videos.
+ * `previas` manda mientras no ponga a dos que conversan con la misma letra. `choque` son dos nombres que no se pueden separar.
+ */
+export function asignarLetras(guiones: Guion[], previas: Letras = {}): { letras: Letras; choque?: [string, string] } {
+  const intento = (base: Letras) => {
+    const letras = { ...base };
+    let choque: [string, string] | undefined;
+    for (const g of guiones) {
+      const [a, b] = hablantes(g);
+      if (a === undefined) continue;
+      if (b === undefined) { letras[a] ??= "A"; continue; }
+      letras[a] ??= letras[b] === "A" ? "B" : "A";
+      letras[b] ??= letras[a] === "A" ? "B" : "A";
+      if (letras[a] === letras[b]) choque ??= [a, b];
+    }
+    return { letras, ...(choque && { choque }) };
+  };
+  const r = intento(previas);
+  return r.choque ? intento({}) : r;
+}
 
-export function planear(d: Datos): PlanVideo {
-  const { formato, guion: { escenas, cierre }, vozFija } = d;
+/** Parte las frases que no caben en un clip, mejor al final de una oración o en una coma. Lo que se agrega se numera después de la última escena. */
+function partirLargas(guion: Guion, max: number) {
+  let siguiente = Math.max(...guion.escenas.map((e) => e.numero));
+  const nombres = new Map<number, string>();
+  const partir = (t: string): string[] => {
+    if (duracion(t) <= max) return [t];
+    const w = t.trim().split(/\s+/);
+    const costo = (i: number) => Math.abs(i - w.length / 2) + w.length * (/[.!?…]["”»)]*$/.test(w[i - 1]!) ? 0 : /[,;:]$/.test(w[i - 1]!) ? 0.15 : 0.4);
+    const [corte] = w.map((_, i) => i).filter((i) => i && seDice(w.slice(0, i).join(" ")) && seDice(w.slice(i).join(" "))).sort((a, b) => costo(a) - costo(b));
+    return corte ? [...partir(w.slice(0, corte).join(" ")), ...partir(w.slice(corte).join(" "))] : [t];
+  };
+  const escenas = guion.escenas.flatMap((e) => partir(e.voz).map((voz, i) => {
+    if (!i) return { ...e, voz };
+    nombres.set(++siguiente, `Escena ${e.numero}, parte ${i + 1}`);
+    return { ...e, voz, numero: siguiente };
+  }));
+  return { guion: { ...guion, escenas }, nombres };
+}
+
+interface Datos {
+  formato: FormatoPersonas; guion: Guion; conFotos: boolean; grabacion?: string; vozFija: boolean;
+  /** Las del proyecto; sin ellas, por orden de aparición. */
+  letras?: Letras;
+  /** Segundos del clip hablado más largo. */
+  maxHabla?: number;
+}
+
+export function planear(datos: Datos): PlanVideo {
+  const { guion, nombres: partidas } = partirLargas(datos.guion, datos.maxHabla ?? MAX_HABLA);
+  const d = { ...datos, guion };
+  const { formato, vozFija } = d;
+  const { escenas, cierre } = guion;
   const dos = formato === "podcast" || formato === "dualcast" || formato === "sketch";
   const narrado = formato === "voz-en-off";
   const nombres = hablantes(d.guion);
-  const quienDe = (e: Escena): Quien => (dos && nombres.indexOf(e.hablante.trim()) === 1 ? "B" : "A");
+  const letras = d.letras ?? asignarLetras([guion]).letras;
+  const letraDe = (nombre: string): Quien => (dos ? letras[nombre] ?? "A" : "A");
+  const quienDe = (e: Escena) => letraDe(e.hablante.trim());
   const hablas = narrado ? [] : repartirHabla(d, quienDe);
   const visuales: PlanVideo["visuales"] = [];
   const tomas: Toma[] = [];
@@ -61,22 +116,23 @@ export function planear(d: Datos): PlanVideo {
   const agregar = (v: PlanVideo["visuales"][number], clave?: string) => {
     const imagenDe = clave === undefined ? undefined : claves.get(clave);
     if (clave !== undefined && imagenDe === undefined) claves.set(clave, v.numero);
-    visuales.push({ ...v, ...(imagenDe !== undefined && { imagenDe }) });
+    const nombre = v.nombre ?? partidas.get(v.numero);
+    visuales.push({ ...v, ...(nombre && { nombre }), ...(imagenDe !== undefined && { imagenDe }) });
     return v.numero;
   };
   const conHabla = (h: Habla) => ({ quien: h.quien, segundos: duracion(h.tramos.map((t) => t.texto).join(" ")) });
-  const mudo = (e: Escena) => (seDice(e.voz) ? duracion(e.voz) : Math.max(SEGUNDOS_MUDA, (e.fin ?? 0) - (e.inicio ?? 0)));
+  const mudo = (e: Escena) => (seDice(e.voz) ? duracion(e.voz) : Math.max(SEGUNDOS_MUDA, Math.round(((e.fin ?? 0) - (e.inicio ?? 0)) * 10) / 10));
   /** El guion llama a las personas por su nombre y las imágenes, por su letra. */
   const lee = (e: Escena) => texto(frase(e.queSeVe), nombres.slice(0, dos ? 2 : 1).filter((n) => n && e.queSeVe.includes(n))
-    .map((n) => `«${n}» es la persona ${dos && nombres.indexOf(n) === 1 ? "B" : "A"}.`).join(" "));
+    .map((n) => `«${n}» es la persona ${letraDe(n)}.`).join(" "));
 
-  let camaras = 0, acciones = 0;
+  // Lugares y encuadres salen del orden de la escena: cambiar una frase no mueve los de las demás.
   const lugar = (i: number) => (!d.grabacion || d.grabacion === "automatico" || d.grabacion === "dinamico" ? `Si no se dijo dónde ocurre, es en ${turno(LUGARES, i)}.`
     : d.grabacion === "un-lugar" ? `Si no se dijo dónde ocurre, es en ${LUGARES[0]}, igual que las demás escenas.` : "");
   const moda = formato === "moda";
   const accion = (e: Escena, i: number, planos: string[]) => agregar({
     numero: e.numero, objetivo: e.objetivo, segundos: mudo(e), personas: ["A"],
-    queSeVe: texto(lee(e), "La persona A actúa sin hablar ni mirar a cámara.", moda && "Viste las prendas de las fotos.", `Encuadre: ${turno(planos, acciones++)}.`, lugar(i)),
+    queSeVe: texto(lee(e), "La persona A actúa sin hablar ni mirar a cámara.", moda && "Viste las prendas de las fotos.", `Encuadre: ${turno(planos, i)}.`, lugar(i)),
   });
 
   /** Producto en la mano de quien habla: necesita su propia imagen. Las demás comparten la del decorado. */
@@ -114,7 +170,7 @@ export function planear(d: Datos): PlanVideo {
       if (!h || primera) agregar({
         numero: h?.numero ?? ++siguiente, nombre: h ? `Persona hablando, desde la escena ${e.numero}` : `Persona en la escena ${e.numero}`, objetivo: e.objetivo, personas: ["A"], quien: "A",
         ...(h ? conHabla(h) : { segundos: mudo(e) }),
-        queSeVe: texto(`La persona A, centrada y con los hombros a la vista, ${h ? "habla a cámara" : "mira a cámara y asiente en silencio"}.`, `Encuadre: ${turno(CAMARA, camaras++)}.`, `Está en ${turno(LUGARES, d.grabacion === "un-lugar" ? 0 : camaras - 1)}.`),
+        queSeVe: texto(`La persona A, centrada y con los hombros a la vista, ${h ? "habla a cámara" : "mira a cámara y asiente en silencio"}.`, `Encuadre: ${turno(CAMARA, i >> 1)}.`, `Está en ${turno(LUGARES, d.grabacion === "un-lugar" ? 0 : i >> 1)}.`),
       });
       cuadros = [e.numero, h?.numero ?? siguiente];
     } else if (formato === "podcast") {
@@ -134,7 +190,7 @@ export function planear(d: Datos): PlanVideo {
       const ensena = e.objetivo === "producto" || e.objetivo === "resultado" || e.objetivo === "oferta";
       agregar({
         numero: e.numero, objetivo: e.objetivo, personas: ["A"], ...conHabla(propia),
-        queSeVe: texto(lee(e), "La persona A está en cuadro y habla a cámara.", formato === "ugc-con-producto" && ensena && "Tiene el producto en la mano.", moda && "Viste las prendas de las fotos.", `Encuadre: ${turno(moda ? CAMARA_MODA : CAMARA, camaras++)}.`, lugar(i)),
+        queSeVe: texto(lee(e), "La persona A está en cuadro y habla a cámara.", formato === "ugc-con-producto" && ensena && "Tiene el producto en la mano.", moda && "Viste las prendas de las fotos.", `Encuadre: ${turno(moda ? CAMARA_MODA : CAMARA, i)}.`, lugar(i)),
       });
     } else accion(e, i, moda ? ACCION_MODA : ACCION);
     tomas.push({ numero: e.numero, segundos: mudo(e), cuadros });
@@ -149,7 +205,7 @@ export function planear(d: Datos): PlanVideo {
       ...(seDice(cierre.voz) && (vozFija || narrado || cierreAparte) && quien === (dichas.length ? quienDe(dichas.at(-1)!) : "A") ? [{ id: CIERRE, texto: cierre.voz }] : []),
     ],
   }));
-  return { aspecto: formato === "pantalla-dividida" ? "1:1" : "9:16", visuales, hablas, tomas, narraciones: partes.filter((n) => n.partes.length), narrado };
+  return { guion, aspecto: formato === "pantalla-dividida" ? "1:1" : "9:16", visuales, hablas, tomas, narraciones: partes.filter((n) => n.partes.length), narrado };
 }
 
 const rincon = (q: Quien, cerca: boolean) =>
@@ -160,9 +216,9 @@ const CORTES: Partial<Record<FormatoPersonas, Escena["objetivo"][]>> = {
   "ugc-con-producto": ["producto", "resultado"], "ugc-sin-producto": ["problema", "resultado"], moda: ["producto", "resultado"],
 };
 
-function repartirHabla({ formato, guion: { escenas, cierre } }: Datos, quienDe: (e: Escena) => Quien): Habla[] {
+function repartirHabla({ formato, guion: { escenas, cierre }, maxHabla = MAX_HABLA }: Datos, quienDe: (e: Escena) => Quien): Habla[] {
   const hablas: Habla[] = [];
-  const cabe = (h: Habla, t: string) => duracion([...h.tramos.map((x) => x.texto), t].join(" ")) <= MAX_HABLA;
+  const cabe = (h: Habla, t: string) => duracion([...h.tramos.map((x) => x.texto), t].join(" ")) <= maxHabla;
   escenas.forEach((e, i) => {
     if (!seDice(e.voz)) return;
     const h = hablas.at(-1);

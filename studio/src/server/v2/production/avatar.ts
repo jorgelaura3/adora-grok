@@ -4,8 +4,9 @@ import { VOCES } from "../../../shared/schemas.ts";
 import type { Ctx } from "../../contracts.ts";
 import type { PedidoAvatar } from "../avatar/tipos.ts";
 import { error } from "../projects/errores.ts";
-import { ORDEN, type DefinicionPaso, type VistaProyecto } from "../projects/tipos.ts";
-import type { AvatarProyecto, PersonaProyecto } from "./tipos.ts";
+import { ORDEN, type DefinicionPaso, type Proyecto, type VistaProyecto } from "../projects/tipos.ts";
+import { asignarLetras, hablantes } from "./plan.ts";
+import type { AvatarProyecto, PapelProyecto, PersonaProyecto } from "./tipos.ts";
 
 const Etiqueta = z.enum(["A", "B"], "Usa A o B");
 const Voz = z.enum(VOCES, "Voz no válida");
@@ -16,10 +17,30 @@ const VOZ_INICIAL = { A: "cercano", B: "alegre" } as const;
 /** Lo demás son los datos de la persona; marca, público y país salen de la ficha. */
 export const NuevaPersona = z.looseObject({ etiqueta: Etiqueta.default("A"), voz: Voz.optional() });
 
+/** Qué letra es cada nombre de los guiones. Los que ya tenían letra la conservan, aunque el guion cambie de orden. */
+function nombresDe(ctx: Ctx, p: Proyecto, antes: AvatarProyecto | null): NonNullable<AvatarProyecto["nombres"]> {
+  const guiones = (p.leer("guiones")?.guiones ?? []).map((g) => g.guion);
+  if (ctx.services.catalogo.formato(p.datos.formato).personas > 1) return asignarLetras(guiones, antes?.nombres).letras;
+  return Object.fromEntries(guiones.flatMap(hablantes).map((n) => [n, "A"]));
+}
+
+/** Los papeles del proyecto, con quién los hace si ya se eligió. */
+export function papeles(ctx: Ctx, id: string): PapelProyecto[] {
+  const p = ctx.services.proyectos.proyecto(id);
+  const { avatar, personas } = ctx.services.catalogo.formato(p.datos.formato);
+  if (!avatar) throw error(404, "Este proyecto no tiene ese paso");
+  const antes = p.leer("avatar"), nombres = nombresDe(ctx, p, antes);
+  const vivos = new Set((p.leer("guiones")?.guiones ?? []).flatMap((g) => hablantes(g.guion)));
+  return (["A", "B"] as const).slice(0, personas).map((etiqueta) => {
+    const elegida = antes?.personas.find((x) => x.etiqueta === etiqueta);
+    return { etiqueta, nombres: Object.keys(nombres).filter((n) => vivos.has(n) && nombres[n] === etiqueta), ...(elegida && { avatarId: elegida.avatarId, voz: elegida.voz }) };
+  });
+}
+
 const poner = (antes: AvatarProyecto | null, p: Omit<PersonaProyecto, "voz"> & { voz?: PersonaProyecto["voz"] }): AvatarProyecto => {
   const previa = antes?.personas.find((x) => x.etiqueta === p.etiqueta);
   const persona = { etiqueta: p.etiqueta, avatarId: p.avatarId, voz: p.voz ?? previa?.voz ?? VOZ_INICIAL[p.etiqueta] };
-  return { personas: [...(antes?.personas ?? []).filter((x) => x !== previa), persona].sort((a, b) => a.etiqueta.localeCompare(b.etiqueta)) };
+  return { ...antes, personas: [...(antes?.personas ?? []).filter((x) => x !== previa), persona].sort((a, b) => a.etiqueta.localeCompare(b.etiqueta)) };
 };
 
 export function pasoAvatar(ctx: Ctx): DefinicionPaso<"avatar"> {
@@ -34,8 +55,9 @@ export function pasoAvatar(ctx: Ctx): DefinicionPaso<"avatar"> {
       if (max === 1 && personas.some((x) => x.etiqueta === "B")) throw error(400, "En este formato sale una sola persona.");
       if (new Set(personas.map((x) => x.avatarId)).size < personas.length) throw error(400, "Elige dos personas distintas.");
       for (const x of personas) avatares.obtener(x.avatarId);
-      return personas.reduce<AvatarProyecto>((r, x) => poner(r, { ...x, voz: x.voz ?? antes?.personas.find((y) => y.etiqueta === x.etiqueta)?.voz }), { personas: [] });
+      return personas.reduce<AvatarProyecto>((r, x) => poner(r, { ...x, voz: x.voz ?? antes?.personas.find((y) => y.etiqueta === x.etiqueta)?.voz }), { personas: [], nombres: nombresDe(ctx, p, antes) });
     },
+    alAprobar: (p, datos) => ({ ...datos, nombres: nombresDe(ctx, p, datos) }),
     revisar(p, { personas }) {
       const n = catalogo.formato(p.datos.formato).personas;
       return {
@@ -66,7 +88,7 @@ export function crearPersonas(ctx: Ctx) {
     try {
       const { marca, queVende, publico, pais } = p.datos.brief;
       const nueva = await avatares.crear({ ...datos, etiqueta, marca, queVende, publico, pais, motor: p.motor } as z.input<typeof PedidoAvatar>);
-      return proyectos.guardar(id, "avatar", (antes) => poner(antes, { etiqueta, avatarId: nueva.id, voz }));
+      return proyectos.guardar(id, "avatar", (antes) => ({ ...poner(antes, { etiqueta, avatarId: nueva.id, voz }), nombres: nombresDe(ctx, proyectos.proyecto(id), antes) }));
     } finally { creando.delete(clave); }
   };
 }
