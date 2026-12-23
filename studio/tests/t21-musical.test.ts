@@ -16,6 +16,10 @@ import type { VistaVideo } from "../src/server/v1/tipos.ts";
 import type { Motor, PedidoMotor, PedidoMusica, ResultadoMotor, TipoMotor } from "../src/shared/engine.ts";
 import type { Palabra } from "../src/shared/schemas.ts";
 import { appDePrueba } from "./helpers.ts";
+import { TAREA_REVISION } from "../src/server/review/imagen.ts";
+
+/** Las revisiones de imagen también son pedidos de texto; no cuentan como guiones. */
+const esRevision = (p: { kind: string; prompt: string }) => p.kind === "text" && p.prompt.startsWith(TAREA_REVISION);
 
 const suma = (ns: number[]) => ns.reduce((a, b) => a + b, 0);
 const texto = (ws: { text: string }[]) => ws.map((w) => w.text).join(" ");
@@ -153,7 +157,7 @@ function motorCantor() {
     retener: (_: PedidoMotor): boolean => false,
     escala: 1,
     cambiar: (r: ResultadoMotor): ResultadoMotor => r,
-    cuenta: (kind: TipoMotor) => m.pedidos.filter((p) => p.kind === kind).length,
+    cuenta: (kind: TipoMotor) => m.pedidos.filter((p) => p.kind === kind && !esRevision(p)).length,
     musica: () => m.pedidos.find((p): p is PedidoMusica => p.kind === "music")!,
     async abrir(dir?: string) {
       const app = await appDePrueba(env, dir);
@@ -284,7 +288,7 @@ describe("la canción no se repite sin motivo", () => {
     const v = await terminar(app, id);
     expect(v.estado).toBe("completado");
     expect(v.videoKey).not.toBe(antes.videoKey);
-    expect(m.pedidos.map((p) => p.kind)).toEqual(["image", "video"]);
+    expect(m.pedidos.filter((p) => !esRevision(p)).map((p) => p.kind)).toEqual(["image", "video"]);
     expect(montajes[1]!.cancion).toEqual(montajes[0]!.cancion);
     expect(montajes[1]!.escenas.map((e) => e.seconds)).toEqual(montajes[0]!.escenas.map((e) => e.seconds));
   });
