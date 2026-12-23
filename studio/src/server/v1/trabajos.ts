@@ -255,7 +255,7 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla) {
         ...(foto ? { fotoKey: foto } : { fondoKey: clips.at(-1)!.keyImagen }),
         ...(cierre && (cancion ? { seconds: cierre.seconds } : { vozKey: cierre.key })),
       },
-      musicaKey: musicaKey ?? undefined, cancion: cancion && { key: cancion.key, seconds: cancion.seconds, fundido: cancion.fundido }, salida: lienzo(ctx),
+      musicaKey: musicaKey ?? undefined, cancion: cancion && { key: cancion.key, seconds: cancion.seconds, fundido: cancion.fundido }, estilo: pedido.item.estilo, salida: lienzo(ctx),
     }, { signal, onProgress: progress });
     signal.throwIfAborted();
     if (!posteriores().some((t) => t.status === "listo")) tabla.guardarVideo(p.videoId, r.key, avisosAlDia(p.videoId, p.escenas));
