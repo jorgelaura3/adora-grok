@@ -4,6 +4,7 @@ import { AssetKey, MAX_VIDEOS_POR_PEDIDO, type ItemCarrito, type PedidoV1 } from
 import type { Ctx } from "../contracts.ts";
 import type { Tabla } from "./tabla.ts";
 import { TIPO_GUION, type CargaGuion, type FilaVideo, type VistaVideo } from "./tipos.ts";
+import { TIPO_CANCION } from "../music/module.ts";
 import { encolarMontaje } from "./trabajos.ts";
 import { actuales, estadoDe, ver } from "./vista.ts";
 
@@ -38,15 +39,20 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
   async function comprobar({ brief, carrito, motor }: PedidoV1) {
     const total = separar(carrito).length;
     if (total > MAX_VIDEOS_POR_PEDIDO) throw error(400, `Un pedido admite hasta ${MAX_VIDEOS_POR_PEDIDO} videos y este tiene ${total}. Divídelo en varios pedidos.`);
+    const cantadas = new Set<string>();
     for (const item of carrito) {
       let tematica;
       try { tematica = ctx.services.catalogo.tematica(item.tematica); } catch (e) { throw error(400, (e as Error).message); }
-      if (tematica.tipoEscena === "cancion") throw error(400, `«${tematica.nombre}» necesita una canción y todavía no está disponible. Elige otra temática.`);
+      if (tematica.tipoEscena === "cancion") {
+        cantadas.add(item.tematica);
+        try { ctx.services.canciones.comprobar(motor); } catch (e) { throw error(400, `«${tematica.nombre}» necesita una canción. ${(e as Error).message}`); }
+      }
       if (tematica.grupo === "referencia" && !item.referencia) throw error(400, "Primero sube el anuncio que quieres usar de referencia.");
       if (item.referencia && !(await existe(item.referencia))) throw error(400, "No se encontró el análisis del anuncio de referencia.");
     }
     for (const foto of brief.fotosProducto) if (!(await existe(foto))) throw error(400, "No se encontró una de las fotos del producto. Súbela otra vez.");
-    for (const kind of ["text", "voice", "image", "video"] as const)
+    const narrados = carrito.some((i) => !cantadas.has(i.tematica));
+    for (const kind of ["text", ...(narrados ? ["voice" as const] : []), "image", "video"] as const)
       try { ctx.engines.resolve(kind, motor); } catch (e) { throw error(400, (e as Error).message); }
   }
 
@@ -108,12 +114,16 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
       const v = buscar(id);
       const a = actuales(ctx, id);
       const { estado } = estadoDe(v, a);
-      if (estado === "fallido" || estado === "cancelado")
+      if (estado === "fallido" || estado === "cancelado") {
+        // Reintentar es también la forma de volver a probar un motor que respondió que no canta.
+        const esCancion = ctx.services.catalogo.tematica(v.pedido.item.tematica).tipoEscena === "cancion";
+        if (esCancion && !a.porEtapa.voz.some((t) => t.type === TIPO_CANCION && t.status === "listo")) ctx.services.canciones.permitir(v.pedido.motor);
         tabla.atomico(() => {
           tabla.reanudar(id);
           // En el orden de las etapas: lo que depende de otro paso revive con él.
           for (const t of Object.values(a.porEtapa).flat()) ctx.queue.retry(t.id);
         });
+      }
       return verId(id);
     },
     rehacerEscena(id, numero, que) {
