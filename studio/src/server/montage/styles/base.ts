@@ -2,8 +2,21 @@
 import { texto, type Peso } from "../dibujo.ts";
 
 /** Palabra ya colocada, en píxeles del video; `y` es la línea base. */
-export interface PalabraColocada { texto: string; x: number; y: number; ancho: number }
+export interface PalabraColocada {
+  texto: string; x: number; y: number; ancho: number;
+  /** Solo en los estilos con `clave`: su propio tamaño, su fila y si es la palabra grande. */
+  tam?: number; fila?: number; clave?: boolean;
+}
 export interface BloqueColocado { palabras: PalabraColocada[]; tam: number }
+
+/** En qué punto va lo que se dibuja. */
+export interface Momento {
+  /** De 0 a 1 durante los primeros `entrada` cuadros de cada palabra; después, 1. */
+  avance: number;
+  /** Lugar de la escena en el video, de 0 a 1. */
+  escena: number;
+  lienzo: { ancho: number; alto: number };
+}
 
 export interface Estilo {
   nombre: string;
@@ -12,6 +25,7 @@ export interface Estilo {
     /** Letras por bloque a partir de las que conviene cortar. */
     maxLetras: number;
     mayusculas: boolean;
+    minusculas?: boolean;
     peso: Peso;
     /** Tamaño de letra y ancho máximo, como fracción del ancho del video. */
     tam: number;
@@ -19,9 +33,19 @@ export interface Estilo {
     interlinea: number;
     /** Franja donde se dibuja, como fracción del alto. El texto va centrado en ella y nada se dibuja fuera. */
     franja: { desde: number; hasta: number };
-    /** SVG del bloque cuando suena la palabra número `activa`. */
-    dibujar(bloque: BloqueColocado, activa: number): string;
+    /** Pone la palabra más importante de cada bloque en su propia línea y con este tamaño; el resto usa `tam` y `peso`. */
+    clave?: { tam: number; peso: Peso };
+    /** Sin ella, centrado. */
+    alinear?: "izquierda";
+    /** Mantiene juntos la moneda y su número. */
+    juntarPrecios?: boolean;
+    /** Cuadros de animación al empezar cada palabra. Cada uno es otra imagen por dibujar. */
+    entrada?: number;
+    /** SVG del bloque cuando suena la palabra número `activa`. Lo que quede fuera de la franja no se ve. */
+    dibujar(bloque: BloqueColocado, activa: number, momento: Momento): string;
   };
+  /** Filtros de FFmpeg para la imagen de cada escena: movimiento, corte y color. No tocan la tarjeta final. */
+  imagen?(escena: { indice: number; cuadros: number; fps: number }): string;
   tarjeta: {
     fondo: [string, string];
     /** Luz detrás del producto cuando no hay imagen de fondo. */

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Palabra } from "../../shared/schemas.ts";
 import { ESPACIO, guardarPng, limpiar, medirTexto } from "./dibujo.ts";
 import type { Lienzo } from "./ffmpeg.ts";
-import type { BloqueColocado, Estilo } from "./styles/base.ts";
+import type { BloqueColocado, Estilo, PalabraColocada } from "./styles/base.ts";
 
 export interface Bloque { palabras: Palabra[]; desde: number; hasta: number }
 
@@ -47,9 +47,21 @@ function sanear(palabras: Palabra[], duracion: number): Palabra[] {
 /** Palabras que piden la siguiente: mejor no terminar un bloque en ellas. */
 const ENLACE = /^(a|al|con|de|del|el|en|es|la|las|lo|los|mi|más|muy|no|o|para|por|que|se|si|sin|su|sus|te|tu|tus|un|una|y)$/i;
 
+const MONEDA = /^[¿¡(“]*(S\/\.?|[A-Z]{0,3}\$|Bs\.?|Q|Gs\.?|€|£|₡|₲|USD|MXN|COP|PEN|CLP|ARS|BOB|PYG|CRC|GTQ|EUR)$/;
+/** «S/» y «99» son una sola palabra: por separado no dicen nada. */
+function juntarPrecios(ps: Palabra[]): Palabra[] {
+  const r: Palabra[] = [];
+  for (const p of ps) {
+    const u = r.at(-1);
+    if (u && MONEDA.test(u.text) && /^\d/.test(p.text)) r[r.length - 1] = { text: `${u.text} ${p.text}`, start: u.start, end: p.end };
+    else r.push(p);
+  }
+  return r;
+}
+
 /** Corta en bloques de 2 a `maxPalabras` palabras, prefiriendo los signos, las pausas y los bloques cortos. */
 export function agrupar(entrada: Palabra[], duracion: number, estilo: Estilo["subtitulos"]): Bloque[] {
-  const ps = sanear(entrada, duracion);
+  const sanas = sanear(entrada, duracion), ps = estilo.juntarPrecios ? juntarPrecios(sanas) : sanas;
   const n = ps.length;
   const costo = [0, ...Array<number>(n).fill(Infinity)], previo = Array<number>(n + 1).fill(0);
   for (let j = 1; j <= n; j++) for (let k = 1; k <= Math.min(estilo.maxPalabras, j); k++) {
@@ -69,9 +81,46 @@ export function agrupar(entrada: Palabra[], duracion: number, estilo: Estilo["su
   });
 }
 
+/** La palabra que más dice: primero las cifras, después la más larga. */
+export function elegirClave(textos: string[]): number {
+  const valor = (t: string) => (/\d/.test(t) ? 100 : ENLACE.test(t) ? 0 : 1) + t.replace(/[^\p{L}\p{N}]/gu, "").length;
+  return textos.reduce((mejor, t, i) => (valor(t) > valor(textos[mejor]!) ? i : mejor), 0);
+}
+
+/** Lo que va antes de la palabra clave, la clave y lo que va después: una fila cada cosa. */
+function colocarConClave(ts: string[], k: number, estilo: Estilo["subtitulos"], { ancho, alto }: Lienzo): BloqueColocado {
+  const clave = estilo.clave!, util = ancho * estilo.ancho;
+  const anchoDe = (t: string, esClave: boolean) => medirTexto(t, 1, esClave ? clave.peso : estilo.peso);
+  const grande = Math.min(ancho * clave.tam, util / anchoDe(ts[k]!, true));
+  const filas = [[0, k], [k, k + 1], [k + 1, ts.length]].filter(([a, b]) => a! < b!).map(([desde, hasta]) => {
+    const esClave = desde === k, anchos = ts.slice(desde, hasta).map((t) => anchoDe(t, esClave));
+    const total = anchos.reduce((s, x) => s + x, 0) + ESPACIO * (anchos.length - 1);
+    return { desde: desde!, esClave, anchos, total, tam: esClave ? grande : Math.min(ancho * estilo.tam, util / total, grande * 0.8) };
+  });
+  const franja = (estilo.franja.hasta - estilo.franja.desde) * alto;
+  const usado = filas.reduce((s, f) => s + f.tam, 0) * estilo.interlinea;
+  // Se deja aire arriba y abajo para los adornos.
+  const escala = Math.min(1, (franja * 0.88) / usado);
+  let y = ((estilo.franja.desde + estilo.franja.hasta) / 2) * alto - (usado * escala) / 2;
+  const palabras = filas.flatMap((f, fila) => {
+    const tam = f.tam * escala, base = y + (tam * estilo.interlinea) / 2 + tam * 0.35;
+    y += tam * estilo.interlinea;
+    let x = estilo.alinear ? (ancho - util) / 2 : (ancho - f.total * tam) / 2;
+    return f.anchos.map((a, i): PalabraColocada => {
+      const p = { texto: ts[f.desde + i]!, x, y: base, ancho: a * tam, tam, fila, clave: f.esClave };
+      x += p.ancho + ESPACIO * tam;
+      return p;
+    });
+  });
+  return { palabras, tam: grande * escala };
+}
+
 /** Coloca el bloque en una o dos líneas y reduce la letra si alguna no cabe. */
 export function colocar(textos: string[], estilo: Estilo["subtitulos"], { ancho, alto }: Lienzo): BloqueColocado {
-  const ts = estilo.mayusculas ? textos.map((t) => t.toLocaleUpperCase("es")) : textos;
+  const ts = estilo.mayusculas ? textos.map((t) => t.toLocaleUpperCase("es"))
+    // Las cifras y las siglas de moneda se quedan como están.
+    : estilo.minusculas ? textos.map((t) => (/[\d/$]/.test(t) ? t : t.toLocaleLowerCase("es"))) : textos;
+  if (estilo.clave) return colocarConClave(ts, elegirClave(textos), estilo, { ancho, alto });
   const a = ts.map((t) => medirTexto(t, 1, estilo.peso));
   const linea = (i: number, j: number) => a.slice(i, j).reduce((s, x) => s + x, 0) + ESPACIO * (j - i - 1);
   // El contorno también ocupa sitio.
@@ -100,10 +149,12 @@ export function colocar(textos: string[], estilo: Estilo["subtitulos"], { ancho,
 
 /**
  * Dibuja los subtítulos de una escena como una secuencia de PNG, uno por cuadro. Los cuadros iguales
- * son enlaces al mismo archivo: solo se dibuja una imagen por palabra. Devuelve null si no hay texto.
+ * son enlaces al mismo archivo: solo se dibuja una imagen por palabra, más las de su entrada. Devuelve null si no hay texto.
  */
 export async function dibujarSubtitulos(o: {
   dir: string; bloques: Bloque[]; cuadros: number; fps: number; lienzo: Lienzo; estilo: Estilo["subtitulos"]; signal?: AbortSignal;
+  /** Lugar de la escena en el video, de 0 a 1. */
+  escena?: number;
 }): Promise<{ patron: string; y: number } | null> {
   if (!o.bloques.length) return null;
   const { ancho, alto } = o.lienzo, par = (n: number) => 2 * Math.round(n / 2);
@@ -119,9 +170,13 @@ export async function dibujarSubtitulos(o: {
       const desde = Math.round((i ? p.start : bloque.desde) * o.fps);
       const hasta = Math.min(o.cuadros, Math.round((bloque.palabras[i + 1]?.start ?? bloque.hasta) * o.fps));
       if (hasta <= desde) continue;
-      const nombre = `s${b}-${i}.png`;
-      await guardar(nombre, o.estilo.dibujar(puesto, i));
-      porCuadro.fill(nombre, desde, hasta);
+      const entrada = Math.min(o.estilo.entrada ?? 0, hasta - desde - 1);
+      for (let k = 0; k <= entrada; k++) {
+        o.signal?.throwIfAborted();
+        const nombre = `s${b}-${i}-${k}.png`, avance = k === entrada ? 1 : (k + 1) / (o.estilo.entrada! + 1);
+        await guardar(nombre, o.estilo.dibujar(puesto, i, { avance, escena: o.escena ?? 0, lienzo: o.lienzo }));
+        porCuadro.fill(nombre, desde + k, hasta);
+      }
     }
   }
   await Promise.all(porCuadro.map((n, i) => symlink(n, join(o.dir, `c${String(i).padStart(5, "0")}.png`))));

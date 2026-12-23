@@ -143,13 +143,14 @@ export function crearMontaje(storage: () => Almacen): Montaje {
             .filter((w) => w.start < dura);
           const subtitulos = p.e.franja ? { ...estilo.subtitulos, franja: p.e.franja } : estilo.subtitulos;
           const subs = entrada.subtitulos === false ? null : await dibujarSubtitulos({
-            dir: carpeta, bloques: agrupar(palabras, dura, subtitulos), cuadros: cuadros[i]!, fps: FPS, lienzo, estilo: subtitulos, signal,
+            dir: carpeta, bloques: agrupar(palabras, dura, subtitulos), cuadros: cuadros[i]!, fps: FPS, lienzo, estilo: subtitulos, signal, escena: partes.length > 1 ? i / (partes.length - 1) : 0,
           });
           // Un clip sin matriz de color declarada se lee según la costumbre: 709 en HD, 601 por debajo.
           const { matriz, alto } = p.m.video!;
           const color = !matriz || matriz === "unknown" ? `setparams=colorspace=${alto >= 720 ? "bt709" : "smpte170m"},` : "";
           const base = `[0:v:0]setpts=(PTS-STARTPTS)/${p.velocidad},fps=${FPS},${color}scale=${lienzo.ancho}:${lienzo.alto}:force_original_aspect_ratio=increase:out_color_matrix=bt709:out_range=tv,`
-            + `crop=${lienzo.ancho}:${lienzo.alto},setsar=1,format=yuv420p,tpad=stop=-1:stop_mode=clone`;
+            + `crop=${lienzo.ancho}:${lienzo.alto},setsar=1,format=yuv420p,tpad=stop=-1:stop_mode=clone`
+            + (estilo.imagen ? `,${estilo.imagen({ indice: i, cuadros: cuadros[i]!, fps: FPS })},setsar=1,format=yuv420p` : "");
           const grafo = subs
             ? `${base}[v];[1:v]scale=out_color_matrix=bt709:out_range=tv,format=yuva420p[s];[v][s]overlay=0:${subs.y}:eof_action=pass,${BT709}[o]`
             : `${base},${BT709}[o]`;
