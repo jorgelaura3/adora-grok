@@ -1,0 +1,49 @@
+import type { Catalogo } from "../../shared/catalog.ts";
+import { clipsDe, elegidas, lineas, MAX, segundos, totalVideos, type Paso } from "./borrador.ts";
+import { MensajeError, type PropsPaso } from "./campos.tsx";
+
+export const cuenta = (n: number) => `${n} ${n === 1 ? "video" : "videos"}`;
+
+export function PasoResumen({ b, cambiar, errores, cat, ir }: PropsPaso & { cat: Catalogo; ir(p: Paso): void }) {
+  const ls = lineas(b, cat);
+  const total = totalVideos(ls);
+  const poner = (id: string, n: number) => cambiar((a) => ({ cantidades: { ...a.cantidades, [id]: n } }));
+  const datos: [string, string][] = [
+    ["Marca", b.marca], ["Vendes", b.queVende], ["Público", b.publico], ["Oferta", b.oferta],
+    ["Precio", b.precio && `${b.precio}${b.mostrarPrecio ? ", se muestra en el video" : ", no se muestra"}`],
+    ["País", cat.paises.find((p) => p.id === b.pais)?.nombre ?? ""], ["Lleva a", cat.destinos.find((d) => d.id === b.destino)?.nombre ?? ""],
+    ["Voz", cat.voces.find((v) => v.id === b.voz)?.nombre ?? ""], ["Guion", b.modo === "propio" ? "Tu texto" : "Lo escribe la IA"],
+  ];
+  return (
+    <>
+      <p className="v1-total" role="status">Vas a crear <strong>{cuenta(total)}</strong>.</p>
+      {elegidas(b, cat).map((t) => (
+        <section key={t.id} className="panel v1-tema" aria-labelledby={`tema-${t.id}`}>
+          <h3 id={`tema-${t.id}`}>{t.nombre}</h3>
+          <p className="muted">{b.modo === "propio" ? `${clipsDe(b, t)} escenas, según tu texto` : `Unos ${segundos(clipsDe(b, t))} segundos, ${clipsDe(b, t)} escenas`}</p>
+          <ul>
+            {ls.filter((l) => l.tematica.id === t.id).map((l) => {
+              const nombre = l.angulo ? l.angulo.nombre || l.angulo.gancho : "Con tu guion";
+              return (
+                <li key={l.id} data-fuera={!l.cantidad || undefined}>
+                  <span>{nombre}</span>
+                  <span className="v1-cantidad" role="group" aria-label={`Cantidad de «${nombre}» en ${t.nombre}`}>
+                    <button type="button" aria-label="Uno menos" disabled={!l.cantidad} onClick={() => poner(l.id, l.cantidad - 1)}>−</button>
+                    <output>{l.cantidad}</output>
+                    <button type="button" aria-label="Uno más" disabled={l.cantidad >= MAX.porLinea} onClick={() => poner(l.id, l.cantidad + 1)}>+</button>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+      <MensajeError id="carrito" texto={errores.carrito} />
+      <section className="panel v1-tema" aria-labelledby="datos-titulo">
+        <div className="v1-cabeza"><h3 id="datos-titulo">Tu negocio</h3><button type="button" onClick={() => ir("negocio")}>Corregir datos</button></div>
+        <dl className="v1-ficha">{datos.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+        {b.fotos.length > 0 && <ul className="v1-fotos">{b.fotos.map((f) => <li key={f.key}><img src={`/api/files/${f.key}`} alt={`Foto ${f.nombre}`} /></li>)}</ul>}
+      </section>
+    </>
+  );
+}
