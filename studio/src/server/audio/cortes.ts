@@ -13,7 +13,9 @@ export function cortesPorPalabras(partes: string[], palabras: Palabra[], onda: O
   const cortes = partes.slice(0, -1).map((p) => {
     n += palabrasDe(p).length;
     const a = palabras[n - 1]!.end, b = palabras[n]!.start;
-    const cerca = onda.silencios.filter((s) => s.inicio <= b + 0.3 && s.fin >= a - 0.3).sort((x, y) => largo(y) - largo(x))[0];
+    const comun = (s: Tramo) => Math.min(s.fin, b) - Math.max(s.inicio, a);
+    // Manda la pausa que cae entre las dos palabras (la de más parte común), no la más larga de los alrededores.
+    const cerca = onda.silencios.filter((s) => comun(s) >= -0.3).sort((x, y) => comun(y) - comun(x))[0];
     if (!cerca) sinPausa++;
     return cerca ? medio(cerca) : (a + b) / 2;
   });
