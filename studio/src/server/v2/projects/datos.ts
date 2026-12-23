@@ -1,0 +1,35 @@
+// Paso «datos»: lo que la persona cuenta de su negocio y el video que quiere.
+import type { Ctx } from "../../contracts.ts";
+import { error } from "./errores.ts";
+import { EntradaDatos, ORDEN, type DatosProyecto, type DefinicionPaso } from "./tipos.ts";
+
+export function prepararDatos(ctx: Ctx, entrada: unknown): DatosProyecto {
+  const d = EntradaDatos.parse(entrada);
+  const { catalogo } = ctx.services;
+  try {
+    const f = catalogo.formato(d.formato);
+    const [min, max] = f.duracion;
+    const duracion = d.duracion ?? Math.round((min + max) / 2);
+    if (duracion < min || duracion > max) throw new Error(`«${f.nombre}» dura entre ${min} y ${max} segundos.`);
+    for (const [grupo, id] of Object.entries(d.opciones)) {
+      if (!f.opciones.includes(grupo as any)) throw new Error(`«${f.nombre}» no usa la opción «${grupo}».`);
+      catalogo.opcion(grupo as any, id);
+    }
+    return { ...d, duracion };
+  } catch (e) { throw error(400, (e as Error).message); }
+}
+
+export const pasoDatos = (ctx: Ctx): DefinicionPaso<"datos"> => ({
+  id: "datos", nombre: "Datos", orden: ORDEN.datos,
+  editar: (_p, _antes, cambio) => prepararDatos(ctx, cambio),
+  async revisar(_p, { formato, brief, video }) {
+    const { archivo } = ctx.services.catalogo.formato(formato);
+    const keys = archivo?.tipo === "video" ? (video ? [video] : []) : brief.fotosProducto;
+    const faltan: string[] = [];
+    if (archivo && keys.length < archivo.min) faltan.push(`Falta: ${archivo.etiqueta.toLowerCase()}.`);
+    if (archivo && keys.length > archivo.max) faltan.push(`Sobran archivos: este formato admite hasta ${archivo.max}.`);
+    for (const k of new Set([...brief.fotosProducto, ...(video ? [video] : [])]))
+      if (!(await ctx.storage.head(k))) faltan.push("No se encontró uno de los archivos. Súbelo otra vez.");
+    return { faltan: [...new Set(faltan)] };
+  },
+});
