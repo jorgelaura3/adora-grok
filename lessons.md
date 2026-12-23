@@ -1,0 +1,133 @@
+# Lecciones
+
+Una entrada por fallo corregido, para no repetirlo. Léelas antes de tocar la parte que nombran.
+
+Cada entrada dice qué se vio (`Symptom`), por qué pasó (`Root cause`), qué lo evita (`Rule`) y qué prueba lo vigila (`Enforced by`). Sin una prueba o regla que la vigile, no se añade.
+
+Empiezan en L36 porque se escribieron primero en otro repositorio; se conserva el número porque los issues ya lo citan. La siguiente es L57. Nunca incluyas claves ni datos personales.
+
+## L36 — An ignore rule for generated files also hid source data (#5)
+- Symptom: the catalog tests passed locally and failed in CI with `ENOENT` on four JSON files that were never committed.
+- Root cause: `.gitignore` listed `data` with no leading slash, meant for the runtime folder. Git matched every folder with that name, including the catalog's source data, and nothing warned about it.
+- Rule: anchor ignore rules for generated folders with a leading slash, and read `git status --ignored` when adding a folder of data files.
+- Enforced by: `studio/tests/t05-catalogo.test.ts`, which reads the real data files and runs in this repo's CI
+
+## L37 — A retry due between two clock reads was never run (#4)
+- Symptom: found in review: under load, about 4 in 1,000 retries stayed pending after they were due, until something else woke the queue.
+- Root cause: the scheduler read the clock once for "what can run now" and again for "when is the next one". A retry due between the two reads was in neither answer, so no timer was set.
+- Rule: read the clock once per scheduling pass and use that value in every query of the pass. Test it with a clock that advances on each read.
+- Enforced by: `studio/tests/t04-cola.test.ts`
+
+## L38 — A slow webhook reply made the same job run twice (#7)
+- Symptom: found in review: when the bot took over 10 seconds to answer the webhook, or the server stopped while sending, the job was sent again and the first result was ignored.
+- Root cause: the external id was saved only after the reply, and a reply timeout was treated as "not received".
+- Rule: once a request that starts costly work may have reached the other side, treat a missing reply as accepted, keep its id and look for the result. Resend only when the connection was never made or the reply was an error.
+- Enforced by: `studio/tests/t07-grokbot.test.ts`
+
+## L39 — A generated voice that did not say the script was accepted (#10)
+- Symptom: found in review: an audio with an added introduction, or a refusal read aloud in place of a scene, was marked as finished.
+- Root cause: when the returned words contradicted the script, the code dropped only the timings and filled them in from the script, so the mismatch was hidden.
+- Rule: when generated output carries evidence that it is wrong, reject the output. Never replace the evidence with the expected value.
+- Enforced by: `studio/tests/t10-audio.test.ts`
+
+## L40 — The model's own proposal counted as a source of facts (#11)
+- Symptom: found in review: an invented claim ("Baja 17 kilos") in a proposed angle reached the script with no warning.
+- Root cause: the check for invented figures compared the script with every input, and one of the inputs was text the model itself had written earlier.
+- Rule: a check for invented facts trusts only what the person typed. Earlier model output is never evidence.
+- Enforced by: `studio/tests/t11-guion.test.ts`
+
+## L41 — A storage failure threw away a finished generation (#12)
+- Symptom: found in review: one failed read from storage discarded a good clip and paid for another.
+- Root cause: any error while checking a delivered file was treated as "the file is bad", which forgets its id.
+- Rule: give "the output is invalid" its own error type. Only that type discards finished work; every other error resumes it.
+- Enforced by: `studio/tests/t12-escenas.test.ts`
+
+## L42 — The final video lost its sound after the first scene (#13)
+- Symptom: found in review: some videos with music kept the picture to the end, but the audio stopped after about 4 of 32 seconds. The tests passed.
+- Root cause: ffmpeg's `amix` can emit frames with no timestamp when its first input ends, and the next filter then cut the audio. The tests measured the file's length, not the length of the audio.
+- Rule: check each stream of a finished media file, not only the file, and refuse to deliver it when they differ. Reset timestamps after mixing.
+- Enforced by: `studio/tests/t13-montaje.test.ts`
+
+## L43 — A lost reply made the person order and pay twice (#15)
+- Symptom: found in review: when the reply to "Crear" was lost, or the page reloaded meanwhile, the app said the order had failed. Trying again produced everything twice.
+- Root cause: the order had no identity of its own, so the server could not tell a retry from a new order.
+- Rule: a request that starts costly work carries an id created by the client and kept until the answer arrives. The server returns the existing result for an id it already knows.
+- Enforced by: `studio/tests/t15-v1.test.ts`
+
+## L44 — The model's score and its decision contradicted each other (#14)
+- Symptom: found in review: an image scored 1 with the decision "approve" went on to be animated, and one scored 9.5 with "repeat" was generated again three times.
+- Root cause: the answer had two fields for the same judgement, and the code trusted the decision without comparing it with the score.
+- Rule: ask a model for the evidence only, and derive the decision in code from one rule.
+- Enforced by: `studio/tests/t14-revisor.test.ts`
+
+## L45 — A failed check let everything through (#18)
+- Symptom: when scoring the proposed people failed, they were still offered, although that step was also the only check that they were adults.
+- Root cause: the step was treated as optional ranking, so its failure only added a notice. Its second purpose was written down nowhere.
+- Rule: when a step is also a required check, its failure blocks the result. Say so in its name or in a test.
+- Enforced by: `studio/tests/t18-avatar.test.ts`
+
+## L46 — Denying a claim made the app treat it as true (#17)
+- Symptom: found in review: after the person wrote "the cup is not unbreakable", a script saying "your cup is unbreakable" was approved with no warning.
+- Root cause: every word the person typed was added to the known facts, without looking at whether it was affirmed or denied.
+- Rule: user text is not evidence of a fact by itself. Keep confirmed and denied claims apart, and test both.
+- Enforced by: `studio/tests/t17-proyectos.test.ts`
+
+## L47 — Any "unsupported" answer turned a feature off for a day (#21)
+- Symptom: found in review: the engine answered that it could not make a song of exactly 22 seconds, and every musical order was then blocked for 24 hours.
+- Root cause: one error prefix covers both "I cannot do this at all" and "I cannot do this exact request", and the code always read it as the first.
+- Rule: disable a feature for everyone only on evidence that the ability itself is missing. When the reason is unclear, fail that one request.
+- Enforced by: `studio/tests/t21-musical.test.ts`
+
+## L48 — The copy check rejected ordinary sales phrases (#20)
+- Symptom: found in review: 12 of 20 everyday phrases shared by two ads, such as "last units available", were treated as copied, and the video failed after spending its runs.
+- Root cause: the check was tested only with copied sentences, never with normal text that two ads share by chance.
+- Rule: test a detector that can block work with both lists, what it must catch and what it must let through. Block only on clear cases and warn on the rest.
+- Enforced by: `studio/tests/t20-clonar.test.ts`
+
+## L49 — The cost shown on screen was lower than the real one (#19)
+- Symptom: found in review: the edit form announced 1 or 2 engine runs, but an earlier unfinished change was applied too and 5 were spent.
+- Root cause: the screen estimated the cost with its own rules, separate from the server code that decides what to run.
+- Rule: compute a cost estimate with the same code that does the work, for example a dry run that is rolled back, and test it against what was really requested.
+- Enforced by: `studio/tests/t19-videos.test.ts`
+
+## L50 — A paid result was bought again when its download failed (#8)
+- Symptom: found in review: when the finished file could not be downloaded or did not validate, the job retried from the start and paid for up to three generations.
+- Root cause: every failure was treated as retryable, without separating "the provider never made it" from "it was made and paid, but we could not use it".
+- Rule: once a paid provider reports success, retry only the read, and end with the provider's request id if it still fails. Test it by counting the create requests.
+- Enforced by: `studio/tests/t08-fal.test.ts`, `studio/tests/t09-replicate.test.ts`
+
+## L51 — The same person got another face in the next script (#22)
+- Symptom: found in review: with several scripts in one project, a speaker could appear with the face and voice of another person.
+- Root cause: speaker letters were assigned per script, in order of appearance, while faces and voices were stored per letter for the whole project.
+- Rule: assign an identity key at the same scope where its data is stored, and test it with two scripts whose people appear in a different order.
+- Enforced by: `studio/tests/t22-produccion.test.ts`
+
+## L52 — A screen recording that ended on a still image hung the render (#23)
+- Symptom: found in review: FFmpeg used all the CPU for minutes and never finished, holding one of the two job slots.
+- Root cause: phones write no frames while the screen is still, so a trimmed part had no frames and the filter that holds the last frame waited forever for one.
+- Rule: convert user recordings to a constant frame rate, holding the last frame, before trimming them, and give every FFmpeg call a time limit. Test with a video track shorter than its file.
+- Enforced by: `studio/tests/t23-graficos.test.ts`
+
+## L53 — The same input gave two results depending on when it was sent (#22)
+- Symptom: found in review: one reference video produced a 20 s or a 29 s script, depending on whether the project was created before or after its analysis finished.
+- Root cause: a value derived from slow background work was fixed at creation, with a default when that work was not ready.
+- Rule: derive such a value at the step that needs it, once its source is ready, and store whether the person chose it. Test both orders.
+- Enforced by: `studio/tests/t22b-trend.test.ts`
+
+## L54 — Capital letters lost their accents in one caption style (#24)
+- Symptom: found in review: the "Bloques" style drew "MAÑANA" and "PINGÜINO" without the tilde and the dots.
+- Root cause: the box that reveals the text was sized for plain capitals, and accents on capitals rise above that height.
+- Rule: size text boxes and clips for accented capitals (Ñ, Ü, Ó), and test by comparing the pixels of the accented and plain word.
+- Enforced by: `studio/tests/t24-estilos.test.ts`
+
+## L55 — A paid engine was completed by the mock one (#26)
+- Symptom: found in review: with the example settings, a paid engine charged for images and clips while the text and voice came from the simulated engine.
+- Root cause: the fallback for missing capabilities used the default engine without checking that the default was only for tests.
+- Rule: a test double never fills in for a real service: fail before spending and name what is missing. Test the fallback with the example settings.
+- Enforced by: `studio/tests/t26-motor-costo.test.ts`
+
+## L56 — An unsaved draft blocked a project forever (#25)
+- Symptom: found in review: after another tab regenerated a step, a draft kept in the browser for an item that no longer existed disabled the approve button, even after a reload.
+- Root cause: any stored draft counted as pending work, without checking that its item was still on the page.
+- Rule: match stored drafts against the current items on every load, and drop orphans with a notice. Test with two tabs.
+- Enforced by: `studio/e2e/t25-paso-a-paso.spec.ts`
