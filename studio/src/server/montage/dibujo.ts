@@ -31,6 +31,10 @@ export async function guardarPng(ruta: string, ancho: number, alto: number, vist
   await writeFile(ruta, img.asPng());
 }
 
+/** Los puntos de la imagen, en RGBA y sin comprimir: para enviar muchos cuadros a FFmpeg. */
+export const dibujarPuntos = async (ancho: number, alto: number, vista: string, cuerpo: string): Promise<Uint8Array> =>
+  (await renderAsync(svg(ancho, alto, vista, cuerpo), { font })).pixels;
+
 const anchos = new Map<string, number>();
 const tinta = (t: string, peso: Peso) =>
   new Resvg(svg(9999, 200, "0 0 9999 200", texto(t, 0, 100, 100, peso)), { font }).getBBox()?.width ?? 0;

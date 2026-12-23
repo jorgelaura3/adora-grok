@@ -20,6 +20,8 @@ export interface EscenaMontaje {
   seconds?: number;
   /** Conserva el sonido del clip (personas que hablan). */
   usarAudioClip?: boolean;
+  /** Mueve los subtítulos de esta escena, como fracción del alto. Sin ella, la franja del estilo. */
+  franja?: { desde: number; hasta: number };
 }
 export interface TarjetaMontaje extends TextosTarjeta { fotoKey?: string; fondoKey?: string; vozKey?: string; /** Duración cuando no hay voz. */ seconds?: number }
 /** Es el sonido de todo el video: suena desde el inicio hasta `seconds` y se apaga en los últimos `fundido` segundos. */
@@ -139,8 +141,9 @@ export function crearMontaje(storage: () => Almacen): Montaje {
           const words = p.e.words?.map((w) => ({ text: w.text, start: w.start / ritmo, end: w.end / ritmo })) ?? [];
           const palabras = (tiemposValidos(words, fuente) ? words : repartirTexto(p.e.texto || words.map((w) => w.text).join(" "), fuente))
             .filter((w) => w.start < dura);
+          const subtitulos = p.e.franja ? { ...estilo.subtitulos, franja: p.e.franja } : estilo.subtitulos;
           const subs = entrada.subtitulos === false ? null : await dibujarSubtitulos({
-            dir: carpeta, bloques: agrupar(palabras, dura, estilo.subtitulos), cuadros: cuadros[i]!, fps: FPS, lienzo, estilo: estilo.subtitulos, signal,
+            dir: carpeta, bloques: agrupar(palabras, dura, subtitulos), cuadros: cuadros[i]!, fps: FPS, lienzo, estilo: subtitulos, signal,
           });
           // Un clip sin matriz de color declarada se lee según la costumbre: 709 en HD, 601 por debajo.
           const { matriz, alto } = p.m.video!;
