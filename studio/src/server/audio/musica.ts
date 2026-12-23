@@ -32,14 +32,18 @@ function enCarpeta(dir: string) {
 
 export function crearMusica(ctx: Ctx, dir = CARPETA_MUSICA) {
   const subidas = ctx.db.prepare("SELECT key AS id, nombre FROM musica ORDER BY nombre");
-  const existe = async (key: string) => (tipoPorClave(key).startsWith("audio/") ? await ctx.storage.head(key) : null);
+  const registrada = ctx.db.prepare("SELECT 1 FROM musica WHERE key = ?");
+  /** La extensión no basta: un archivo que FFmpeg no lee haría fallar el montaje. */
+  const suena = async (key: string) =>
+    tipoPorClave(key).startsWith("audio/") && !!(await ctx.storage.head(key))
+      && !!(await analizar(await ctx.storage.local(key)).catch(() => null))?.habla;
   return {
     listar: (): Pista[] => [
       ...enCarpeta(dir).map(({ id, nombre }) => ({ id, nombre, origen: "carpeta" as const })),
       ...(subidas.all() as { id: string; nombre: string }[]).map((s) => ({ ...s, origen: "subida" as const })),
     ],
     async agregar({ key, nombre }: z.infer<typeof NuevaPista>): Promise<Pista | null> {
-      if (!(await existe(key))) return null;
+      if (!(await suena(key))) return null;
       ctx.db.prepare("INSERT INTO musica (key, nombre) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET nombre = excluded.nombre").run(key, nombre);
       return { id: key, nombre, origen: "subida" };
     },
@@ -47,8 +51,8 @@ export function crearMusica(ctx: Ctx, dir = CARPETA_MUSICA) {
       if (!id) return null;
       const pista = enCarpeta(dir).find((p) => p.id === id);
       if (!pista) {
-        if (await existe(id)) return id;
-        throw new ErrorDefinitivo(`No existe la música «${id}».`);
+        if (registrada.get(id) || await suena(id)) return id;
+        throw new ErrorDefinitivo(`La música «${id}» no existe o no se puede leer.`);
       }
       // Con R2 el archivo debe estar en el almacén; la huella evita subirlo dos veces.
       const datos = await readFile(pista.ruta);

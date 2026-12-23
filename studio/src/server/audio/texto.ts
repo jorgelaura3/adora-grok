@@ -3,7 +3,7 @@ import type { Palabra } from "../../shared/schemas.ts";
 
 const plano = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 /** Solo letras y números, para comparar lo escrito con lo que dice el motor. */
-const letras = (s: string) => plano(s).replace(/[^\p{L}\p{N}]/gu, "");
+export const letras = (s: string) => plano(s).replace(/[^\p{L}\p{N}]/gu, "");
 
 /** Separa por espacios. Un signo suelto se une a la palabra vecina, así nada del texto se pierde. */
 export function palabrasDe(texto: string): string[] {
@@ -62,9 +62,11 @@ export function alinear(texto: string, dichas: Palabra[] | undefined, habla: { i
   if (!lista.length || !utiles.length) return null;
   let antes = -Infinity;
   for (const w of utiles) {
-    if (!Number.isFinite(w.start) || !Number.isFinite(w.end) || w.start < antes || w.end <= w.start) return null;
+    if (!Number.isFinite(w.start) || !Number.isFinite(w.end) || w.start < antes || w.end < w.start) return null;
     antes = w.start;
   }
+  // Una palabra sin duración se alarga hasta la siguiente; si empiezan a la vez, `ajustar` las separa.
+  utiles.forEach((w, i) => { if (w.end === w.start) w.end = Math.max(w.start, Math.min(w.start + 0.3, utiles[i + 1]?.start ?? habla.fin)); });
   // Unos tiempos inventados no suelen empezar ni acabar donde lo hace la voz.
   const margen = Math.max(0.4, (habla.fin - habla.inicio) * 0.05);
   if (Math.abs(utiles[0]!.start - habla.inicio) > margen || Math.abs(utiles.at(-1)!.end - habla.fin) > margen) return null;

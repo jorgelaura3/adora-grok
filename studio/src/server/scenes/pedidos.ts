@@ -60,10 +60,11 @@ export function pedidoClip(c: CargaClip, imagen: string, fotos: string[], segund
       "Anima la imagen inicial en un solo plano continuo, sin cortes.",
       `MOVIMIENTO: ${escena.queSeVe}`,
       `CÁMARA: ${CAMARA[escena.objetivo] ?? "movimiento lento y estable"}.`,
+      `ESTILO: ${c.estiloVisual}`,
       habla,
       fichaProducto(c.producto),
       fichaPersonas(c.personas),
-      "Movimiento físicamente posible. No aparecen objetos, manos ni personas que no estén en la escena. Sin texto ni subtítulos.",
+      "Movimiento coherente con el estilo y con la escena; nada se deforma sin motivo. No aparecen objetos, manos ni personas que no estén en la escena. Sin texto ni subtítulos.",
     ),
     inputs: [{ role: "first_frame", key: imagen }, ...entradasProducto(fotos.filter((f) => f !== imagen))],
   };

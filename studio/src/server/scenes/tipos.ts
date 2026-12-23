@@ -40,10 +40,10 @@ export interface PedidoRepetir {
 
 export interface ResultadoImagenEscena { key: string; avisos: string[] }
 /** `seconds` es la duración medida del archivo. */
-export interface ResultadoClipEscena { key: string; seconds: number; keyImagen: string }
+export interface ResultadoClipEscena { key: string; seconds: number; keyImagen: string; avisos: string[] }
 
 interface CargaComun {
-  prefijo: string; version: number; escena: EscenaVisual; producto: ProductoVisual;
+  prefijo: string; version: number; escena: EscenaVisual; producto: ProductoVisual; estiloVisual: string;
   /** Solo las que salen en esta escena. */
   personas: PersonaVisual[];
   aspecto: Aspecto; motor?: string;
@@ -51,7 +51,7 @@ interface CargaComun {
   referenciaJobId?: string;
   dependsOn: string[];
 }
-export interface CargaImagen extends CargaComun { estiloVisual: string; esReferencia: boolean }
+export interface CargaImagen extends CargaComun { esReferencia: boolean }
 export interface CargaClip extends CargaComun { imagenJobId: string }
 
 export interface EscenaVigente {

@@ -53,14 +53,14 @@ export function crearEscenas(ctx: Ctx): Escenas {
       validar(p);
       const { groupId, prefijo, producto, aspecto, motor, dependsOn = [] } = p;
       const comun = (escena: EscenaVisual) => ({
-        prefijo, version: 1, escena, producto, aspecto, motor,
+        prefijo, version: 1, escena, producto, aspecto, motor, estiloVisual: p.estiloVisual,
         personas: (p.personas ?? []).filter((x) => escena.personas?.includes(x.label) ?? true),
       });
       const guia = producto.fotos.length ? undefined : escenaDeReferencia(p.escenas, producto.nombre);
 
       return atomico(() => {
         const imagen = (escena: EscenaVisual, referenciaJobId?: string) => encolarTrabajo(TIPO_IMAGEN, groupId, {
-          ...comun(escena), estiloVisual: p.estiloVisual, esReferencia: escena === guia, referenciaJobId,
+          ...comun(escena), esReferencia: escena === guia, referenciaJobId,
           dependsOn: referenciaJobId ? [...dependsOn, referenciaJobId] : dependsOn,
         });
         const referencia = guia && imagen(guia);
@@ -105,7 +105,10 @@ const plano = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCa
 
 /** Primera escena que muestra el producto; undefined si ninguna lo muestra. */
 export function escenaDeReferencia(escenas: EscenaVisual[], nombre: string): EscenaVisual | undefined {
-  return escenas.find((e) => e.objetivo === "producto" || plano(e.queSeVe).includes(plano(nombre)))
+  const palabras = plano(nombre).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Palabra completa: «Sol» no está en «consola».
+  const loNombra = new RegExp(`(?<![\\p{L}\\p{N}])${palabras}(?![\\p{L}\\p{N}])`, "u");
+  return escenas.find((e) => e.objetivo === "producto" || loNombra.test(plano(e.queSeVe)))
     ?? escenas.find((e) => e.objetivo === "resultado" || e.objetivo === "oferta");
 }
 
