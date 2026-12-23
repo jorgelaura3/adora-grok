@@ -44,6 +44,12 @@ export interface ServicioEstilos {
   usar(proyectoId: string, guionId: string, edicionId: string): VistaEdicion[];
   /** Detiene una edición en marcha; el video a la vista no cambia. */
   cancelar(proyectoId: string, guionId: string, edicionId: string): VistaEdicion[];
+  /** La producción avisa de cada video que entrega. Con `mismoEstilo`, si no viene con el que se eligió, encarga ese cambio. */
+  entregada(proyectoId: string, guionId: string, nueva: Version, anterior?: Version, mismoEstilo?: boolean): void;
+  /** El último estilo que pidió la persona para esa versión, esté montado o en marcha. */
+  elegido(proyectoId: string, guionId: string, version: Version): string | undefined;
+  /** true si algún video del proyecto está por cambiar de estilo. */
+  enMarcha(proyectoId: string): boolean;
 }
 declare module "../../contracts.ts" { interface Servicios { estilos: ServicioEstilos } }
 
@@ -68,6 +74,7 @@ export function crearEstilos(ctx: Ctx): ServicioEstilos {
     crear: db.prepare(`INSERT INTO ediciones_v2 (id, proyecto_id, guion_id, version, base, huella, estilo, job_id, elegida, creado, entrada, avisos, key, seconds)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     porId: db.prepare("SELECT * FROM ediciones_v2 WHERE id = ?"),
+    elegidas: db.prepare("SELECT * FROM ediciones_v2 WHERE proyecto_id = ? AND elegida = 1 AND key IS NULL"),
     delVideo: db.prepare("SELECT * FROM ediciones_v2 WHERE proyecto_id = ? AND guion_id = ? ORDER BY seq"),
     terminar: db.prepare("UPDATE ediciones_v2 SET key = ?, seconds = ? WHERE id = ?"),
     elegir: db.prepare("UPDATE ediciones_v2 SET elegida = (id = ?) WHERE proyecto_id = ? AND guion_id = ? AND version = ?"),
@@ -178,7 +185,10 @@ export function crearEstilos(ctx: Ctx): ServicioEstilos {
       if (!f) throw error(404, "No existe esa edición");
       if (!f.key) throw error(409, "Esa edición no está lista.");
       if (!videoDe(p, g).versiones.some((v) => v.nombre === f.version)) throw error(409, `El video ya no tiene la versión «${f.version}».`);
-      atomico(() => { q.elegir.run(f.id, p, g, f.version); mostrar(f); });
+      atomico(() => {
+        q.elegir.run(f.id, p, g, f.version);
+        if (!videoDe(p, g).versiones.some((v) => v.nombre === f.version && v.key === f.key)) mostrar(f);
+      });
       return servicio.ver(p, g);
     },
     cancelar(p, g, edicionId) {
@@ -187,6 +197,21 @@ export function crearEstilos(ctx: Ctx): ServicioEstilos {
       if (f.job_id) queue.cancelGroup(p, [f.job_id]);
       return servicio.ver(p, g);
     },
+    entregada(p, g, nueva, anterior, mismoEstilo) {
+      const estilo = mismoEstilo && anterior ? servicio.elegido(p, g, anterior) : undefined;
+      atomico(() => {
+        anotarVigentes(p, g, anterior ? [anterior, nueva] : [nueva]);
+        // Lo que se estaba montando con el video anterior ya no lo reemplaza.
+        if (anterior && anterior.jobId !== nueva.jobId) q.elegir.run("", p, g, nueva.nombre);
+        if (!estilo || !nueva.entrada || estilo === (nueva.entrada.estilo ?? ESTILO_BASE)) return;
+        q.elegir.run(crear(p, g, nueva, estilo, false).id, p, g, nueva.nombre);
+      });
+    },
+    elegido(p, g, v) {
+      const pedida = filas(p, g).find((f) => f.version === v.nombre && f.elegida && enMarcha(f) && f.base === v.jobId);
+      return pedida?.estilo ?? (v.entrada && (v.entrada.estilo ?? ESTILO_BASE));
+    },
+    enMarcha: (p) => (q.elegidas.all(p) as unknown as Fila[]).some(enMarcha),
   };
   return servicio;
 }
