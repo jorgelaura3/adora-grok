@@ -105,6 +105,7 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
       for (const f of productor.formatos) if (productores.has(f)) throw new Error(`El formato «${f}» ya tiene productor`);
       for (const f of productor.formatos) productores.set(f, productor);
     },
+    formatos: () => [...productores.keys()],
     estimar(id) {
       const p = proyectos.proyecto(id);
       const { guiones } = p.leer("guiones") ?? { guiones: [] };

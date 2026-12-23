@@ -18,6 +18,7 @@ export default {
     servicio.registrar(crearProductorPersonas(ctx));
     const crearPersona = crearPersonas(ctx);
 
+    app.get("/api/produccion/formatos", (c) => c.json({ formatos: servicio.formatos() }));
     app.get("/api/proyectos/:id/personas", (c) => c.json({ personas: papeles(ctx, c.req.param("id")) }));
     app.post("/api/proyectos/:id/personas", async (c) => c.json(await crearPersona(c.req.param("id"), NuevaPersona.parse(await c.req.json())), 202));
     const BASE = "/api/proyectos/:id/produccion";

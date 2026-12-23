@@ -39,7 +39,7 @@ export function Biblioteca() {
     <div className="v1">
       <div className="v1-cabeza">
         <h1>Mis videos</h1>
-        <Link className="btn primary" to="/v1">Crear video</Link>
+        <div className="row"><Link className="btn" to="/v2">Proyectos paso a paso</Link><Link className="btn primary" to="/v1">Crear video</Link></div>
       </div>
       <div className="row v1-filtros vid-filtros" role="group" aria-label="Filtrar por estado">
         {FILTROS.map(([id, nombre]) => (

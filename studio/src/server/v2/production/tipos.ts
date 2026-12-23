@@ -116,6 +116,8 @@ export interface EstimacionProyecto {
 export interface ServicioProduccion {
   /** Falla si el formato ya tiene productor. */
   registrar(productor: ProductorFormato): void;
+  /** Ids de los formatos que ya se pueden producir. */
+  formatos(): string[];
   /** Hace falta tener guiones, aprobados o no. */
   estimar(proyectoId: string): EstimacionProyecto;
   ver(proyectoId: string): VistaProduccion;
