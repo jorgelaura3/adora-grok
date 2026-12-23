@@ -85,4 +85,6 @@ npm run test:e2e       # recorridos en el navegador
 npm run typecheck
 ```
 
+Fallos ya corregidos y cómo no repetirlos: [lessons.md](../lessons.md).
+
 Motores de pago: [fal.ai](docs/fal.md) y [Replicate](docs/replicate.md). Cómo funciona el original que se tomó como modelo: [docs/patio-creativo](../docs/patio-creativo/README.md).
