@@ -35,7 +35,7 @@ export function pedidoImagen(c: CargaImagen, fotos: string[], correcciones: stri
       fichaPersonas(c.personas),
       c.personas.length ? "Cada persona conserva la cara, el pelo y el cuerpo de sus imágenes adjuntas." : "",
       "Un solo plano, con objetos posibles y manos correctas. Sin texto, subtítulos, logotipos añadidos ni marcas de agua.",
-      correcciones.length ? `CORRIGE lo que falló antes:\n${correcciones.map((m) => `- ${m}`).join("\n")}` : "",
+      corregir(correcciones),
     ),
     inputs: [
       ...entradasProducto(fotos),
@@ -44,7 +44,9 @@ export function pedidoImagen(c: CargaImagen, fotos: string[], correcciones: stri
   };
 }
 
-export function pedidoClip(c: CargaClip, imagen: string, fotos: string[], segundosVoz: number): PedidoVideo {
+const corregir = (motivos: string[]) => (motivos.length ? `CORRIGE lo que falló antes:\n${motivos.map((m) => `- ${m}`).join("\n")}` : "");
+
+export function pedidoClip(c: CargaClip, imagen: string, fotos: string[], segundosVoz: number, rechazos: string[] = []): PedidoVideo {
   const { escena } = c;
   const { speech } = escena;
   const audio = escena.audio ?? !!speech;
@@ -72,6 +74,7 @@ export function pedidoClip(c: CargaClip, imagen: string, fotos: string[], segund
       fichaPersonas(c.personas),
       c.personas.length ? "Cada persona conserva en todo el clip la cara, el pelo y el cuerpo de sus imágenes adjuntas; la imagen inicial manda sobre la ropa, el lugar y el encuadre." : "",
       "Movimiento coherente con el estilo y con la escena; nada se deforma sin motivo. No aparecen objetos, manos ni personas que no estén en la escena. Sin texto ni subtítulos.",
+      corregir(rechazos),
     ),
     inputs: [{ role: "first_frame", key: imagen }, ...entradasProducto(fotos.filter((f) => f !== imagen)), ...entradasPersonas(c.personas)],
   };

@@ -21,6 +21,8 @@ export interface EscenaVisual {
   fotograma?: string;
   /** Número de otra escena cuya imagen inicial se usa también aquí, p. ej. el mismo plano de un estudio. */
   imagenDe?: number;
+  /** Imagen inicial ya encargada en otro pedido del mismo grupo: se anima esa y no se crea otra. */
+  imagenJobId?: string;
 }
 export interface ProductoVisual { nombre: string; descripcion: string; fotos: string[] }
 export interface PersonaVisual { label: string; descripcion: string; keys: string[] }
@@ -65,6 +67,11 @@ export interface CargaImagen extends CargaComun {
   correcciones?: string[];
 }
 export interface CargaClip extends CargaComun { imagenJobId: string }
+export interface EstadoClip {
+  externalId?: string;
+  /** Por qué no sirvieron las entregas anteriores. */
+  rechazos?: string[];
+}
 
 /** `puntaje` es null si no se pudo revisar. */
 export interface IntentoImagen { key: string; aprobada: boolean; puntaje: number | null; motivo: string }
