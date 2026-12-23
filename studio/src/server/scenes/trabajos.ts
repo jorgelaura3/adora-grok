@@ -101,6 +101,11 @@ export function crearTrabajos(ctx: Ctx) {
     if (!segundos || !(segundos > 0)) throw new ErrorDefinitivo(`La escena ${c.escena.numero} no tiene una duración válida`);
     const { externalId: previo, rechazos = [] } = (job.state as EstadoClip | null) ?? {};
     const pedido = pedidoClip(c, keyImagen, fotosDe(c), segundos, rechazos);
+    // Un clip hablado se recorta a su voz, que ya se comprobó.
+    const avisosDe = (seconds: number) => (!pedido.speech && seconds < segundos - 0.5
+      ? [`Escena ${c.escena.numero}: el clip dura ${seconds.toFixed(1)} s y hacían falta ${segundos.toFixed(1)} s; el final quedará congelado`] : []);
+    const anterior = c.anteriorJobId ? ctx.queue.get(c.anteriorJobId)?.result as ResultadoClipEscena | null | undefined : undefined;
+    if (anterior && Math.abs(anterior.seconds - pedido.seconds) < 0.5) return { ...anterior, avisos: avisosDe(anterior.seconds) };
     progress(0.1, "Animando escena");
     const guardar = (e: EstadoClip) => save({ rechazos, ...e });
     const { key, valor: seconds } = await generar(pedido, c.motor, signal, previo, (externalId) => guardar({ externalId }), async (k, r) => {
@@ -113,10 +118,7 @@ export function crearTrabajos(ctx: Ctx) {
       if (e instanceof ArchivoInvalido) guardar({ rechazos: [...new Set([...rechazos, e.message])] });
       throw e;
     });
-    // Un clip hablado se recorta a su voz, que ya se comprobó.
-    const avisos = !pedido.speech && seconds < segundos - 0.5
-      ? [`Escena ${c.escena.numero}: el clip dura ${seconds.toFixed(1)} s y hacían falta ${segundos.toFixed(1)} s; el final quedará congelado`] : [];
-    return { key, seconds, keyImagen, avisos };
+    return { key, seconds, keyImagen, avisos: avisosDe(seconds) };
   }
 
   return { imagen, clip };

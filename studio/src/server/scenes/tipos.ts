@@ -48,6 +48,11 @@ export interface PedidoRepetir {
   prefijo?: string;
 }
 
+export interface PedidoCambio {
+  groupId: string; numero: number; prefijo?: string;
+  escena: Partial<Pick<EscenaVisual, "queSeVe" | "vozJobId" | "segundos" | "speech">>;
+}
+
 export interface ResultadoImagenEscena { key: string; avisos: string[] }
 /** `seconds` es la duración medida del archivo. */
 export interface ResultadoClipEscena { key: string; seconds: number; keyImagen: string; avisos: string[] }
@@ -66,7 +71,11 @@ export interface CargaImagen extends CargaComun {
   /** Lo que la revisión rechazó en versiones anteriores de esta imagen. */
   correcciones?: string[];
 }
-export interface CargaClip extends CargaComun { imagenJobId: string }
+export interface CargaClip extends CargaComun {
+  imagenJobId: string;
+  /** Clip de la misma imagen: si la voz nueva pide los mismos segundos, se aprovecha en vez de generar otro. */
+  anteriorJobId?: string;
+}
 export interface EstadoClip {
   externalId?: string;
   /** Por qué no sirvieron las entregas anteriores. */
@@ -98,6 +107,11 @@ export interface Escenas {
    * y así revive también lo que dependía de él. Con la escena aún en curso no hace nada. Devuelve los ids vigentes.
    */
   repetir(pedido: PedidoRepetir): { imagen: string; clip: string };
+  /**
+   * Nueva versión de una escena con otro contenido. La imagen solo se rehace si cambia `queSeVe`, y el clip se
+   * aprovecha si nada más cambió la voz y dura lo mismo. Lo que estaba detenido no se reintenta aquí.
+   */
+  cambiar(pedido: PedidoCambio): { imagen: string; clip: string };
   /** Última versión de cada escena, por número. */
   vigentes(groupId: string, prefijo?: string): EscenaVigente[];
 }

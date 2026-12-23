@@ -36,10 +36,42 @@ export function crearEscenas(ctx: Ctx): Escenas {
       const e = mapa.get(id) ?? ({ prefijo: c.prefijo, numero: c.escena.numero } as EscenaVigente);
       mapa.set(id, Object.assign(e, { [t.type === TIPO_IMAGEN ? "imagen" : "clip"]: t }));
     }
-    // Una escena puede usar la imagen de otra.
-    for (const e of mapa.values()) if (e.clip) e.imagen ??= ctx.queue.get(e.clip.payload.imagenJobId) as EscenaVigente["imagen"];
+    // Una escena puede usar la imagen de otra. Cada imagen nueva trae su clip; si un clip volvió a una imagen anterior, esa es la que vale.
+    for (const e of mapa.values()) {
+      const suya = e.clip && ctx.queue.get(e.clip.payload.imagenJobId);
+      if (suya) e.imagen = suya as EscenaVigente["imagen"];
+    }
     return [...mapa.values()].sort((a, b) => a.numero - b.numero);
   }
+
+  function vigente(groupId: string, numero: number, prefijo?: string): EscenaVigente {
+    const [actual, otra] = vigentes(groupId, prefijo).filter((e) => e.numero === numero);
+    if (!actual) throw new Error(`No existe la escena ${numero}`);
+    if (otra) throw new Error(`Hay varios videos con la escena ${numero}: indica el prefijo`);
+    return actual;
+  }
+
+  const versiones = (tipo: string, groupId: string, c: CargaImagen | CargaClip) => ctx.queue.group(groupId).filter((t) => {
+    const p = t.payload as CargaImagen;
+    return t.type === tipo && p.prefijo === c.prefijo && p.escena.numero === c.escena.numero;
+  });
+  /** Número libre: la vigente no siempre es la última si después hubo un intento que no salió. */
+  const siguiente = (tipo: string, groupId: string, c: CargaImagen | CargaClip) => versiones(tipo, groupId, c).length + 1;
+
+  /** Sin `correcciones` si cambió lo que se ve: los rechazos hablaban de la escena anterior. */
+  const imagenNueva = (imagen: EscenaVigente["imagen"], groupId: string, clip: CargaClip, escena: EscenaVisual, correcciones?: string[]) => {
+    const c = imagen.payload;
+    return encolarTrabajo(TIPO_IMAGEN, groupId, {
+      // La imagen pudo prestarla otra escena: la nueva es de la escena del clip.
+      ...c, prefijo: clip.prefijo, escena: { ...escena, numero: clip.escena.numero }, correcciones, version: siguiente(TIPO_IMAGEN, groupId, clip),
+      // Las demás escenas copiaron el producto de esta: su nueva versión también debe copiarlo.
+      referenciaJobId: c.referenciaJobId ?? (c.esReferencia ? imagen.id : undefined),
+    });
+  };
+
+  /** La imagen terminada más reciente con esa misma descripción. */
+  const imagenHecha = (groupId: string, c: CargaImagen | CargaClip, queSeVe: string) =>
+    versiones(TIPO_IMAGEN, groupId, c).findLast((t) => t.status === "listo" && (t.payload as CargaImagen).escena.queSeVe === queSeVe);
 
   /** Reintenta un trabajo detenido, empezando por lo que lo detuvo. */
   function revivir(id: string) {
@@ -63,7 +95,7 @@ export function crearEscenas(ctx: Ctx): Escenas {
 
       return atomico(() => {
         const imagen = (escena: EscenaVisual, referenciaJobId?: string) => encolarTrabajo(TIPO_IMAGEN, groupId, {
-          ...comun({ ...escena, queSeVe: escena.fotograma ?? escena.queSeVe }), esReferencia: escena === guia, referenciaJobId,
+          ...comun({ ...escena, queSeVe: loQueSeVe(escena) }), esReferencia: escena === guia, referenciaJobId,
           dependsOn: referenciaJobId ? [...dependsOn, referenciaJobId] : dependsOn,
         });
         const referencia = guia && imagen(guia);
@@ -77,36 +109,53 @@ export function crearEscenas(ctx: Ctx): Escenas {
       });
     },
     repetir({ groupId, numero, que, prefijo }) {
-      const [actual, otra] = vigentes(groupId, prefijo).filter((e) => e.numero === numero);
-      if (!actual) throw new Error(`No existe la escena ${numero}`);
-      if (otra) throw new Error(`Hay varios videos con la escena ${numero}: indica el prefijo`);
-      const { imagen, clip } = actual;
+      const { imagen: ultima, clip } = vigente(groupId, numero, prefijo);
+      // Para otro clip no hace falta la imagen que no salió: sirve la que ya estaba hecha.
+      const hecha = que === "clip" && detenido(ultima) ? imagenHecha(groupId, clip.payload, loQueSeVe(clip.payload.escena)) : undefined;
+      const imagen = (hecha as typeof ultima | undefined) ?? ultima;
 
       return atomico(() => {
-        if (imagen.status !== "listo" || (que === "clip" && clip.status !== "listo")) {
+        if (imagen.status !== "listo" || (que === "clip" && !hecha && clip.status !== "listo")) {
           revivir(clip.id);
           return { imagen: imagen.id, clip: clip.id };
         }
-        let imagenId = imagen.id;
-        if (que === "imagen") {
-          const c = imagen.payload;
-          // Las demás escenas copiaron el producto de esta: su nueva versión también debe copiarlo.
-          const referenciaJobId = c.referenciaJobId ?? (c.esReferencia ? imagen.id : undefined);
-          const rechazos = ((imagen.state as EstadoImagen | null)?.intentos ?? []).filter((i) => !i.aprobada && i.motivo).map((i) => i.motivo);
-          imagenId = encolarTrabajo(TIPO_IMAGEN, groupId, {
-            ...c, prefijo: clip.payload.prefijo, escena: { ...c.escena, numero }, version: c.version + 1, referenciaJobId, correcciones: [...new Set([...(c.correcciones ?? []), ...rechazos])],
-          });
-        }
+        const rechazos = ((imagen.state as EstadoImagen | null)?.intentos ?? []).filter((i) => !i.aprobada && i.motivo).map((i) => i.motivo);
+        const imagenId = que === "imagen"
+          ? imagenNueva(imagen, groupId, clip.payload, imagen.payload.escena, [...new Set([...(imagen.payload.correcciones ?? []), ...rechazos])]) : imagen.id;
         const c = clip.payload;
         const clipId = encolarTrabajo(TIPO_CLIP, groupId, {
-          ...c, version: c.version + 1, imagenJobId: imagenId,
+          ...c, version: siguiente(TIPO_CLIP, groupId, c), imagenJobId: imagenId, anteriorJobId: undefined,
           dependsOn: c.dependsOn.map((d) => (d === c.imagenJobId ? imagenId : d)),
+        });
+        return { imagen: imagenId, clip: clipId };
+      });
+    },
+    cambiar({ groupId, numero, prefijo, escena: cambios }) {
+      const { imagen, clip } = vigente(groupId, numero, prefijo);
+      const c = clip.payload;
+      const escena = { ...c.escena, ...cambios };
+      const otraEscena = escena.queSeVe !== c.escena.queSeVe;
+      // El fotograma describía la escena anterior.
+      if (otraEscena) delete escena.fotograma;
+
+      return atomico(() => {
+        // Al volver a una descripción anterior, o si el último intento no salió, sirve la imagen que ya estaba hecha.
+        const hecha = otraEscena || detenido(imagen) ? imagenHecha(groupId, c, loQueSeVe(escena)) : imagen;
+        const imagenId = hecha?.id ?? (otraEscena ? imagenNueva(imagen, groupId, c, escena) : imagen.id);
+        const anteriorJobId = escena.speech ? undefined
+          : versiones(TIPO_CLIP, groupId, c).findLast((t) => t.status === "listo" && (t.payload as CargaClip).imagenJobId === imagenId)?.id;
+        const clipId = encolarTrabajo(TIPO_CLIP, groupId, {
+          ...c, escena, version: siguiente(TIPO_CLIP, groupId, c), imagenJobId: imagenId, anteriorJobId,
+          dependsOn: [...c.dependsOn.filter((d) => d !== c.imagenJobId && d !== c.escena.vozJobId), imagenId, ...(escena.vozJobId ? [escena.vozJobId] : [])],
         });
         return { imagen: imagenId, clip: clipId };
       });
     },
   };
 }
+
+/** Lo que muestra la imagen fija de la escena. */
+const loQueSeVe = (e: EscenaVisual) => e.fotograma ?? e.queSeVe;
 
 const plano = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
