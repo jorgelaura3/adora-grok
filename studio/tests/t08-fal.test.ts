@@ -22,7 +22,7 @@ beforeAll(() => {
     archivos[ext] = readFileSync(join(dir, `a.${ext}`));
   };
   ff("png", "-frames:v", "1");
-  ff("mp4", "-pix_fmt", "yuv420p");
+  ff("mp4", "-f", "lavfi", "-i", "sine=d=1", "-pix_fmt", "yuv420p", "-shortest");
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -179,6 +179,7 @@ describe("lo que se envía", () => {
     await studio.storage.put("clip.mp4", archivos.mp4, "video/mp4");
     const casos: [PedidoImagen | PedidoVideo, RegExp][] = [
       [{ ...PEDIDOS.video, aspect: "4:5" }, /unsupported: HappyWan no hace el formato 4:5/],
+      [{ ...PEDIDOS.video, seconds: 100 }, /unsupported: HappyWan hace clips de hasta 45 s y se pidieron 100 s/],
       [{ ...PEDIDOS.image, inputs: Array(15).fill(FOTO) }, /unsupported: Nano Banana 2 admite hasta 14/],
       [{ ...PEDIDOS.image, model: "happywan" }, /unsupported: no hay un modelo de imagen/],
       [{ ...PEDIDOS.image, inputs: [{ role: "media", key: "clip.mp4" }] }, /unsupported: .*no es una imagen/],
@@ -267,7 +268,6 @@ describe("consulta y resultado", () => {
       [{ status: 500, json: detalle("downstream_service_error"), headers: { "x-fal-needs-retry": "0" } }, /falló al generar/, false],
       [{ status: 504, json: { detail: "Request timed out", error_type: "request_timeout" } }, /timed out/, true],
       [{ status: 499, json: { detail: "cancelled", error_type: "client_cancelled" } }, /cancelado/, false],
-      [{ status: 404, json: { detail: "expired" } }, /ya no está disponible/, true],
       [{ json: { images: [] } }, /no trae el archivo/, false],
       [{ json: { images: [{ url: "file:///etc/hosts" }] } }, /no trae el archivo/, false],
     ];
@@ -276,6 +276,51 @@ describe("consulta y resultado", () => {
       const { externalId } = await motor.start(PEDIDOS.image);
       const estado = await motor.poll(externalId, PEDIDOS.image);
       expect(estado).toEqual({ status: "failed", error: expect.stringMatching(mensaje), retryable });
+    }
+  });
+
+  const veces = (fal: Fal, inicio: string) => fal.peticiones.filter((p) => p.ruta.startsWith(inicio)).length;
+
+  it("un archivo que falta por un momento se vuelve a descargar, sin generar otro", async () => {
+    const { fal, motores } = await preparar({ archivo: [403, 404, 410].map((status) => ({ status, texto: "" })) });
+    expect((await motores.run(PEDIDOS.image)).key).toBeTruthy();
+    expect(fal.creados()).toHaveLength(1);
+    expect(veces(fal, "/archivo")).toBe(4);
+    // Cada intento volvió a leer la dirección.
+    expect(fal.peticiones.filter((p) => p.ruta.endsWith("/requests/req-00000001"))).toHaveLength(4);
+  });
+
+  it("si el archivo pagado no aparece, termina con el id y sin pagar otro", async () => {
+    for (const r of [{ archivo: { status: 403, texto: "" } }, { resultado: { status: 404, json: { detail: "expired" } } }]) {
+      const { fal, motores } = await preparar(r);
+      const e = await error(motores.run(PEDIDOS.image));
+      expect(e).toBeInstanceOf(ErrorDefinitivo);
+      expect(e.message).toMatch(/ya se generó y se pagó.*req-00000001/);
+      expect(fal.creados()).toHaveLength(1);
+    }
+  });
+
+  it("un pedido que fal.ai no encuentra no se genera de nuevo al retomarlo", async () => {
+    const { fal, motores } = await preparar();
+    const e = await error(motores.run(PEDIDOS.image, { resumeId: "fal-ai/nano-banana-2#req-perdido-1" }));
+    expect(e).toBeInstanceOf(ErrorDefinitivo);
+    expect(e.message).toContain("no encuentra el pedido req-perdido-1");
+    expect(fal.creados()).toHaveLength(0);
+  });
+
+  it("un resultado con otra forma, sin sonido o muy corto se paga una sola vez", async () => {
+    const casos: [PedidoImagen | PedidoVideo, RegExp][] = [
+      [{ ...PEDIDOS.image, aspect: "16:9" }, /64x112 y se pidió 16:9/],
+      [{ ...PEDIDOS.video, aspect: "16:9" }, /64x112 y se pidió 16:9/],
+      [{ ...PEDIDOS.video, seconds: 6 }, /clip de 1\.0 s/],
+    ];
+    for (const [p, mensaje] of casos) {
+      const { fal, motores } = await preparar();
+      const e = await error(motores.run(p));
+      expect(e).toBeInstanceOf(ErrorDefinitivo);
+      expect(e.message).toMatch(mensaje);
+      expect(e.message).toContain("Ya se pagó");
+      expect(fal.creados()).toHaveLength(1);
     }
   });
 
@@ -292,6 +337,58 @@ describe("cancelar y reiniciar", () => {
     const corte = new AbortController();
     await error(motores.run(PEDIDOS.image, { signal: corte.signal, onStart: () => setTimeout(() => corte.abort(new Error("cancelado")), 30) }));
     expect(fal.peticiones.at(-1)).toMatchObject({ method: "PUT", ruta: "/fal-ai/nano-banana-2/requests/req-00000001/cancel", auth: `Key ${CLAVE}` });
+  });
+
+  describe("tras agotar el tiempo dos veces", () => {
+    async function agotar(m: Awaited<ReturnType<typeof preparar>>) {
+      const motores = crearMotores({ env: { MOTOR: "fal", ENGINE_POLL_MS: "5", ENGINE_TIMEOUT_MS: "80" } });
+      motores.register(m.motor);
+      const ids: string[] = [];
+      const intento = () => motores.run(PEDIDOS.image, { resumeId: ids.at(-1), onStart: (x) => ids.push(x) });
+      await expect(intento()).rejects.toThrow(/no respondió/);
+      expect(m.fal.peticiones.some((p) => p.method === "PUT")).toBe(false);
+      return { ids, segundo: intento() };
+    }
+    const enMarcha = { status: 202, json: { status: "IN_PROGRESS" } };
+
+    it("anula el anterior antes de permitir otro", async () => {
+      const m = await preparar({ estado: enMarcha });
+      const { ids, segundo } = await agotar(m);
+      await expect(segundo).rejects.toThrow(/no respondió/);
+      expect(ids).toEqual(["fal-ai/nano-banana-2#req-00000001", ""]);
+      expect(m.fal.peticiones.slice(-2).map((p) => p.method)).toEqual(["PUT", "GET"]);
+      expect(m.fal.creados()).toHaveLength(1);
+    });
+
+    it("si terminó justo entonces, lo usa", async () => {
+      const m = await preparar({ estado: enMarcha });
+      const anular: Respuesta = { status: 400, json: { status: "ALREADY_COMPLETED" } };
+      // Desde que llega la anulación, el pedido figura terminado.
+      Object.defineProperty(m.fal.respuestas, "anular", { get: () => { m.fal.respuestas.estado = undefined; return anular; } });
+      const { ids, segundo } = await agotar(m);
+      expect((await segundo).key).toBe("fal-req-00000001.png");
+      expect(ids).toHaveLength(1);
+      expect(m.fal.creados()).toHaveLength(1);
+    });
+
+    it("si lo pagado no se puede descargar, conserva el pedido", async () => {
+      const m = await preparar({ estado: enMarcha });
+      Object.defineProperty(m.fal.respuestas, "anular", { get: () => {
+        m.fal.respuestas.estado = undefined;
+        m.fal.respuestas.archivo = { status: 403, texto: "" };
+        return { status: 400, json: { status: "ALREADY_COMPLETED" } };
+      } });
+      const { ids, segundo } = await agotar(m);
+      await expect(segundo).rejects.toThrow(/no respondió/);
+      expect(ids).toHaveLength(1);
+    });
+
+    it("si no puede saberlo, conserva el pedido", async () => {
+      const m = await preparar({ estado: "cortar" });
+      const { ids, segundo } = await agotar(m);
+      await expect(segundo).rejects.toThrow(/no respondió/);
+      expect(ids).toEqual(["fal-ai/nano-banana-2#req-00000001"]);
+    });
   });
 
   it("no envía un pedido ya cancelado", async () => {

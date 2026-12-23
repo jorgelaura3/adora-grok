@@ -9,6 +9,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { EstadoMotor, Motor, PedidoImagen, PedidoMotor, PedidoVideo } from "../../../shared/engine.ts";
 import { ErrorDefinitivo, type Almacen, type Config } from "../../contracts.ts";
+import { ArchivoInvalido, validarClip, validarImagen } from "../../scenes/medios.ts";
 import { leerMedia } from "../grokbot/resultado.ts";
 import { errorDeCuenta, errorDelModelo, esFinal, motivo } from "./errores.ts";
 import { crear, EnvioIncierto, llamar, NoEnviado, type Respuesta } from "./http.ts";
@@ -18,6 +19,8 @@ const MB = 1024 * 1024;
 /** fal.ai rechaza cuerpos de más de 64 MiB. */
 const MAX_CUERPO = 64 * MB;
 const MAX_RESULTADO = 500 * MB;
+/** Consultas seguidas en las que falta el pedido o su archivo antes de darlo por perdido. */
+const MAX_AUSENCIAS = 5;
 /** El pedido puede esperar turno: las direcciones firmadas deben seguir sirviendo cuando empiece. */
 const VENCE_ENTRADA_SEG = 24 * 3600;
 const VENCE_ENVIO_MS = 24 * 3600_000;
@@ -65,6 +68,15 @@ export function crearMotorFal({ env, db, almacen, url = "https://queue.fal.run",
   };
   db.prepare("DELETE FROM fal_envios WHERE at < ?").run(Date.now() - VENCE_ENVIO_MS);
 
+  const ausencias = new Map<string, number>();
+  /** Puede ser pasajero, así que se vuelve a consultar. Si sigue igual termina, sin generarlo ni pagarlo de nuevo. */
+  function ausente(externalId: string, error: string): EstadoMotor {
+    const n = (ausencias.get(externalId) ?? 0) + 1;
+    if (n < MAX_AUSENCIAS) { ausencias.set(externalId, n); throw new Error(error); }
+    ausencias.delete(externalId);
+    return { status: "failed", error, retryable: false };
+  }
+
   function modeloDe(kind: PedidoFal["kind"], pedido?: string): Modelo | undefined {
     const delTipo = MODELOS.filter((m) => m.kind === kind);
     const id = pedido || env[VARIABLE[kind]]?.trim();
@@ -108,6 +120,8 @@ export function crearMotorFal({ env, db, almacen, url = "https://queue.fal.run",
     const fotos = await prepararFotos(cuadro ? { ...pedido, inputs: [cuadro] } : pedido);
     if (m.kind === "image") return m.preparar({ pedido: pedido as PedidoImagen, prompt: pedido.prompt, referencias: fotos });
     const video = pedido as PedidoVideo;
+    // Un clip de menos de la mitad no sirve para la escena: mejor no pagarlo.
+    if (video.seconds > m.segundos.max * 2) throw noAdmitido(`${m.nombre} hace clips de hasta ${m.segundos.max} s y se pidieron ${video.seconds} s.`);
     const { speech } = video;
     const quien = speech?.speaker ? `La persona ${speech.speaker}` : "La persona";
     return m.preparar({
@@ -136,12 +150,12 @@ export function crearMotorFal({ env, db, almacen, url = "https://queue.fal.run",
     throw new ErrorDefinitivo(`fal.ai no aceptó el pedido (HTTP ${r.status})${detalle ? `: ${detalle}` : "."}`);
   }
 
-  async function descargar(origen: string, key: string, tipo: string): Promise<EstadoMotor | null> {
+  async function descargar(origen: string, key: string, tipo: string): Promise<"listo" | "ausente"> {
     // La clave no se envía: los resultados están en otro dominio y son públicos.
     const signal = AbortSignal.timeout(espera.descargar);
     const caido = () => new Error("No se pudo descargar el resultado de fal.ai.");
     const r = await fetch(origen, { signal }).catch(() => { throw caido(); });
-    if ([403, 404, 410].includes(r.status)) return { status: "failed", error: "el resultado ya no está disponible en fal.ai", retryable: true };
+    if ([403, 404, 410].includes(r.status)) return "ausente";
     if (!r.ok || !r.body) throw caido();
     const dir = await mkdtemp(join(tmpdir(), "motor-fal-"));
     try {
@@ -154,7 +168,7 @@ export function crearMotorFal({ env, db, almacen, url = "https://queue.fal.run",
       await pipeline(Readable.fromWeb(r.body as never), contar, createWriteStream(path), { signal })
         .catch((e) => { throw e instanceof ErrorDefinitivo ? e : caido(); });
       await almacen().put(key, { path }, tipo);
-      return null;
+      return "listo";
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -220,7 +234,7 @@ export function crearMotorFal({ env, db, almacen, url = "https://queue.fal.run",
         // Las direcciones llevan solo dueño y app, sin el resto del endpoint.
         const base = `${url}/${app}/requests/${requestId}`;
         const consulta = await llamar(`${base}/status`, clave(), espera.consultar);
-        if (consulta.status === 404) return { status: "failed", error: "fal.ai ya no tiene este pedido", retryable: true };
+        if (consulta.status === 404) return ausente(externalId, `fal.ai no encuentra el pedido ${requestId}. Comprueba que FAL_KEY sea de la misma cuenta antes de volver a intentarlo.`);
         // Un rechazo de la cuenta aquí no descarta el pedido, que ya se pagó: se sigue consultando.
         const estado = consulta.cuerpo;
         if (consulta.status >= 300 || typeof estado?.status !== "string")
@@ -228,24 +242,35 @@ export function crearMotorFal({ env, db, almacen, url = "https://queue.fal.run",
         if (estado.status === "IN_QUEUE" || estado.status === "IN_PROGRESS") return { status: "running" };
         if (estado.status !== "COMPLETED") throw new Error("fal.ai dio un estado desconocido.");
 
+        const sinArchivo = `el resultado ya se generó y se pagó, pero no se pudo descargar. Búscalo en https://fal.ai/dashboard con el id ${requestId}.`;
         const r = await llamar(base, clave(), espera.consultar);
         if (r.status >= 300 || estado.error || estado.error_type) {
           if (esFinal(estado, r)) return errorDelModelo(estado, r, clave());
-          if (r.status === 404) return { status: "failed", error: "el resultado ya no está disponible en fal.ai", retryable: true };
+          if (r.status === 404) return ausente(externalId, sinArchivo);
           throw new Error(errorDeCuenta(r, clave()) ?? `fal.ai no entregó el resultado (HTTP ${r.status}).`);
         }
         if (r.cuerpo === undefined) throw new Error("fal.ai entregó un resultado que no se puede leer.");
         const origen: unknown = pedido.kind === "video" ? r.cuerpo?.video?.url : r.cuerpo?.images?.[0]?.url;
         if (typeof origen !== "string" || !/^https?:$/.test(URL.parse(origen)?.protocol ?? ""))
           return { status: "failed", error: "la respuesta no trae el archivo generado", retryable: false };
-        const problema = await descargar(origen, key, tipo);
-        if (problema) return problema;
+        // La próxima consulta vuelve a leer la dirección, por si la anterior venció.
+        if (await descargar(origen, key, tipo) === "ausente") return ausente(externalId, sinArchivo);
+        ausencias.delete(externalId);
       }
       const final = await leerMedia(almacen(), nombre, key, pedido.kind);
-      // Ya se cobró: un archivo que no sirve no se vuelve a pedir solo.
+      // Ya se cobró: un archivo que no sirve no se vuelve a pedir solo, porque lo normal es que se repita.
       if (final.status === "failed") return { ...final, retryable: false };
-      if (final.status === "done") final.result.model = externalId.slice(0, externalId.indexOf("#"));
-      return final;
+      if (final.status !== "done") return final;
+      const { signal } = new AbortController();
+      try {
+        const k = final.result.key!;
+        if (pedido.kind === "video") await validarClip(almacen(), k, pedido.aspect, pedido.audio, pedido.seconds, signal);
+        else await validarImagen(almacen(), k, pedido.aspect, signal);
+      } catch (e) {
+        if (!(e instanceof ArchivoInvalido)) throw e;
+        return { status: "failed", error: `${e.message}. Ya se pagó, así que no se repite solo (id ${requestId})`, retryable: false };
+      }
+      return { status: "done", result: { ...final.result, model: externalId.slice(0, externalId.indexOf("#")) } };
     },
 
     async cancel(externalId) {
