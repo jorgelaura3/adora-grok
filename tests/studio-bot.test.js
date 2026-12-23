@@ -199,7 +199,7 @@ describe("handleJob", () => {
     const cases = [
       [job("video"), { fail: true }, /forced/],
       [job("image", {}, { prompt: "a mug [fail]" }), {}, /forced/],
-      [job("video", {}, { kind: "hologram" }), {}, /unsupported kind/],
+      [job("video", {}, { kind: "hologram" }), {}, /unsupported: kind/],
       [job("video", {}, { kind: "image" }), {}, /does not match/],
       [job("video", {}, { inputs: [{ role: "product", url: `${base}/gone.png` }] }), {}, /product/],
       [job("video", {}, { inputs: [{ role: "media", url: "https://evil.example/a" }] }), {}, /input URL/],
