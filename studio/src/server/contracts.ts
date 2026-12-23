@@ -57,6 +57,8 @@ export interface Cola {
   start(): void;
   stop(): Promise<void>;
 }
+/** Motivo de aborto al apagar: el trabajo externo sigue y se retoma al volver. */
+export class Detencion extends Error {}
 /** Error que no se arregla repitiendo. */
 export class ErrorDefinitivo extends Error {}
 
