@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
-import { AssetKey, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
+import { AssetKey, MAX_VIDEOS_POR_PEDIDO, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
 import type { Ctx } from "../contracts.ts";
 import type { Tabla } from "./tabla.ts";
 import { TIPO_GUION, type CargaGuion, type FilaVideo, type VistaVideo } from "./tipos.ts";
@@ -36,6 +36,8 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
   }
   /** Lo que se puede saber antes de gastar. */
   async function comprobar({ brief, carrito, motor }: PedidoV1) {
+    const total = separar(carrito).length;
+    if (total > MAX_VIDEOS_POR_PEDIDO) throw error(400, `Un pedido admite hasta ${MAX_VIDEOS_POR_PEDIDO} videos y este tiene ${total}. Divídelo en varios pedidos.`);
     for (const item of carrito) {
       let tematica;
       try { tematica = ctx.services.catalogo.tematica(item.tematica); } catch (e) { throw error(400, (e as Error).message); }
@@ -65,16 +67,28 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
 
   return {
     async crear(pedido) {
+      const { brief, motor, pedidoId } = pedido;
+      const yaCreado = () => {
+        const previos = pedidoId ? tabla.delPedido(pedidoId) : [];
+        return previos.length ? { lote: previos[0]!.lote, videos: previos.map((v) => ({ id: v.id, estado: ver(ctx, tabla, v).estado })) } : null;
+      };
+      const previo = yaCreado();
+      if (previo) return previo;
       await comprobar(pedido);
-      const { brief, motor } = pedido;
+      // Otro envío igual pudo crearlo mientras se comprobaba.
+      const simultaneo = yaCreado();
+      if (simultaneo) return simultaneo;
       const lote = randomUUID();
-      const videos = tabla.atomico(() => separar(pedido.carrito).map((parte) => {
-        const id = randomUUID();
-        tabla.crear(id, lote, { brief, motor, ...parte });
-        ctx.queue.enqueue({ type: TIPO_GUION, groupId: id, key: `${TIPO_GUION}:${id}`, payload: { videoId: id } satisfies CargaGuion });
-        return { id, estado: "en_cola" as const };
-      }));
-      return { lote, videos };
+      return tabla.atomico(() => {
+        if (pedidoId) tabla.anotarPedido(pedidoId, lote);
+        const videos = separar(pedido.carrito).map((parte) => {
+          const id = randomUUID();
+          tabla.crear(id, lote, { brief, motor, ...parte });
+          ctx.queue.enqueue({ type: TIPO_GUION, groupId: id, key: `${TIPO_GUION}:${id}`, payload: { videoId: id } satisfies CargaGuion });
+          return { id, estado: "en_cola" as const };
+        });
+        return { lote, videos };
+      });
     },
     ver: verId,
     deLote: (lote) => tabla.lote(lote).map((v) => ver(ctx, tabla, v)),
@@ -107,7 +121,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
       const { estado } = estadoDe(v, actuales(ctx, id));
       if (!v.guion) throw error(409, "El guion todavía no está listo.");
       if (!v.guion.escenas.some((e) => e.numero === numero)) throw error(404, `No existe la escena ${numero}`);
-      if (estado === "fallido" || estado === "cancelado") throw error(409, "Primero reintenta el video; después podrás rehacer escenas.");
+      if (!v.videoKey && (estado === "fallido" || estado === "cancelado")) throw error(409, "Primero reintenta el video; después podrás rehacer escenas.");
       tabla.atomico(() => {
         tabla.reanudar(id);
         // Una imagen nueva siempre trae su clip nuevo.
@@ -121,12 +135,10 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
       tabla.atomico(() => { tabla.borrar(id); ctx.queue.cancelGroup(id); });
       // Los que estaban en marcha sueltan sus archivos antes de borrarlos.
       const trabajos = await ctx.queue.idle(id, 10_000).catch(() => ctx.queue.group(id));
-      const claves = trabajos.flatMap((t) => {
-        const r = t.result as { key?: string; partes?: { key: string }[] } | null;
-        return [r?.key, ...(r?.partes ?? []).map((p) => p.key)];
-      });
-      const ajenas = new Set(pedido.brief.fotosProducto);
-      await Promise.all([...new Set(claves)].map((k) => k && !ajenas.has(k)
+      const claves = trabajos.flatMap((t) => (t.type === "voz.narracion"
+        ? ctx.services.audio.archivosDe(t.id) : [(t.result as { key?: string } | null)?.key]));
+      const ajenas = new Set([...pedido.brief.fotosProducto, pedido.item.referencia]);
+      await Promise.all([...new Set(claves)].map((k) => k && !ajenas.has(k) && !tabla.enUsoPorOtro(id, k)
         && ctx.storage.delete(k).catch((e) => console.warn(`No se pudo borrar ${k}: ${(e as Error).message}`))));
     },
   };

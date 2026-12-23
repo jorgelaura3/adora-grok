@@ -10,6 +10,7 @@ export const ESQUEMA = `
     cancelado INTEGER NOT NULL DEFAULT 0, progreso REAL NOT NULL DEFAULT 0
   );
   CREATE INDEX IF NOT EXISTS videos_lote ON videos (lote);
+  CREATE TABLE IF NOT EXISTS pedidos_v1 (id TEXT PRIMARY KEY, lote TEXT NOT NULL);
 `;
 
 const aFila = (f: Record<string, any>): FilaVideo => ({
@@ -31,6 +32,10 @@ export function crearTabla(db: DatabaseSync) {
     reanudar: db.prepare("UPDATE videos SET cancelado = 0, progreso = 0 WHERE id = ?"),
     avanzar: db.prepare("UPDATE videos SET progreso = ? WHERE id = ?"),
     borrar: db.prepare("DELETE FROM videos WHERE id = ?"),
+    pedido: db.prepare("SELECT lote FROM pedidos_v1 WHERE id = ?"),
+    anotarPedido: db.prepare("INSERT OR REPLACE INTO pedidos_v1 (id, lote) VALUES (?, ?)"),
+    enUso: db.prepare(`SELECT EXISTS (SELECT 1 FROM videos WHERE id <> :id AND instr(pedido, :key))
+      OR EXISTS (SELECT 1 FROM trabajos WHERE group_id <> :id AND (instr(payload, :key) OR instr(result, :key))) AS si`),
   };
   return {
     /** Todo o nada, también dentro de otra transacción. */
@@ -56,5 +61,13 @@ export function crearTabla(db: DatabaseSync) {
     reanudar(id: string) { q.reanudar.run(id); },
     avanzar(id: string, progreso: number) { q.avanzar.run(progreso, id); },
     borrar(id: string) { q.borrar.run(id); },
+    /** Los videos del lote que creó ese pedido, si alguno sigue existiendo. */
+    delPedido(pedidoId: string): FilaVideo[] {
+      const f = q.pedido.get(pedidoId);
+      return f ? q.porLote.all(f.lote as string).map(aFila) : [];
+    },
+    anotarPedido(pedidoId: string, lote: string) { q.anotarPedido.run(pedidoId, lote); },
+    /** true si otro video o trabajo nombra el archivo. */
+    enUsoPorOtro: (id: string, key: string) => !!q.enUso.get({ id, key })!.si,
   };
 }

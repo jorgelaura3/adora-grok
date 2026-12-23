@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -291,6 +291,154 @@ it("rehacer una escena cambia solo esa pieza y el video anterior sigue hasta ten
   for (const k of [antes.videoKey!, ambos.videoKey!, ...claves(ambos, "clipKey")]) expect(await app.ctx.storage.head(k!)).toBeNull();
 });
 
+describe("un cambio que no sale", () => {
+  async function conVideo() {
+    const espia = motorEspia();
+    const app = await abrir(espia);
+    const { videos: [v] } = await crear(app);
+    return { espia, app, id: v!.id, antes: await terminar(app, v!.id) };
+  }
+
+  it("deja el video anterior, dice qué pasó y permite rehacer otra escena o reintentar", async () => {
+    const { espia, app, id, antes } = await conVideo();
+    espia.fallar = (p) => p.kind === "video";
+    await pedir(app, `${id}/escenas/2/rehacer`, { que: "clip" });
+    const roto = await terminar(app, id);
+    expect(roto).toMatchObject({ estado: "completado", videoKey: antes.videoKey, escenas: antes.escenas });
+    expect(roto.error).toMatch(/video anterior sigue disponible.*escena 2.*fallo de prueba/);
+
+    // La escena que no salió conserva su versión anterior y no bloquea a las demás.
+    espia.fallar = () => false;
+    expect((await pedir(app, `${id}/escenas/3/rehacer`, { que: "clip" })).body.estado).toBe("produciendo");
+    const otra = await terminar(app, id);
+    expect(otra).toMatchObject({ estado: "completado", progreso: 1 });
+    expect(otra.error).toBeUndefined();
+    expect(otra.escenas.map((e, i) => e.clipKey === antes.escenas[i]!.clipKey)).toEqual([true, true, false]);
+    expect(otra.videoKey).not.toBe(antes.videoKey);
+
+    await pedir(app, `${id}/escenas/2/rehacer`, { que: "clip" });
+    const final = await terminar(app, id);
+    expect(final.escenas[1]!.clipKey).not.toBe(antes.escenas[1]!.clipKey);
+    expect(final.error).toBeUndefined();
+  });
+
+  it("al cancelarlo también, y reintentar lo termina", async () => {
+    const { espia, app, id, antes } = await conVideo();
+    espia.retener = (p) => p.kind === "video";
+    await pedir(app, `${id}/escenas/1/rehacer`, { que: "clip" });
+    expect((await pedir(app, `${id}/cancelar`, {})).body).toMatchObject({ estado: "completado", videoKey: antes.videoKey, error: expect.stringContaining("canceló") });
+    espia.retener = () => false;
+    await pedir(app, `${id}/reintentar`, {});
+    const fin = await terminar(app, id);
+    expect(fin.error).toBeUndefined();
+    expect(fin.videoKey).not.toBe(antes.videoKey);
+  });
+
+  it("repetir la imagen con el clip en marcha no deja el video como fallido por el clip reemplazado", async () => {
+    const espia = motorEspia();
+    espia.retener = (p) => p.kind === "voice";
+    const app = await abrir(espia);
+    const { videos: [v] } = await crear(app);
+    await expect.poll(async () => (await ver(app, v!.id)).escenas.filter((e) => e.imagenKey).length, { timeout: 10_000 }).toBe(3);
+    await pedir(app, `${v!.id}/escenas/2/rehacer`, { que: "imagen" });
+    espia.retener = () => false;
+    const fin = await terminar(app, v!.id);
+    expect(app.ctx.queue.group(v!.id).filter((t) => t.status === "fallido").map((t) => t.type)).toEqual(["escena.clip"]);
+    expect(fin.error).toBeUndefined();
+    expect(fin.estado).toBe("completado");
+    expect(espia.cuenta("video")).toBe(3);
+  });
+});
+
+it("repetir un pedido con el mismo id devuelve el lote ya creado", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "studio-t15-"));
+  try {
+    const cuerpo = { pedidoId: "pedido-1", brief, carrito: [{ ...item, cantidad: 2 }] };
+    const a = await appDePrueba(env, dir);
+    const dos = await Promise.all([1, 2].map(async () => (await a.json("/api/videos", cuerpo)).json() as any));
+    expect(dos[0].lote).toBe(dos[1].lote);
+    await a.cerrar();
+    const b = await appDePrueba(env, dir);
+    const r = await b.json("/api/videos", cuerpo);
+    expect(r.status).toBe(201);
+    expect(((await r.json()) as any).videos.map((v: any) => v.id)).toEqual(dos[0].videos.map((v: any) => v.id));
+    expect(((await (await b.app.request("/api/videos")).json()) as any).videos).toHaveLength(2);
+    expect(((await (await b.json("/api/videos", { ...cuerpo, pedidoId: "pedido-2" })).json()) as any).lote).not.toBe(dos[0].lote);
+    await b.cerrar();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+describe("tarjeta final", () => {
+  const producir = async (extra: object, itemExtra: object = {}) => {
+    const app = await abrir();
+    const original = app.ctx.services.guion;
+    const cambiar = (r: any) => {
+      Object.assign(r.guion.cierre, { titular: "Por solo ochenta soles", oferta: "Regalo sorpresa", detalle: "Fácil de lavar", llamado: "Compra aquí" });
+      return r;
+    };
+    app.ctx.services.guion = {
+      ...original,
+      escribirGuion: async (...a) => cambiar(await original.escribirGuion(...a)), guionPropio: async (...a) => cambiar(await original.guionPropio(...a)),
+    };
+    let tarjeta: any;
+    const { montar } = app.ctx.services.montaje;
+    app.ctx.services.montaje = { montar: (e, o) => { tarjeta = e.tarjeta; return montar(e, o); } };
+    const { videos: [v] } = await crear(app, [{ ...item, ...itemExtra }], extra);
+    const fin = await terminar(app, v!.id);
+    expect(fin.estado).toBe("completado");
+    return { tarjeta, fin };
+  };
+
+  it("lleva la oferta y el llamado de la ficha, y no revela un precio oculto", async () => {
+    const { tarjeta, fin } = await producir({ precio: "S/ 80", destino: "whatsapp" });
+    expect(tarjeta).toMatchObject({ titular: "Licuamás", oferta: "Envío gratis en Lima", detalle: "Fácil de lavar", llamado: "Escríbenos por WhatsApp" });
+    expect(fin.guion!.cierre).toMatchObject({ oferta: "Envío gratis en Lima", llamado: "Escríbenos por WhatsApp" });
+    expect(fin.avisos.filter((a) => a.startsWith("Cierre: dice el precio"))).toEqual([]);
+  });
+  it("muestra el precio si la ficha lo pide", async () => {
+    expect((await producir({ precio: "S/ 80", mostrarPrecio: true })).tarjeta.titular).toBe("Por solo ochenta soles");
+  });
+  it("sin oferta en la ficha, un guion propio no lleva ninguna", async () => {
+    expect((await producir({ oferta: "" }, { guionPropio: "Hola.\n\nEsto es nuevo.\n\nPídelo." })).tarjeta.oferta).toBe("");
+  });
+});
+
+it("las copias de un guion propio piden imágenes distintas", async () => {
+  const espia = motorEspia();
+  const app = await abrir(espia);
+  const { videos } = await crear(app, [{ ...item, cantidad: 3, guionPropio: "Hola.\n\nEsto es nuevo.\n\nPídelo." }]);
+  await Promise.all(videos.map((v) => terminar(app, v.id)));
+  const distintos = (k: string) => new Set(espia.pedidos.filter((p) => p.kind === k).map((p) => p.prompt)).size;
+  expect([distintos("text"), distintos("image"), distintos("voice")]).toEqual([3, 9, 1]);
+});
+
+it("muestra los avisos de los clips", async () => {
+  const app = await abrir();
+  const { videos: [v] } = await crear(app);
+  await terminar(app, v!.id);
+  const clip = app.ctx.queue.group(v!.id).find((t) => t.type === "escena.clip")!;
+  app.ctx.db.prepare("UPDATE trabajos SET result = ? WHERE id = ?").run(JSON.stringify({ ...(clip.result as object), avisos: ["Escena 1: el clip es corto"] }), clip.id);
+  expect((await ver(app, v!.id)).avisos).toContain("Escena 1: el clip es corto");
+});
+
+it("borrar quita todo lo generado, también la narración original, y nada ajeno", async () => {
+  const app = await abrir();
+  const foto = "foto-mia.png", png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfKY52fTcuYAAAAAElFTkSuQmCC", "base64");
+  await app.ctx.storage.put(foto, png, "image/png");
+  const { videos } = await crear(app, [{ ...item, cantidad: 2 }], { fotosProducto: [foto] });
+  const [a, b] = await Promise.all(videos.map((v) => terminar(app, v.id)));
+  // El segundo video usa una imagen del primero.
+  const compartida = a!.escenas[0]!.imagenKey!;
+  app.ctx.db.prepare("UPDATE videos SET pedido = json_set(pedido, '$.brief.fotosProducto[1]', ?) WHERE id = ?").run(compartida, b!.id);
+  const archivos = () => readdirSync(join(app.dir, "files")).filter((n) => /\.(png|mp4|mp3|wav)$/.test(n)).sort();
+  await pedir(app, a!.id, {}, "DELETE");
+  expect(archivos()).toContain(compartida);
+  expect(archivos()).toContain(foto);
+  expect(await app.ctx.storage.head(b!.videoKey!)).not.toBeNull();
+  await pedir(app, b!.id, {}, "DELETE");
+  expect(archivos()).toEqual([compartida, foto].sort());
+});
+
 it("rechaza con un mensaje claro lo que no se puede hacer", async () => {
   const app = await appDePrueba(env);
   const motivo = async (cuerpo: object) => {
@@ -303,6 +451,7 @@ it("rechaza con un mensaje claro lo que no se puede hacer", async () => {
   expect(await motivo({ carrito: [{ tematica: "clonar" }] })).toContain("referencia");
   expect(await motivo({ brief: { ...brief, dolor: "" } })).toBe("Datos no válidos");
   expect(await motivo({ brief: { ...brief, fotosProducto: ["perdida.png"] } })).toContain("fotos");
+  expect(await motivo({ carrito: [1, 2, 3, 4].map(() => ({ ...item, cantidad: 8 })) })).toMatch(/hasta 30 videos y este tiene 32/);
   expect(await motivo({ motor: "otro" })).toContain("otro");
   expect((await pedir(app, "nada")).status).toBe(404);
   expect(((await (await app.app.request("/api/videos")).json()) as any).videos).toEqual([]);

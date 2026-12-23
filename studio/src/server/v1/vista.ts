@@ -2,25 +2,35 @@
 import type { Brief, Etapa, EstadoVideo, Guion } from "../../shared/schemas.ts";
 import { ETAPAS } from "../../shared/schemas.ts";
 import type { Ctx, Trabajo } from "../contracts.ts";
-import type { EscenaVigente } from "../scenes/tipos.ts";
+import { TIPO_CLIP, TIPO_IMAGEN } from "../scenes/servicio.ts";
+import type { CargaClip, CargaImagen, ResultadoClipEscena, ResultadoImagenEscena } from "../scenes/tipos.ts";
 import type { Tabla } from "./tabla.ts";
-import { TIPO_GUION, TIPO_MONTAJE, TIPO_VOZ, type FilaVideo, type ResultadoMontaje, type VistaVideo } from "./tipos.ts";
+import { TIPO_GUION, TIPO_MONTAJE, TIPO_VOZ, type CargaMontaje, type FilaVideo, type ResultadoMontaje, type VistaVideo } from "./tipos.ts";
 
 const PESO: Record<Etapa, number> = { guion: 0.1, voz: 0.1, imagenes: 0.3, clips: 0.35, montaje: 0.15 };
 
-export interface Actuales { porEtapa: Record<Etapa, Trabajo[]>; escenas: EscenaVigente[]; montaje?: Trabajo<unknown, ResultadoMontaje> }
+interface Piezas { numero: number; imagen?: ResultadoImagenEscena; clip?: ResultadoClipEscena }
+export interface Actuales { porEtapa: Record<Etapa, Trabajo[]>; /** Lo último terminado. */ escenas: Piezas[]; montaje?: Trabajo<CargaMontaje, ResultadoMontaje> }
 
-/** Los trabajos que cuentan: al rehacer una escena, sus versiones anteriores dejan de importar. */
+/** Cuentan los trabajos que usa el último montaje: una versión reemplazada puede fallar o cancelarse sin consecuencias. */
 export function actuales(ctx: Ctx, id: string): Actuales {
   const grupo = ctx.queue.group(id);
   const de = (...tipos: string[]) => grupo.filter((t) => tipos.includes(t.type));
-  const escenas = ctx.services.escenas.vigentes(id, id);
-  const montaje = de(TIPO_MONTAJE).at(-1) as Trabajo<unknown, ResultadoMontaje> | undefined;
+  const montaje = de(TIPO_MONTAJE).at(-1) as Actuales["montaje"];
+  const porId = new Map(grupo.map((t) => [t.id, t]));
+  const clips = (montaje?.payload.escenas ?? []).map((e) => porId.get(e.clip) as Trabajo<CargaClip>);
+  const imagenes = clips.map((c) => porId.get(c.payload.imagenJobId)!);
+  const terminado = (tipo: string, usado: Trabajo, numero: number) => (usado.status === "listo" ? usado
+    : grupo.findLast((t) => t.type === tipo && t.status === "listo" && (t.payload as CargaImagen).escena.numero === numero))?.result ?? undefined;
+  const escenas = clips.map((c, i) => {
+    const { numero } = c.payload.escena;
+    return { numero, imagen: terminado(TIPO_IMAGEN, imagenes[i]!, numero), clip: terminado(TIPO_CLIP, c, numero) } as Piezas;
+  });
   return {
     escenas, montaje,
     porEtapa: {
       guion: de(TIPO_GUION), voz: de("voz.narracion", TIPO_VOZ),
-      imagenes: escenas.map((e) => e.imagen), clips: escenas.map((e) => e.clip), montaje: montaje ? [montaje] : [],
+      imagenes, clips, montaje: montaje ? [montaje] : [],
     },
   };
 }
@@ -74,9 +84,21 @@ export function estadoDe(v: FilaVideo, { porEtapa, montaje }: Actuales): { estad
   return { estado: montaje?.status === "listo" ? "completado" : "produciendo", etapa: pendiente };
 }
 
+/** Lo que ve la persona: un cambio que no salió no quita el video que ya estaba listo. */
+function paraMostrar(v: FilaVideo, a: Actuales): { estado: EstadoVideo; etapa: Etapa; error?: string } {
+  const { estado, etapa, roto } = estadoDe(v, a);
+  const error = roto && explicar(etapa, roto);
+  if (!v.videoKey || (estado !== "fallido" && estado !== "cancelado")) return { estado, etapa, error };
+  return {
+    estado: "completado", etapa: "montaje",
+    error: estado === "cancelado" ? "Se canceló el último cambio. El video anterior sigue disponible."
+      : `El último cambio no se pudo hacer; el video anterior sigue disponible. ${error}`,
+  };
+}
+
 export function ver(ctx: Ctx, tabla: Tabla, v: FilaVideo): VistaVideo {
   const a = actuales(ctx, v.id);
-  const { estado, etapa, roto } = estadoDe(v, a);
+  const { estado, etapa, error } = paraMostrar(v, a);
   // Un trabajo que se repite vuelve a contar desde cero; lo que ve la persona no retrocede.
   const progreso = estado === "completado" ? 1 : Math.max(v.progreso, Math.min(0.99, Math.round(avance(a) * 1000) / 1000));
   if (progreso > v.progreso) tabla.avanzar(v.id, progreso);
@@ -85,12 +107,12 @@ export function ver(ctx: Ctx, tabla: Tabla, v: FilaVideo): VistaVideo {
   return {
     id: v.id, lote: v.lote, creado: v.creado, estado, etapa, progreso,
     ...((estado === "dirigiendo" || estado === "produciendo") && { etiqueta: etiquetaDe(etapa, a.porEtapa[etapa]) }),
-    ...(roto && { error: explicar(etapa, roto) }),
+    ...(error && { error }),
     ...(v.videoKey && { videoKey: v.videoKey }),
     ...(v.guion && { guion: v.guion, textoAnuncio: textoAnuncio(v.guion, brief, catalogo.todo.destinos.find((d) => d.id === brief.destino)!.descripcion) }),
-    avisos: [...v.avisos, ...a.escenas.flatMap((e) => e.imagen.result?.avisos ?? [])],
+    avisos: [...v.avisos, ...a.escenas.flatMap((e) => [...(e.imagen?.avisos ?? []), ...(e.clip?.avisos ?? [])])],
     escenas: a.escenas.map((e) => ({
-      numero: e.numero, ...(e.imagen.result && { imagenKey: e.imagen.result.key }), ...(e.clip.result && { clipKey: e.clip.result.key }),
+      numero: e.numero, ...(e.imagen && { imagenKey: e.imagen.key }), ...(e.clip && { clipKey: e.clip.key }),
     })),
     pedido: { brief, item },
   };

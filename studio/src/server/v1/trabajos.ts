@@ -1,13 +1,14 @@
 // Los pasos de un video: el guion encola todo lo demás y el montaje junta las piezas.
-import { createHash } from "node:crypto";
 import type { Guion } from "../../shared/schemas.ts";
 import type { AudioVoz, ResultadoNarracion } from "../audio/module.ts";
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx, type Trabajo } from "../contracts.ts";
 import type { Lienzo } from "../montage/ffmpeg.ts";
-import type { EscenaVisual, ResultadoClipEscena } from "../scenes/tipos.ts";
+import { TIPO_CLIP } from "../scenes/servicio.ts";
+import type { CargaClip, EscenaVisual, ResultadoClipEscena } from "../scenes/tipos.ts";
 import { opcionesDeTrabajo } from "../script/pedir.ts";
 import { palabras } from "../script/reparto.ts";
-import { PALABRAS_POR_SEGUNDO } from "../script/revision.ts";
+import { avisosDeGuion, PALABRAS_POR_SEGUNDO } from "../script/revision.ts";
+import { cierreFiel, fuentesDe } from "./cierre.ts";
 import type { Tabla } from "./tabla.ts";
 import {
   TIPO_GUION, TIPO_MONTAJE, TIPO_VOZ, type CargaGuion, type CargaMontaje, type CargaVoz, type FilaVideo, type PedidoVideoV1, type ResultadoMontaje,
@@ -30,11 +31,32 @@ const TOMAS: [orden: string, arranque: string][] = [
   ["décima", "una situación con humor"],
 ];
 
-function indicaciones({ item, toma, tomas }: PedidoVideoV1): string {
-  const [orden, arranque] = TOMAS[toma % TOMAS.length]!;
+/** Cuando el texto es del vendedor, las copias solo pueden distinguirse por lo que se ve. */
+const MIRADAS = [
+  "planos cercanos con luz cálida de mañana", "planos abiertos al aire libre con luz de día", "vista desde arriba sobre una mesa ordenada",
+  "luz de atardecer y sombras largas", "interior acogedor de noche con luz de lámparas", "fondo liso de color vivo y encuadre centrado",
+  "cámara a la altura de las manos, siguiendo la acción", "espacio amplio y minimalista con mucha luz", "ambiente urbano con movimiento al fondo",
+  "contraluz suave y reflejos",
+];
+
+function version(toma: number) {
   const tanda = Math.floor(toma / TOMAS.length);
+  return `${TOMAS[toma % TOMAS.length]![0]} versión${tanda ? ` de la ${TOMAS[tanda % TOMAS.length]![0]} repetición` : ""}`;
+}
+/** Vacío si no es una copia con guion propio. Va también en cada imagen, por si las descripciones salen iguales. */
+const miradaPropia = ({ item, toma, tomas }: PedidoVideoV1) =>
+  (tomas > 1 && item.guionPropio.trim() ? `Dirección visual de la ${version(toma)}: ${MIRADAS[toma % MIRADAS.length]}.` : "");
+
+function indicacionesPropio(p: PedidoVideoV1): string {
+  const mirada = miradaPropia(p);
+  return [p.brief.indicaciones, p.item.indicaciones.trim(), mirada && `${mirada} Este texto se graba en varias versiones: usa lugares, encuadres y acciones propios de esta.`]
+    .filter(Boolean).join("\n");
+}
+
+function indicaciones({ item, toma, tomas }: PedidoVideoV1): string {
+  const [, arranque] = TOMAS[toma % TOMAS.length]!;
   const copia = tomas > 1
-    ? `Es la ${orden} versión${tanda ? ` de la ${TOMAS[tanda % TOMAS.length]![0]} repetición` : ""} de una serie sobre el mismo producto${item.angulos.length ? " y el mismo ángulo" : ""}, y debe distinguirse de las demás. Empieza con ${arranque} y usa situaciones, frases y planos propios de esta versión.` : "";
+    ? `Es la ${version(toma)} de una serie sobre el mismo producto${item.angulos.length ? " y el mismo ángulo" : ""}, y debe distinguirse de las demás. Empieza con ${arranque} y usa situaciones, frases y planos propios de esta versión.` : "";
   return [item.indicaciones.trim(), copia].filter(Boolean).join("\n");
 }
 
@@ -46,17 +68,28 @@ function lienzo(ctx: Ctx): Lienzo | undefined {
   return m ? { ancho: Number(m[1]), alto: Number(m[2]) } : undefined;
 }
 
-/** Montaje de las versiones vigentes. Con las mismas piezas devuelve el que ya existe. */
+/** Montaje de las versiones vigentes; una escena cuyo último cambio no salió conserva la anterior. Con las mismas piezas sigue el que ya existe. */
 export function encolarMontaje(ctx: Ctx, videoId: string, guion: Guion): Trabajo {
   const vigentes = ctx.services.escenas.vigentes(videoId, videoId);
-  const vozDe = new Map(ctx.queue.group(videoId).filter((t) => t.type === TIPO_VOZ).map((t) => [(t.payload as CargaVoz).parte, t.id]));
+  const grupo = ctx.queue.group(videoId);
+  const clipDe = (numero: number) => {
+    const { clip } = vigentes.find((v) => v.numero === numero)!;
+    if (clip.status !== "fallido" && clip.status !== "cancelado") return clip.id;
+    return (grupo.findLast((t) => t.type === TIPO_CLIP && t.status === "listo" && (t.payload as CargaClip).escena.numero === numero) ?? clip).id;
+  };
+  const vozDe = new Map(grupo.filter((t) => t.type === TIPO_VOZ).map((t) => [(t.payload as CargaVoz).parte, t.id]));
   const escenas = guion.escenas.map(({ numero }) => ({
-    numero, clip: vigentes.find((v) => v.numero === numero)!.clip.id, voz: vozDe.get(String(numero)),
+    numero, clip: clipDe(numero), voz: vozDe.get(String(numero)),
   }));
   const vozCierre = vozDe.get(CIERRE);
-  const huella = createHash("sha256").update(escenas.map((e) => e.clip).join()).digest("hex").slice(0, 16);
+  const montajes = grupo.filter((t) => t.type === TIPO_MONTAJE);
+  const ultimo = montajes.at(-1);
+  if (ultimo && (ultimo.payload as CargaMontaje).escenas.every((e, i) => e.clip === escenas[i]!.clip)) {
+    ctx.queue.retry(ultimo.id);
+    return ultimo;
+  }
   return ctx.queue.enqueue({
-    type: TIPO_MONTAJE, groupId: videoId, key: `${TIPO_MONTAJE}:${videoId}:${huella}`,
+    type: TIPO_MONTAJE, groupId: videoId, key: `${TIPO_MONTAJE}:${videoId}:${montajes.length + 1}`,
     payload: { videoId, escenas, vozCierre } satisfies CargaMontaje,
     dependsOn: [...escenas.flatMap((e) => [e.clip, ...(e.voz ? [e.voz] : [])]), ...(vozCierre ? [vozCierre] : [])],
   });
@@ -118,19 +151,24 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla) {
     const opts = { ...opcionesDeTrabajo(trabajo), motor };
     const comun = { tematica: item.tematica, clips: item.clips };
     // Si el servidor se cerró con el guion ya guardado, no se pide otro.
-    const { guion, avisos } = v.guion ? { guion: v.guion, avisos: v.avisos }
+    const escrito = v.guion ? { guion: v.guion, avisos: v.avisos }
       : item.guionPropio.trim()
         ? await ctx.services.guion.guionPropio({
-          ...comun, texto: item.guionPropio, brief: { ...brief, indicaciones: [brief.indicaciones, item.indicaciones].filter(Boolean).join("\n") },
+          ...comun, texto: item.guionPropio, brief: { ...brief, indicaciones: indicacionesPropio(v.pedido) },
         }, opts)
         : await ctx.services.guion.escribirGuion({
           ...comun, brief, angulo: item.angulos[0], indicaciones: indicaciones(v.pedido) || undefined, referencia,
         }, opts);
     trabajo.signal.throwIfAborted();
+    const guion = { ...escrito.guion, cierre: cierreFiel(ctx, v.pedido, escrito.guion.cierre) };
+    // La tarjeta pudo cambiar: sus avisos se calculan sobre lo que de verdad se verá.
+    const esCierre = (a: string) => a.startsWith("Cierre: ");
+    const avisos = [...escrito.avisos.filter((a) => !esCierre(a)), ...avisosDeGuion(guion, brief, { fuentes: fuentesDe(v.pedido) }).filter(esCierre)];
     const propio = referencia?.estiloVisual;
+    const estilo = tematica.estiloVisual || (typeof propio === "string" ? propio : "Video publicitario realista, luz natural");
     tabla.atomico(() => {
       tabla.guardarGuion(videoId, guion, avisos);
-      encolarPiezas(v, guion, tematica.estiloVisual || (typeof propio === "string" ? propio : "Video publicitario realista, luz natural"));
+      encolarPiezas(v, guion, [estilo, miradaPropia(v.pedido)].filter(Boolean).join(". "));
     });
   }, { concurrency: 6 });
 
@@ -141,7 +179,8 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla) {
   }, { concurrency: 8 });
 
   ctx.queue.register(TIPO_MONTAJE, async (p: CargaMontaje, { job, signal, progress }: ContextoTrabajo): Promise<ResultadoMontaje | null> => {
-    const { pedido: { brief }, guion } = video(p.videoId);
+    const { pedido, guion } = video(p.videoId);
+    const { brief } = pedido;
     const posteriores = () => {
       const montajes = ctx.queue.group(p.videoId).filter((t) => t.type === TIPO_MONTAJE);
       return montajes.slice(montajes.findIndex((t) => t.id === job.id) + 1);
@@ -152,7 +191,7 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla) {
     const pista = ctx.services.audio.listarMusica().find((m) => m.origen === "carpeta");
     const musicaKey = await ctx.services.audio.musicaDeFondo(pista?.id);
     const clips = p.escenas.map((e) => resultado<ResultadoClipEscena>(e.clip, `el clip de la escena ${e.numero}`));
-    const { titular, oferta, detalle, llamado } = guion!.cierre;
+    const { titular, oferta, detalle, llamado } = cierreFiel(ctx, pedido, guion!.cierre);
     const foto = brief.fotosProducto[0];
     const r = await ctx.services.montaje.montar({
       escenas: p.escenas.map((e, i) => {

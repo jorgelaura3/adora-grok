@@ -19,10 +19,14 @@ export interface FilaVideo {
 export interface VistaVideo {
   id: string; lote: string; creado: string;
   estado: EstadoVideo; etapa: Etapa; progreso: number;
-  etiqueta?: string; error?: string;
+  etiqueta?: string;
+  /** Por qué falló. En un video `completado`, qué pasó con el último cambio: el video anterior sigue siendo válido. */
+  error?: string;
   /** Al rehacer sigue siendo el anterior hasta que el nuevo está listo. */
   videoKey?: string;
-  guion?: Guion; avisos: string[]; textoAnuncio?: string;
+  guion?: Guion;
+  /** Detalles que conviene revisar; no impiden usar el video. */
+  avisos: string[]; textoAnuncio?: string;
   /** Lo último terminado de cada escena. */
   escenas: { numero: number; imagenKey?: string; clipKey?: string }[];
   pedido: { brief: Brief; item: ItemCarrito };
