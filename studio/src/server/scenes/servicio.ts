@@ -1,5 +1,5 @@
 import type { Ctx, Trabajo } from "../contracts.ts";
-import type { CargaClip, CargaImagen, Escenas, EscenaVigente, EscenaVisual, PedidoEscenas } from "./tipos.ts";
+import type { CargaClip, CargaImagen, Escenas, EscenaVigente, EscenaVisual, EstadoImagen, PedidoEscenas } from "./tipos.ts";
 
 export const TIPO_IMAGEN = "escena.imagen";
 export const TIPO_CLIP = "escena.clip";
@@ -88,7 +88,10 @@ export function crearEscenas(ctx: Ctx): Escenas {
           const c = imagen.payload;
           // Las demás escenas copiaron el producto de esta: su nueva versión también debe copiarlo.
           const referenciaJobId = c.referenciaJobId ?? (c.esReferencia ? imagen.id : undefined);
-          imagenId = encolarTrabajo(TIPO_IMAGEN, groupId, { ...c, version: c.version + 1, referenciaJobId });
+          const rechazos = ((imagen.state as EstadoImagen | null)?.intentos ?? []).filter((i) => !i.aprobada && i.motivo).map((i) => i.motivo);
+          imagenId = encolarTrabajo(TIPO_IMAGEN, groupId, {
+            ...c, version: c.version + 1, referenciaJobId, correcciones: [...new Set([...(c.correcciones ?? []), ...rechazos])],
+          });
         }
         const c = clip.payload;
         const clipId = encolarTrabajo(TIPO_CLIP, groupId, {

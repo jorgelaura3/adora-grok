@@ -6,7 +6,7 @@ import { ErrorDefinitivo, type Ctx, type Modulo } from "../contracts.ts";
 import { tipoPorClave } from "../storage/claves.ts";
 import { crearMusica, generarMusica, NuevaPista, type PedidoMusicaFondo, type Pista } from "./musica.ts";
 import { normalizarArchivo } from "./sonido.ts";
-import { narracion, pedidoVoz, TABLA_PARTES, vozEscena, type PedidoNarracion, type PedidoVozEscena } from "./voz.ts";
+import { archivosDeNarracion, narracion, pedidoVoz, TABLA_PARTES, vozEscena, type PedidoNarracion, type PedidoVozEscena } from "./voz.ts";
 
 export type { AudioVoz, ResultadoNarracion } from "./voz.ts";
 
@@ -20,6 +20,8 @@ export interface ServicioAudio {
   encolarVoz(p: Encolar & PedidoVozEscena): string;
   /** null si el motor no hace música. Resultado: `{ key, seconds }`, o null si no salió. */
   encolarMusica(p: Encolar & PedidoMusicaFondo): string | null;
+  /** Claves de los archivos de una narración, incluido el audio original del motor. */
+  archivosDe(trabajoId: string): string[];
   listarMusica(): Pista[];
   /** Clave en el almacén de la pista elegida; sin id, null. */
   musicaDeFondo(id: string | null | undefined): Promise<string | null>;
@@ -52,6 +54,7 @@ export function crearAudio(ctx: Ctx, carpetaMusica?: string): ServicioAudio & { 
       try { ctx.engines.resolve("music", motor); } catch { return null; }
       return encolar("musica.generar", p, { descripcion, segundos, motor } satisfies PedidoMusicaFondo);
     },
+    archivosDe: (trabajoId) => archivosDeNarracion(ctx, trabajoId),
     listarMusica: musica.listar,
     musicaDeFondo: musica.deFondo,
     async normalizar(key, opts) {

@@ -51,8 +51,23 @@ interface CargaComun {
   referenciaJobId?: string;
   dependsOn: string[];
 }
-export interface CargaImagen extends CargaComun { esReferencia: boolean }
+export interface CargaImagen extends CargaComun {
+  esReferencia: boolean;
+  /** Lo que la revisión rechazó en versiones anteriores de esta imagen. */
+  correcciones?: string[];
+}
 export interface CargaClip extends CargaComun { imagenJobId: string }
+
+/** `puntaje` es null si no se pudo revisar. */
+export interface IntentoImagen { key: string; aprobada: boolean; puntaje: number | null; motivo: string }
+export interface EstadoImagen {
+  externalId?: string;
+  /** Imagen válida que aún no pasó por el revisor. */
+  porRevisar?: string;
+  /** Pedido de revisión de `porRevisar` ya enviado. */
+  revisionId?: string;
+  intentos: IntentoImagen[];
+}
 
 export interface EscenaVigente {
   prefijo: string; numero: number;

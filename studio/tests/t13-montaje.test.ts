@@ -3,11 +3,12 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { medir } from "../src/server/montage/audio.ts";
+import { medir, mezclar } from "../src/server/montage/audio.ts";
 import { ajustar, guardarPng, limpiar, medirTexto, texto } from "../src/server/montage/dibujo.ts";
-import type { EntradaMontaje, EscenaMontaje } from "../src/server/montage/montar.ts";
+import { duracionReal } from "../src/server/montage/ffmpeg.ts";
+import { comprobar, type EntradaMontaje, type EscenaMontaje } from "../src/server/montage/montar.ts";
 import { clasico } from "../src/server/montage/styles/base.ts";
-import { agrupar, colocar, repartirTexto } from "../src/server/montage/subtitulos.ts";
+import { agrupar, colocar, repartirTexto, tiemposValidos } from "../src/server/montage/subtitulos.ts";
 import { dibujarTarjeta } from "../src/server/montage/tarjeta.ts";
 import { Guion } from "../src/shared/schemas.ts";
 import { appDePrueba } from "./helpers.ts";
@@ -16,6 +17,8 @@ const guion = Guion.parse(JSON.parse(readFileSync(join(import.meta.dirname, "fix
 const subs = clasico.subtitulos;
 const lienzo = { ancho: 180, alto: 320 };
 const dir = mkdtempSync(join(tmpdir(), "t13-"));
+// Carpeta temporal propia: otros archivos de prueba también montan videos a la vez.
+process.env.TMPDIR = dir;
 const en = (n: string) => join(dir, n);
 const ff = (...a: string[]) => execFileSync("ffmpeg", ["-v", "error", "-y", ...a]);
 const tono = (hz: number, seg: number, vol = 0.3) => ["-f", "lavfi", "-i", `sine=f=${hz}:d=${seg}:r=48000,volume=${vol}`];
@@ -80,6 +83,17 @@ describe("subtítulos", () => {
     expect(agrupar(repartirTexto("¡Compra!", 2), 2, subs)).toHaveLength(1);
   });
 
+  test("detecta tiempos inservibles", () => {
+    const ps = "Hola Perú hoy tienes envío gratis en Lima".split(" ");
+    const con = (f: (i: number) => [number, number]) => ps.map((text, i) => { const [start, end] = f(i); return { text, start, end }; });
+    expect(tiemposValidos(con((i) => [i * 0.5, i * 0.5 + 0.4]), 4)).toBe(true);
+    expect(tiemposValidos([{ text: "Hola", start: 0.1, end: 0.5 }], 4)).toBe(true);
+    for (const f of [
+      () => [0, 0], (i: number) => [i === 3 ? NaN : i * 0.5, i * 0.5 + 0.4], (i: number) => [i === 4 ? 0.1 : i * 0.5, i * 0.5 + 0.4],
+      (i: number) => [i * 0.5, i === 2 ? 99 : i * 0.5 + 0.4], (i: number) => [i ? 3.2 + i * 0.05 : 0, 3.2 + i * 0.05], (i: number) => [i, i + 0.9],
+    ] as ((i: number) => [number, number])[]) expect(tiemposValidos(con(f), 4)).toBe(false);
+  });
+
   test("nunca se salen de la zona segura, ni con palabras larguísimas", () => {
     const L = { ancho: 1080, alto: 1920 };
     for (const ts of [["Hola", "tú"], ["electroencefalografistas", "internacionalización"], ["Supercalifragilisticoespialidosamenteinolvidable"], ["¿Trabajas", "fuera", "de", "Huancavelica?"]]) {
@@ -98,12 +112,16 @@ describe("textos", () => {
   test("conserva tildes, ñ y signos; quita emojis", () => {
     expect(limpiar("⏰ ¿Mañana, así? ¡Pingüino! 👩🏽‍🍳 50 % “off” — S/ 99 €5 ✅ 1️⃣")).toBe("¿Mañana, así? ¡Pingüino! 50 % “off” — S/ 99 €5 1");
     expect(limpiar("man\u0303ana")).toBe("mañana");
+    expect(limpiar("\u221220% USB\u2011C sú\u00adper")).toBe("\u221220% USB-C súper");
+    const oferta = "−20% €5 S/ 9 ₡900 $3 £2 ₲5 2×1 25° ½ ¼ ¾ ⅓ “a” ‘b’ l’u «c» … – — · • 1ª 2º m² ± ≈ ≤ → ™ ® № 5′ 6″";
+    expect(limpiar(oferta)).toBe(oferta);
+    expect(limpiar("５０％ ﬁn ㎏ ①")).toBe("50% fin kg 1");
   });
 
   test("cada signo del español tiene su propio dibujo en las dos tipografías", async () => {
     for (const peso of [500, 800] as const) {
       const imagenes = new Set<string>();
-      const letras = [..."aáeéiíoóuúünñAÁEÉIÍOÓUÚÜNÑ¿¡?!“”—…€%$/&"];
+      const letras = [..."aáeéiíoóuúünñAÁEÉIÍOÓUÚÜNÑ¿¡?!“”‘’«»—–−…€₡₲£%$/&×°ºª½¼¾⅓²±≈≤→™®№′″•·"];
       for (const [i, c] of letras.entries()) {
         const f = en(`letra-${peso}-${i}.png`);
         await guardarPng(f, 60, 60, "0 0 60 60", texto(c, 8, 45, 40, peso));
@@ -213,6 +231,45 @@ describe("montaje", () => {
     const r = await m.montar({ escenas: [{ clipKey: "rojo.mp4", vozKey: "mudo.wav", texto: "" }], tarjeta: { ...tarjeta, vozKey: "mudo.wav" }, musicaKey: "mudo.wav", salida: lienzo });
     expect(r.seconds).toBeCloseTo(2, 1);
     expect(sondear(await m.ruta(r.key)).streams).toHaveLength(2);
+  });
+
+  test("con tiempos rotos los subtítulos avanzan igual, repartidos por el texto", async () => {
+    const m = await preparar("rojo.mp4");
+    const rotos = "Hola Perú, hoy tienes envío gratis".split(" ").map((text) => ({ text, start: 0, end: 0 }));
+    const r = await m.montar({ escenas: [{ clipKey: "rojo.mp4", texto: "Hola Perú, hoy tienes envío gratis", words: rotos }], tarjeta, salida: lienzo });
+    const f = await m.ruta(r.key), franja = (seg: number) => cuadro(f, seg).subarray(180 * 180 * 3, 260 * 180 * 3).toString("base64");
+    expect(new Set([franja(0.1), franja(0.8), franja(1.8)]).size).toBe(3);
+  });
+
+  test("el sonido llega hasta el final aunque `amix` pierda los tiempos", async () => {
+    // Con estas duraciones FFmpeg entrega casi siempre cuadros sin tiempo al acabar la primera voz.
+    ff("-f", "lavfi", "-i", "sine=f=150:d=8:r=48000", "-ac", "2", en("fondo.mp3"));
+    for (const primera of [3.6786, 3.7441]) {
+      const largos = [primera, 2.3];
+      largos.forEach((d, i) => ff("-f", "lavfi", "-i", `sine=f=${500 + i * 200}:r=44100:d=${d}`, "-b:a", "128k", en(`voz-${i}.mp3`)));
+      const inicio = Math.round(primera * 30) / 30, total = Math.round((primera + 2.3) * 30) / 30;
+      const mezcla = await mezclar(dir, [{ ruta: en("voz-0.mp3"), inicio: 0, duracion: primera }, { ruta: en("voz-1.mp3"), inicio, duracion: 2.3 }], en("fondo.mp3"), total);
+      expect(await duracionReal(mezcla)).toBeCloseTo(total, 1);
+      // La segunda voz sigue en su sitio.
+      expect(nivel(mezcla, 700, inicio + 0.05, 0.3) - nivel(mezcla, 700, inicio - 0.4, 0.3)).toBeGreaterThan(20);
+      expect(nivel(mezcla, 700, total - 0.4, 0.3)).toBeGreaterThan(-25);
+    }
+  });
+
+  test("rechaza un video final con el sonido cortado", async () => {
+    ff("-i", en("rojo.mp4"), ...tono(500, 0.8), "-map", "0:v", "-map", "1:a", "-c:v", "copy", en("cortado.mp4"));
+    await expect(comprobar(en("cortado.mp4"), 2)).rejects.toThrow("incompleto");
+    ff("-i", en("rojo.mp4"), ...tono(500, 2), "-map", "0:v", "-map", "1:a", "-c:v", "copy", en("entero.mp4"));
+    await comprobar(en("entero.mp4"), 2);
+  });
+
+  test("mide de verdad un MP3 variable sin cabecera de duración", async () => {
+    ff("-f", "lavfi", "-i", "anoisesrc=d=2:a=0.5:r=44100", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=2", "-filter_complex", "[0][1]concat=v=0:a=1", "-q:a", "2", "-write_xing", "0", en("vbr.mp3"));
+    const declarada = Number(sondear(en("vbr.mp3")).format.duration);
+    expect(Math.abs(declarada - 4)).toBeGreaterThan(0.3);
+    const m = await preparar("rojo.mp4", "vbr.mp3");
+    const r = await m.montar({ escenas: [{ clipKey: "rojo.mp4", vozKey: "vbr.mp3", texto: "" }], tarjeta, salida: lienzo });
+    expect(Math.abs(r.seconds - 8)).toBeLessThan(0.15);
   });
 
   test("al cancelar o fallar no deja temporales ni archivos", async () => {

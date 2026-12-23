@@ -3,19 +3,9 @@ import { ErrorDefinitivo, type ContextoTrabajo, type Ctx } from "../contracts.ts
 import type { PedidoMotor } from "../../shared/engine.ts";
 import { ArchivoInvalido, validarClip, validarImagen } from "./medios.ts";
 import { pedidoClip, pedidoImagen } from "./pedidos.ts";
-import type { CargaClip, CargaImagen, ResultadoClipEscena, ResultadoImagenEscena } from "./tipos.ts";
+import type { CargaClip, CargaImagen, EstadoImagen, ResultadoClipEscena, ResultadoImagenEscena } from "./tipos.ts";
 
 const MAX_CORRECCIONES = 2;
-
-interface Intento { key: string; aprobada: boolean; puntaje: number | null; motivo: string }
-interface EstadoImagen {
-  externalId?: string;
-  /** Imagen válida que aún no pasó por el revisor. */
-  porRevisar?: string;
-  /** Pedido de revisión de `porRevisar` ya enviado. */
-  revisionId?: string;
-  intentos: Intento[];
-}
 
 const mensaje = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -56,7 +46,7 @@ export function crearTrabajos(ctx: Ctx) {
       if (!estado.porRevisar) {
         progress(avance(0), intentos.length ? "Corrigiendo imagen" : "Creando imagen");
         try {
-          const pedido = pedidoImagen(c, fotos, [...new Set(intentos.map((i) => i.motivo).filter(Boolean))]);
+          const pedido = pedidoImagen(c, fotos, [...new Set([...(c.correcciones ?? []), ...intentos.map((i) => i.motivo)].filter(Boolean))]);
           const { key } = await generar(pedido, c.motor, signal, estado.externalId,
             (externalId) => guardar({ externalId, intentos }), (k) => validarImagen(ctx.storage, k, c.aspecto, signal));
           guardar({ porRevisar: key, intentos });
@@ -72,26 +62,32 @@ export function crearTrabajos(ctx: Ctx) {
       if (!revisor) return { key, avisos };
       progress(avance(0.7), "Revisando imagen");
       try {
-        const r = await revisor({
+        const revisar = () => revisor({
           key, escena: c.escena, estiloVisual: c.estiloVisual, producto: { ...c.producto, fotos }, personas: c.personas,
           motor: c.motor, signal, resumeId: estado.revisionId,
           onStart: (revisionId) => guardar({ porRevisar: key, revisionId, intentos }),
+        });
+        // Un fallo pasajero se intenta una vez más; retoma el pedido anterior si aún sirve.
+        const r = await revisar().catch((e) => {
+          if (signal.aborted || e instanceof ErrorDefinitivo) throw e;
+          return revisar();
         });
         signal.throwIfAborted();
         guardar({ intentos: [...intentos, { key, aprobada: r.aprobada, puntaje: r.puntaje, motivo: r.motivo }] });
       } catch (e) {
         if (signal.aborted) throw e;
-        avisos.push(`Escena ${c.escena.numero}: no se pudo revisar la imagen (${mensaje(e)})`);
+        avisos.push(`Escena ${c.escena.numero}: no se pudo revisar la imagen${intentos.length ? " corregida y se usa sin revisar" : ""} (${mensaje(e)})`);
         guardar({ intentos: [...intentos, { key, aprobada: false, puntaje: null, motivo: "" }] });
         break;
       }
     }
 
     const ultimo = estado.intentos.at(-1)!;
-    if (ultimo.aprobada) return { key: ultimo.key, avisos };
+    // Sin revisar, la corrección sigue siendo mejor apuesta que una imagen ya rechazada.
+    if (ultimo.aprobada || ultimo.puntaje === null) return { key: ultimo.key, avisos };
     // A igual puntaje gana la más reciente, que ya lleva las correcciones.
-    const mejor = estado.intentos.reduce((a, b) => ((b.puntaje ?? -Infinity) >= (a.puntaje ?? -Infinity) ? b : a));
-    if (mejor.puntaje !== null) avisos.push(`Escena ${c.escena.numero}: la imagen no pasó la revisión: ${mejor.motivo}`);
+    const mejor = estado.intentos.reduce((a, b) => (b.puntaje! >= a.puntaje! ? b : a));
+    avisos.push(`Escena ${c.escena.numero}: la imagen no pasó la revisión: ${mejor.motivo}`);
     return { key: mejor.key, avisos };
   }
 

@@ -3,4 +3,4 @@ import { registrarRespuestaMock } from "../engines/mock/respuestas.ts";
 import { TAREA_REVISION, type Revision } from "./imagen.ts";
 
 registrarRespuestaMock((p) => p.prompt.startsWith(TAREA_REVISION),
-  (): Revision => ({ problemas: [], motivo: "", puntaje: 9, decision: "aprobar" }));
+  (): Revision => ({ problemas: [], motivo: "", puntaje: 9 }));
