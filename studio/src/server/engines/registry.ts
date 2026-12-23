@@ -6,8 +6,8 @@ import { Detencion, ErrorDefinitivo, type Config, type Motores, type OpcionesMot
 export const NOMBRE_TIPO: Record<TipoMotor, string> = {
   text: "texto", image: "imagen", video: "video", voice: "voz", music: "música",
 };
-/** Consultas seguidas que pueden fallar (red caída) antes de rendirse. */
-const MAX_FALLOS_CONSULTA = 5;
+/** Al apagar, lo que se espera un pedido que ya se estaba enviando. La cola da 5 s en total. */
+const ESPERA_AL_PARAR_MS = 4000;
 
 export const motorPorDefecto = (env: Config["env"]) => env.MOTOR?.trim() || "mock";
 
@@ -47,36 +47,50 @@ export function crearMotores(config: Pick<Config, "env">): Motores {
     const intervalo = positivo(env.ENGINE_POLL_MS, 3000);
     const limiteMs = positivo(env.ENGINE_TIMEOUT_MS, 20 * 60_000);
     const reloj = new AbortController();
-    const alarma = setTimeout(() => reloj.abort(new Error(`${motor.nombre} no respondió en ${Math.round(limiteMs / 1000)} segundos.`)), limiteMs);
+    let alarma: NodeJS.Timeout | undefined;
+    let ultimoError = "";
+    /** El tiempo cuenta desde que el pedido salió: esperar cupo no se lo resta. */
+    const contar = () => {
+      alarma = setTimeout(() => reloj.abort(new Error(`${motor.nombre} no respondió en ${Math.round(limiteMs / 1000)} segundos.${ultimoError && ` Último error al consultar: ${ultimoError}`}`)), limiteMs);
+    };
     const signal = opts.signal ? AbortSignal.any([opts.signal, reloj.signal]) : reloj.signal;
     const anular = async (id: string) => { try { await motor.cancel?.(id); } catch { /* anular es solo un intento */ } };
 
     const iniciar = async () => {
-      const inicio = motor.start(pedido);
+      clearTimeout(alarma);
+      const inicio = motor.start(pedido, opts.signal);
       try {
-        const { externalId } = await conSenal(inicio, signal);
+        const { externalId } = await (opts.signal ? conSenal(inicio, opts.signal) : inicio);
+        contar();
         opts.onStart?.(externalId);
         return externalId;
       } catch (e) {
-        // Si el pedido llega a crearse cuando ya no lo esperamos, se anula.
-        if (signal.aborted) void inicio.then((r) => anular(r.externalId), () => {});
+        if (opts.signal?.reason instanceof Detencion) {
+          // Se guarda el id del pedido que ya salió, para retomarlo al volver.
+          const r = await Promise.race([inicio.catch(() => null), dormir(ESPERA_AL_PARAR_MS, null, { ref: false })]);
+          if (r) opts.onStart?.(r.externalId);
+        } else if (opts.signal?.aborted) {
+          // Si el pedido llega a crearse cuando ya no lo esperamos, se anula.
+          void inicio.then((r) => anular(r.externalId), () => {});
+        }
         throw e;
       }
     };
 
-    let id: string | undefined;
+    let id = opts.resumeId;
+    let retomado = !!id;
     try {
-      id = opts.resumeId || (await iniciar());
-      let retomado = !!opts.resumeId;
+      if (id) contar(); else id = await iniciar();
       let espera = intervalo;
-      let fallos = 0;
       for (;;) {
         let estado: EstadoMotor;
         try {
           estado = await conSenal(motor.poll(id, pedido), signal);
-          fallos = 0;
+          ultimoError = "";
         } catch (e) {
-          if (signal.aborted || e instanceof ErrorDefinitivo || ++fallos >= MAX_FALLOS_CONSULTA) throw e;
+          // Una caída del almacén o de la red no pierde lo que ya se está generando.
+          if (signal.aborted || e instanceof ErrorDefinitivo) throw e;
+          ultimoError = e instanceof Error ? e.message : String(e);
           estado = { status: "running" };
         }
         if (estado.status === "done") return { ...estado.result, motor: motor.id };
@@ -95,6 +109,8 @@ export function crearMotores(config: Pick<Config, "env">): Motores {
     } catch (e) {
       // Por tiempo agotado no se anula: el siguiente intento puede retomarlo con su externalId.
       // Al apagar tampoco: el trabajo se retoma cuando vuelva el servidor.
+      // Si ya era un pedido retomado, se olvida: el siguiente intento hace uno nuevo.
+      if (retomado && reloj.signal.aborted && !opts.signal?.aborted) opts.onStart?.("");
       if (id && opts.signal?.aborted && !(opts.signal.reason instanceof Detencion)) await anular(id);
       throw e;
     } finally {

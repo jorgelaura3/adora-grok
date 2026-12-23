@@ -7,7 +7,7 @@
  * Examples:
  *   node scripts/fake-studio-bot.mjs job.json
  *   cat job.json | node scripts/fake-studio-bot.mjs --fail
- *   GROK_BOT_SIGNING_SECRET=... node scripts/fake-studio-bot.mjs --serve 8790
+ *   GROK_BOT_SIGNING_SECRET=... node scripts/fake-studio-bot.mjs --serve 8791
  *
  * A prompt containing the marker [fail] takes the failure path too.
  */
@@ -344,7 +344,7 @@ async function create(kind, job, dir, params, firstFrame) {
       return { body, meta: { duration } };
     }
     default:
-      throw new Error(`unsupported kind ${kind}`);
+      throw new Error(`unsupported: kind ${kind}`);
   }
 }
 
@@ -406,7 +406,7 @@ export async function handleJob(payload, { fetch: fetchImpl = globalThis.fetch, 
       throw new Error("Fake bot forced a failure.");
     }
     const output = Object.hasOwn(OUTPUTS, kind) ? OUTPUTS[kind] : null;
-    if (!output) throw new Error(`unsupported kind ${kind}`);
+    if (!output) throw new Error(`unsupported: kind ${kind}`);
     if (
       !uploadUrl.pathname.endsWith(`/${jobId}.${output.extension}`) ||
       (payload.output &&
