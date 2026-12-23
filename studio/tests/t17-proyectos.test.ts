@@ -3,11 +3,11 @@ import { z } from "zod";
 import { registrarRespuestaMock } from "../src/server/engines/mock/respuestas.ts";
 import { leerBloque } from "../src/server/script/pedir.ts";
 import { TAREA } from "../src/server/script/prompts.ts";
-import { agregado, comoTematica, daPorHecho, medidas } from "../src/server/v2/projects/contexto.ts";
+import { agregado, comoTematica, crearRevisor, daPorHecho, medidas } from "../src/server/v2/projects/contexto.ts";
 import { TAREA_ESTRATEGIA } from "../src/server/v2/projects/estrategia.ts";
 import { ORDEN, type VistaPaso, type VistaProyecto } from "../src/server/v2/projects/tipos.ts";
 import type { PedidoTexto } from "../src/shared/engine.ts";
-import { Guion } from "../src/shared/schemas.ts";
+import { Brief, Guion } from "../src/shared/schemas.ts";
 import { appDePrueba } from "./helpers.ts";
 
 const env = { ENGINE_POLL_MS: "5", JOBS_BACKOFF_MS: "5" };
@@ -242,22 +242,91 @@ describe("supuestos", () => {
     await s.generar(id, "estrategia");
     const e = (await s.paso(id, "estrategia")).datos!;
     expect(e.supuestos.map((x) => x.texto)).toEqual(["Pierde 40 minutos cada mañana", "Es cara"]);
-    expect(e.dolores.map((d) => d.texto)).toEqual(["Pierde 40 minutos cada mañana", "Sale sin desayunar"]);
+    expect(e.dolores.map((d) => d.texto)).toEqual(["Pierde 40 minutos cada mañana", "Quiere curar su gastritis", "Sale sin desayunar"]);
     expect(e.dolores[0]!.supuestos).toEqual([e.supuestos[0]!.id]);
     expect(e.deseos).toEqual([]);
     expect(s.pedidos).toHaveLength(2);
   });
 
-  it("lo que escribe la persona en la estrategia es un dato; lo que sigue siendo de la IA, no", async () => {
+  it("solo lo escrito en el mecanismo es un dato; un dolor, deseo u objeción nunca", async () => {
+    const s = await abrir();
+    responder(TAREA_ESTRATEGIA, () => estrategia({ deseos: [idea("Quiere verse bien"), idea("Quiere que la batería dure 8 horas en la oficina", "s1")] }));
+    const id = await s.crear();
+    await s.hasta(id, "datos");
+    await s.generar(id, "estrategia");
+    const { deseos } = (await s.paso(id, "estrategia")).datos!;
+    await s.bien(s.editar(id, "estrategia", { objeciones: ["Se malogra a los 2 meses"], deseos: [{ id: deseos[1]!.id, texto: "Que la batería le dure 8 horas en la oficina" }] }));
+    let e = (await s.paso(id, "estrategia")).datos!;
+    expect(e.deseos).toEqual([{ id: deseos[1]!.id, texto: "Que la batería le dure 8 horas en la oficina", supuestos: [e.supuestos[0]!.id], propia: true }]);
+    expect(s.ctx.services.proyectos.brief(id).comoFunciona).toBe("");
+    expect((await s.editar(id, "estrategia", { deseos: [{ id: "nada", texto: "x" }] })).status).toBe(404);
+    const solucion = async (t: string) => { await s.bien(s.editar(id, "estrategia", { mecanismo: { solucion: t } })); return (await s.paso(id, "estrategia")).datos!.escrito; };
+    expect(await solucion("Cabe en la mochila y pesa 300 gramos")).toEqual(["y pesa 300 gramos"]);
+    expect(await solucion("Cabe en la mochila")).toEqual([]);
+    e = (await s.paso(id, "estrategia")).datos!;
+    expect(e.mecanismo.solucion.propia).toBe(true);
+  });
+
+  it("rehacer la estrategia conserva lo respondido, sin repetirlo, y lo que escribió la persona", async () => {
     const s = await abrir();
     responder(TAREA_ESTRATEGIA, () => estrategia());
     const id = await s.crear();
     await s.hasta(id, "datos");
     await s.generar(id, "estrategia");
-    const editada = async (deseo: string) => { await s.bien(s.editar(id, "estrategia", { deseos: [deseo] })); return (await s.paso(id, "estrategia")).datos!; };
-    expect((await editada("Ojalá aguante la jornada de 8 horas")).deseos[0]!.supuestos).toEqual([]);
-    expect((await editada("Quiere que aguante la jornada de 12 horas")).escrito).toEqual(expect.arrayContaining(["12 horas"]));
-    expect((await editada("Quiere que aguante la jornada de 10 horas")).escrito.join()).not.toContain("12");
+    const [bateria, vaso] = (await s.paso(id, "estrategia")).datos!.supuestos;
+    await s.bien(s.editar(id, "estrategia", { supuesto: { id: bateria!.id, estado: "confirmado" } }));
+    await s.bien(s.editar(id, "estrategia", { supuesto: { id: vaso!.id, estado: "descartado" } }));
+    await s.bien(s.editar(id, "estrategia", { dolores: ["La leche se corta"], mecanismo: { solucion: "Se lava sola" } }));
+    await s.generar(id, "estrategia", { desde: (await s.paso(id, "estrategia")).version });
+    const e = (await s.paso(id, "estrategia")).datos!;
+    expect(e.supuestos.map((x) => [x.id, x.estado])).toEqual([[bateria!.id, "confirmado"], [vaso!.id, "descartado"]]);
+    expect(e.dolores.map((d) => d.texto)).toEqual(["La leche se corta", "Sale sin desayunar"]);
+    expect(e.mecanismo.solucion.texto).toBe("Se lava sola");
+    expect(e.deseos[0]!.supuestos).toEqual([bateria!.id]);
+  });
+
+  it("las palabras del comprador no son promesas de salud; el mecanismo sí", async () => {
+    const s = await abrir();
+    responder(TAREA_ESTRATEGIA, () => estrategia({ deseos: [idea("Quiere bajar de peso sin pasar hambre")], objeciones: [idea("Ya intentó adelgazar")], mecanismo: { problema: idea("Se desanima"), solucion: idea("Te hace adelgazar") } }));
+    const id = await s.crear();
+    await s.hasta(id, "datos");
+    await s.generar(id, "estrategia");
+    const e = (await s.paso(id, "estrategia")).datos!;
+    expect([e.deseos.length, e.objeciones.length, e.mecanismo.solucion.texto]).toEqual([1, 1, ""]);
+  });
+
+  const revisor = (supuestos: object[], dichos: string[] = [], publico = "") =>
+    crearRevisor({ ...estrategia(), escrito: [], supuestos } as any, Brief.parse({ ...brief, publico }), dichos);
+  const vaso = { id: "v", texto: "El vaso es irrompible" }, bateria = { id: "b", texto: "La batería dura 8 horas" };
+  it("lo negado no pasa por sabido", () => {
+    const seguros = (r: ReturnType<typeof revisor>, t: string) => r(t).seguros;
+    const corregido = revisor([{ ...vaso, estado: "corregido", correccion: "El vaso no es irrompible, es de plástico resistente" }]);
+    expect(seguros(corregido, "Su vaso es irrompible.")).toEqual([vaso.texto]);
+    expect(seguros(corregido, "Su vaso no es irrompible, es de plástico resistente.")).toEqual([]);
+    expect(seguros(revisor([{ ...bateria, estado: "corregido", correccion: "No dura 8 horas, dura 3" }]), "La batería dura ocho horas.")).toEqual([bateria.texto]);
+    for (const estado of ["sin_confirmar", "confirmado"])
+      for (const nota of ["El vaso no es irrompible, quita esa frase", "No digas que es irrompible, no es cierto", "Quita lo de irrompible"])
+        expect(seguros(revisor([{ ...vaso, estado }], [nota]), "Es irrompible.")).toEqual([vaso.texto]);
+    // Vale lo último que dijo, y afirmarlo es confirmarlo.
+    expect(seguros(revisor([{ ...vaso, estado: "sin_confirmar" }], ["Quita lo de irrompible", "Sí es irrompible, dilo"]), "Su vaso es irrompible.")).toEqual([]);
+    expect(seguros(revisor([{ id: "d", texto: "El tratamiento no duele", estado: "corregido", correccion: "El tratamiento duele un poco" }]), "Es un tratamiento que no duele.")).toEqual(["El tratamiento no duele"]);
+  });
+  it.each(["Dura ocho horas la batería", "Su batería dura 8 horas.", "¿Su batería? ¡Ocho horas!"])("reconoce la cifra en letras o números: %s", (t) =>
+    expect(revisor([{ ...bateria, estado: "sin_confirmar" }])(t).seguros).toEqual([bateria.texto]));
+  it("lo que solo cuenta la vida del comprador se avisa, pero no frena", () => {
+    const r = revisor([{ id: "t", texto: "El dueño tiene poco tiempo", estado: "sin_confirmar" }, { id: "o", texto: "El cliente trabaja en oficina", estado: "sin_confirmar" }], [], "dueños de perros");
+    expect(r("Tengo poco tiempo y él no quiere salir.")).toEqual({ seguros: [], dudosos: ["El dueño tiene poco tiempo"] });
+    expect(r("Trabajas todo el día en la oficina.")).toEqual({ seguros: [], dudosos: ["El cliente trabaja en oficina"] });
+    expect(r("Mira la costura de cerca.")).toEqual({ seguros: [], dudosos: [] });
+  });
+  it("un aviso dudoso cita el supuesto, no gasta otro pedido y deja aprobar", async () => {
+    const s = await abrir();
+    responder(TAREA_ESTRATEGIA, () => estrategia({ supuestos: [{ id: "s1", texto: "El cliente trabaja en oficina" }], deseos: [idea("a")], objeciones: [idea("b")] }));
+    responder(TAREA.guion, (p) => guionCon(leerBloque<unknown[]>(p.prompt, "escenas")!.length, "Trabajas todo el día en la oficina."));
+    const id = await s.crear();
+    await s.hasta(id, "guiones", 1);
+    expect(de(s.pedidos, TAREA.guion)).toHaveLength(1);
+    expect((await s.paso(id, "guiones")).datos!.guiones[0]!.avisos).toEqual([expect.stringContaining("«El cliente trabaja en oficina»")]);
   });
 
   it("detecta un supuesto con otras palabras, sin confundirlo con lo que ya se sabe", () => {
@@ -267,6 +336,7 @@ describe("supuestos", () => {
     expect(daPorHecho("Un vaso grande", s)).toEqual([]);
     expect(daPorHecho("Es irrompible", s, "vaso de 400 ml")).toEqual([s[1]]);
     expect(agregado("Trae 5 piezas y cable", "Trae 7 piezas y un cable")).toEqual(["7 piezas", "un cable"]);
+    expect(agregado("El vaso es irrompible", "El vaso no es irrompible, dura")).toEqual(["no es irrompible,", "dura"]);
     expect(agregado("", "Trae 7 piezas")).toEqual(["Trae 7 piezas"]);
   });
 });
@@ -335,6 +405,49 @@ describe("cambios en un paso anterior", () => {
     await s.generar(id, "guiones");
     expect(await s.paso(id, "guiones")).toMatchObject({ estado: "listo", datos: { guiones: [{ id: propuestos[1]!.id }] } });
     expect(de(s.pedidos, TAREA.guion)).toHaveLength(3);
+  });
+
+  it("dar por buenos los guiones conserva los editados a mano al cambiar otro ángulo", async () => {
+    const s = await abrir();
+    const id = await s.crear();
+    await s.hasta(id, "guiones", 2);
+    const g = (await s.paso(id, "guiones")).datos!.guiones[0]!;
+    const guion = structuredClone(g.guion);
+    guion.escenas[1]!.voz = "Esto lo escribí yo.";
+    await s.bien(s.editar(id, "guiones", { id: g.id, guion }));
+    const { supuestos } = (await s.paso(id, "estrategia")).datos!;
+    await s.bien(s.editar(id, "estrategia", { supuesto: { id: supuestos[0]!.id, estado: "confirmado" } }));
+    await s.bien(s.aprobar(id, "estrategia"));
+    for (const k of ["angulos", "guiones"] as const) await s.bien(s.aprobar(id, k, { aceptarAvisos: true }));
+    await s.bien(s.pedir(`/${id}/pasos/guiones/volver`));
+    await s.bien(s.aprobar(id, "guiones"));
+    const { propuestos, elegidos } = (await s.paso(id, "angulos")).datos!;
+    await s.bien(s.editar(id, "angulos", { elegidos: [elegidos[0], propuestos[4]!.id] }));
+    await s.bien(s.aprobar(id, "angulos"));
+    await s.generar(id, "guiones");
+    expect(de(s.pedidos, TAREA.guion)).toHaveLength(3);
+    expect((await s.paso(id, "guiones")).datos!.guiones[0]!.guion.escenas[1]!.voz).toBe("Esto lo escribí yo.");
+  });
+
+  it("un guion retomado tras un reinicio no pasa por escrito con los datos nuevos", async () => {
+    const s = await abrir();
+    const id = await s.crear();
+    await s.hasta(id, "angulos", 1);
+    const soltar = registrarRespuestaMock((p) => p.prompt.startsWith(TAREA.guion), () => new Promise(() => {}));
+    quitar.push(soltar);
+    await s.bien(s.pedir(`/${id}/pasos/guiones/ejecutar`));
+    await expect.poll(() => (s.ctx.queue.group(id).at(-1)!.state as any)?.externalId).toBeTruthy();
+    const { supuestos } = (await s.paso(id, "estrategia")).datos!;
+    await s.bien(s.editar(id, "estrategia", { supuesto: { id: supuestos[0]!.id, estado: "corregido", correccion: "Trae un manual de 3 pasos" } }));
+    await s.cerrar();
+    soltar();
+    const r = await abrir(s.dir);
+    await r.quieto(id);
+    await r.bien(r.aprobar(id, "estrategia"));
+    await r.bien(r.aprobar(id, "angulos", { aceptarAvisos: true }));
+    expect((await r.aprobar(id, "guiones")).cuerpo.error).toContain("se escribió con datos anteriores");
+    await r.generar(id, "guiones");
+    expect(de(r.pedidos, TAREA.guion)).toHaveLength(1);
   });
 
   it("si cambia algo mientras se genera, el resultado llega desactualizado", async () => {

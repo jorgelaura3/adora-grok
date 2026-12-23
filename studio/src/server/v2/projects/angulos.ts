@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { Angulo } from "../../../shared/schemas.ts";
 import type { Ctx } from "../../contracts.ts";
-import { agregado, comoTematica, conHechos, conocidoDe, daPorHecho, seccionEstrategia, sinConfirmarDe, vigentes } from "./contexto.ts";
+import { agregado, comoTematica, conHechos, crearRevisor, seccionEstrategia, vigentes } from "./contexto.ts";
 import { error } from "./errores.ts";
 import { ORDEN, type AnguloProyecto, type AngulosProyecto, type DefinicionPaso } from "./tipos.ts";
 
@@ -39,7 +39,7 @@ export function pasoAngulos(ctx: Ctx): DefinicionPaso<"angulos"> {
     const { datos } = proyecto;
     const estrategia = proyecto.leer("estrategia")!;
     const brief = conHechos(datos.brief, estrategia);
-    const sinConfirmar = sinConfirmarDe(estrategia), conocido = conocidoDe(brief);
+    const revisor = crearRevisor(estrategia, datos.brief);
     /** Se conserva lo que escribió la persona y, si solo pidió más ideas, lo que ya eligió. */
     const seQuedan = (a: AngulosProyecto | null) => (a?.propuestos ?? []).filter((x) => x.escrito.length || (carga.repetir && a!.elegidos.includes(x.id)));
     const previos = proyecto.leer("angulos");
@@ -47,7 +47,7 @@ export function pasoAngulos(ctx: Ctx): DefinicionPaso<"angulos"> {
       brief, tematica: comoTematica(ctx.services.catalogo, datos), cantidad: PROPUESTOS,
       evitar: (carga.repetir ? previos?.propuestos ?? [] : seQuedan(previos)).map((a) => a.nombre),
       extra: seccionEstrategia(estrategia),
-      revisar: (a) => daPorHecho(Object.values(a).join("\n"), sinConfirmar, conocido).map((s) => `da por hecho «${s}», que no está confirmado.`),
+      revisar: (a) => revisor(Object.values(a).join("\n")).seguros.map((s) => `da por hecho «${s}», que no está confirmado.`),
     }, opts);
     return (antes) => ({
       propuestos: [...seQuedan(antes), ...nuevos.map((a) => ({ ...a, id: randomUUID(), escrito: [] }))],

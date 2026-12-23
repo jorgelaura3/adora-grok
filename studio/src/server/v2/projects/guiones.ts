@@ -4,7 +4,7 @@ import { z } from "zod";
 import { Guion } from "../../../shared/schemas.ts";
 import type { Ctx } from "../../contracts.ts";
 import { avisosDeGuion, conTiempos } from "../../script/revision.ts";
-import { agregado, comoTematica, conHechos, conocidoDe, medidas, seccionEstrategia, sinConfirmarDe, supuestosEnGuion } from "./contexto.ts";
+import { agregado, comoTematica, conHechos, crearRevisor, medidas, seccionEstrategia, supuestosEnGuion } from "./contexto.ts";
 import { error } from "./errores.ts";
 import { ORDEN, type AnguloProyecto, type DefinicionPaso, type GuionesProyecto, type GuionProyecto, type Proyecto, type VistaProyecto } from "./tipos.ts";
 
@@ -26,14 +26,13 @@ function preparar(ctx: Ctx, p: Proyecto) {
   const brief = conHechos(p.datos.brief, estrategia);
   const tematica = comoTematica(catalogo, p.datos);
   const { clips, segundosPorEscena } = medidas(formato, p.datos.duracion);
-  const sinConfirmar = sinConfirmarDe(estrategia);
   const propuestos = p.leer("angulos")?.propuestos ?? [], elegidos = p.leer("angulos")?.elegidos ?? [];
   const extra = seccionEstrategia(estrategia);
-  const supuestos = (g: Guion, fuentes: string[]) => supuestosEnGuion(g, sinConfirmar, conocidoDe(brief, fuentes));
+  const supuestos = (g: Guion, fuentes: string[]) => supuestosEnGuion(g, crearRevisor(estrategia, p.datos.brief, fuentes));
   const propios = (fuentes: string[]) => (g: Guion) => {
     const voces = new Set(g.escenas.filter((e) => e.voz).map((e) => e.hablante));
     return [
-      ...supuestos(g, fuentes),
+      ...supuestos(g, fuentes).seguros,
       ...(tematica.tipoEscena === "dialogo" && formato.personas === 2 && voces.size !== 2 ? [`Personas: hablan ${voces.size} y en este formato conversan 2.`] : []),
     ];
   };
@@ -45,7 +44,7 @@ function preparar(ctx: Ctx, p: Proyecto) {
       const quien = g.escenas.find((e) => e.voz)?.hablante;
       return normalizar(formato.personas === 1 && quien ? { ...g, escenas: g.escenas.map((e) => ({ ...e, hablante: quien })) } : g);
     },
-    avisos: (g: Guion, fuentes: string[]) => [...avisosDeGuion(g, brief, { segundosPorEscena, fuentes }), ...propios(fuentes)(g)],
+    avisos: (g: Guion, fuentes: string[]) => [...avisosDeGuion(g, brief, { segundosPorEscena, fuentes }), ...propios(fuentes)(g), ...supuestos(g, fuentes).dudosos],
     huella: (a: AnguloProyecto) => resumir(brief, tematica, clips, segundosPorEscena, extra, a),
   };
 }
@@ -62,7 +61,8 @@ const buscar = (g: GuionesProyecto | null, id: string): GuionProyecto => {
   if (!x) throw error(404, "No existe ese guion");
   return x;
 };
-const fuentesDe = (c: Preparado, g: GuionProyecto) => [...g.escrito, ...(c.angulos.find((a) => a.id === g.id)?.escrito ?? [])];
+/** En orden: lo último que dijo la persona es lo que vale. */
+const fuentesDe = (c: Preparado, g: GuionProyecto) => [...(c.angulos.find((a) => a.id === g.id)?.escrito ?? []), ...g.escrito];
 
 const Cambio = z.strictObject({ id: z.string(), guion: Guion });
 export const Ajuste = z.object({ nota: z.string().trim().min(1).max(1500), version: z.number().int() });
@@ -84,7 +84,7 @@ export function ajustarGuion(ctx: Ctx, id: string, guionId: string, { nota, vers
 export function pasoGuiones(ctx: Ctx): DefinicionPaso<"guiones"> {
   const { proyectos, guion: servicio } = ctx.services;
 
-  proyectos.registrarTrabajo("guiones", TIPO, async ({ proyecto, parte, opts }) => {
+  proyectos.registrarTrabajo<"guiones", { huella: string }>("guiones", TIPO, async ({ proyecto, parte, carga: { huella }, opts }) => {
     const c = preparar(ctx, proyecto);
     const a = c.angulos.find((x) => x.id === parte);
     if (!a) throw error(409, "Ese ángulo ya no está elegido.");
@@ -96,7 +96,8 @@ export function pasoGuiones(ctx: Ctx): DefinicionPaso<"guiones"> {
       indicaciones: escrito.length ? `Datos que el vendedor escribió en el ángulo: ${escrito.join("; ")}` : undefined,
       revisar: c.propios(escrito),
     }, opts);
-    return (antes, version) => colocar(antes, { id: a.id, version, guion: c.unaVoz(r.guion), avisos: r.avisos, escrito: [], huella: c.huella(a) }, c.angulos);
+    const avisos = [...r.avisos, ...c.supuestos(r.guion, escrito).dudosos];
+    return (antes, version) => colocar(antes, { id: a.id, version, guion: c.unaVoz(r.guion), avisos, escrito: [], huella }, c.angulos);
   });
 
   proyectos.registrarTrabajo<"guiones", { nota: string; desde: number }>("guiones", TIPO_AJUSTE, async ({ proyecto, parte, carga: { nota, desde }, opts }) => {
@@ -106,9 +107,10 @@ export function pasoGuiones(ctx: Ctx): DefinicionPaso<"guiones"> {
     const r = await servicio.ajustarGuion({
       brief: c.brief, guion: g.guion, nota, fuentes, segundosPorEscena: c.segundosPorEscena,
       extra: `# Formato del video\n${c.tematica.nombre}: ${c.tematica.resumen}${c.tematica.estiloVisual && ` ${c.tematica.estiloVisual}.`}\n\n${c.extra}`,
-      revisar: c.propios([nota, ...fuentes]),
+      revisar: c.propios([...fuentes, nota]),
     }, opts);
-    return (antes, version) => colocar(antes, { ...buscar(antes, parte), version, guion: c.unaVoz(r.guion), avisos: r.avisos, escrito: [...g.escrito, nota], ajuste: { desde, nota } }, c.angulos);
+    const avisos = [...r.avisos, ...c.supuestos(r.guion, [...fuentes, nota]).dudosos];
+    return (antes, version) => colocar(antes, { ...buscar(antes, parte), version, guion: c.unaVoz(r.guion), avisos, escrito: [...g.escrito, nota], ajuste: { desde, nota } }, c.angulos);
   });
 
   return {
@@ -117,7 +119,7 @@ export function pasoGuiones(ctx: Ctx): DefinicionPaso<"guiones"> {
       const c = preparar(ctx, proyecto);
       const alDia = (a: AnguloProyecto) => !repetir && antes?.guiones.some((g) => g.id === a.id && g.huella === c.huella(a));
       if (antes) guardar({ guiones: c.angulos.flatMap((a) => antes.guiones.find((g) => g.id === a.id) ?? []) });
-      for (const a of c.angulos) if (!alDia(a)) encolar(a.id, { type: TIPO });
+      for (const a of c.angulos) if (!alDia(a)) encolar(a.id, { type: TIPO, payload: { huella: c.huella(a) } });
     },
     editar(p, antes, cambio, version) {
       const { id, guion } = Cambio.parse(cambio);
@@ -129,6 +131,11 @@ export function pasoGuiones(ctx: Ctx): DefinicionPaso<"guiones"> {
       const editado: GuionProyecto = { ...g, version, guion: nuevo, escrito };
       return colocar(antes, { ...editado, avisos: c.avisos(nuevo, fuentesDe(c, editado)) }, c.angulos);
     },
+    /** Los que se dieron por buenos no se vuelven a escribir por cambiar otro ángulo. */
+    alAprobar(p, { guiones }) {
+      const c = preparar(ctx, p);
+      return { guiones: guiones.map((g) => { const a = c.angulos.find((x) => x.id === g.id); return a ? { ...g, huella: c.huella(a) } : g; }) };
+    },
     revisar(p, { guiones }) {
       const c = preparar(ctx, p);
       const de = (a: AnguloProyecto) => guiones.find((g) => g.id === a.id);
@@ -139,7 +146,7 @@ export function pasoGuiones(ctx: Ctx): DefinicionPaso<"guiones"> {
           if (!g) return [];
           return [
             ...(g.huella === c.huella(a) ? [] : [`«${a.nombre}» se escribió con datos anteriores.`]),
-            ...c.supuestos(g.guion, fuentesDe(c, g)).map((s) => `«${a.nombre}», ${s}`),
+            ...c.supuestos(g.guion, fuentesDe(c, g)).seguros.map((s) => `«${a.nombre}», ${s}`),
           ];
         }),
       };

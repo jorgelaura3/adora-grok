@@ -27,13 +27,18 @@ export type EntradaDatos = z.input<typeof EntradaDatos>;
 export const ESTADOS_SUPUESTO = ["sin_confirmar", "confirmado", "corregido", "descartado"] as const;
 /** Algo que la IA dio por hecho y la persona no dijo. */
 export interface Supuesto { id: string; texto: string; estado: (typeof ESTADOS_SUPUESTO)[number]; /** Solo si está `corregido`: lo que es cierto. */ correccion?: string }
-/** `supuestos`: ids de los que depende. Vacío si sale de la ficha o lo escribió la persona. */
-export interface Idea { texto: string; supuestos: string[] }
+export interface Idea {
+  id: string; texto: string;
+  /** Ids de los supuestos de los que depende. */
+  supuestos: string[];
+  /** La escribió o cambió la persona: se conserva al generar otra vez. */
+  propia?: boolean;
+}
 export interface Estrategia {
   dolores: Idea[]; deseos: Idea[]; objeciones: Idea[];
   mecanismo: { problema: Idea; solucion: Idea };
   supuestos: Supuesto[];
-  /** Lo que la persona escribió a mano; sirve de fuente de datos. */
+  /** Lo que la persona escribió en el mecanismo; vale como dato. Los dolores, deseos y objeciones nunca lo son. */
   escrito: string[];
 }
 
@@ -48,7 +53,7 @@ export interface GuionProyecto {
   guion: Guion; avisos: string[];
   /** Notas y textos de la persona sobre este guion. */
   escrito: string[];
-  /** Resume los datos con que se escribió. */
+  /** Resume los datos con que se pidió o se aprobó. */
   huella: string;
   ajuste?: { desde: number; nota: string };
 }
@@ -115,6 +120,8 @@ export interface DefinicionPaso<K extends IdPaso = IdPaso, P extends z.ZodType =
   /** Aplica un cambio hecho a mano. `version` es la que tendrá el resultado. Sin ella no se puede editar. */
   editar?(proyecto: Proyecto, antes: Pasos[K] | null, cambio: unknown, version: number): Pasos[K];
   revisar?(proyecto: Proyecto, datos: Pasos[K]): Revision | Promise<Revision>;
+  /** Ajusta el resultado al aprobarlo, sin cambiar su versión. */
+  alAprobar?(proyecto: Proyecto, datos: Pasos[K]): Pasos[K];
   /** Al borrar el proyecto, con sus trabajos ya detenidos: p. ej. quitar archivos. */
   borrar?(proyecto: Proyecto): void | Promise<void>;
 }

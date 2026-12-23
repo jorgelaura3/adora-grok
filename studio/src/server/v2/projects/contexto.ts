@@ -3,7 +3,7 @@ import type { Formato, Tematica } from "../../../shared/catalog.ts";
 import type { Brief, Guion } from "../../../shared/schemas.ts";
 import type { ServicioCatalogo } from "../../catalog/module.ts";
 import { bloque } from "../../script/pedir.ts";
-import { plano, SEGUNDOS_CIERRE } from "../../script/revision.ts";
+import { cifras, plano, SEGUNDOS_CIERRE } from "../../script/revision.ts";
 import type { DatosProyecto, Estrategia, Idea } from "./tipos.ts";
 
 /** Lo que es cierto según la persona. */
@@ -39,30 +39,124 @@ export const seccionEstrategia = (e: Estrategia) => [`# Estrategia aprobada
 Son ideas sobre el comprador para elegir el enfoque, no datos del producto: lo que no esté en la ficha no se afirma.
 ${bloque("estrategia", ideasFirmes(e))}`, seccionSinConfirmar(sinConfirmarDe(e))].filter(Boolean).join("\n\n");
 
-const COMUNES = new Set("para como este esta estos estas esos esas tiene tienen puede pueden producto productos cliente clientes persona personas gente quiere quieren usar usan desde hasta cada todo toda todos todas sobre entre cuando donde porque muy mucho mucha muchos muchas algo solo sola tambien siempre nunca mejor mismo misma otro otra otros otras hacer hace ellos ellas suele suelen tener".split(" "));
-const raiz = (p: string) => (/\d/.test(p) ? p : p.slice(0, 5));
-const palabrasClave = (t: string) => new Set((plano(t).match(/[\p{L}\p{N}]+/gu) ?? []).filter((p) => /\d/.test(p) || (p.length >= 4 && !COMUNES.has(p))).map(raiz));
+const COMUNES = new Set("para como este esta estos estas esos esas tiene tienen tengo tienes puede pueden producto productos cliente clienta clientes persona personas gente quiere quieren usar usan desde hasta cada todo toda todos todas sobre entre cuando donde porque muy mucho mucha muchos muchas algo solo sola tambien siempre nunca mejor mismo misma otro otra otros otras hacer hace ellos ellas suele suelen tener vendedor".split(" "));
+/** Raíz corta: junta "dura" con "duran" y "pago" con "pagar". */
+const raiz = (p: string) => { const r = p.slice(0, 5).replace(/(?:[aeiou][ns]?|[aeiou]r)$/, ""); return r.length >= 3 ? r : p.slice(0, 5); };
+/** Coincidir solo en estas no prueba nada: "tengo poco tiempo". */
+const GENERICAS = new Set("poco poca tiempo hora dias semana semanas meses casa trabajo trabajar vida manana noche tarde nuevo nueva bueno buena facil rapido grande primer primera momento forma veces compra comprar pide precio funciona sirve dura".split(" ").map(raiz));
+const NUMERALES = ["dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve"];
+/** "ocho" y "8" son lo mismo también sin unidad detrás. */
+const enCifras = (t: string) => plano(t).replace(/\p{L}+/gu, (p) => { const i = NUMERALES.indexOf(p); return i < 0 ? p : String(i + 2); });
 
-/** Supuestos que el texto repite, sin contar las palabras que ya están en `conocido`. */
-export function daPorHecho(texto: string, supuestos: string[], conocido = ""): string[] {
-  const dichas = palabrasClave(texto), sabidas = palabrasClave(conocido);
-  return supuestos.filter((s) => {
-    const claves = [...palabrasClave(s)].filter((p) => !sabidas.has(p));
-    const estan = claves.filter((p) => dichas.has(p));
-    if (!claves.length || claves.some((p) => /\d/.test(p) && !dichas.has(p))) return false;
-    return estan.length >= (claves.length < 3 ? claves.length : claves.length * 0.75);
-  });
+interface Claves { palabras: Set<string>; cifras: number[][] }
+function clavesDe(t: string): Claves {
+  const c = cifras(enCifras(t));
+  const numeros = new Set(c.flatMap((x) => x.texto.split(/\s+/)));
+  const palabras = (enCifras(t).match(/\p{L}+/gu) ?? []).filter((p) => p.length >= 4 && !COMUNES.has(p) && !numeros.has(p));
+  return { palabras: new Set(palabras.map(raiz)), cifras: c.map((x) => x.valores) };
 }
-/** Lo que la persona ya dijo, para no confundirlo con un supuesto. */
-export const conocidoDe = ({ prohibido: _p, fotosProducto: _f, ...b }: Brief, fuentes: string[] = []) => [...Object.values(b).flat(), ...fuentes].join("\n");
 
-export function supuestosEnGuion(g: Guion, sinConfirmar: string[], conocido: string): string[] {
+const NIEGA = /(?<!\p{L})(?:no|ni|nunca|jamas|tampoco|sin|ningun[ao]?)(?!\p{L})/u;
+/** En una nota también niega quien manda quitar algo. */
+const RECHAZA = /(?<!\p{L})(?:quit|elimin|borr|evit|sac[ao]|fals[oa]|mentira|incorrect|prohibid)\p{L}*/u;
+const oraciones = (t: string) => t.match(/[^.!?\n]+(?:[.,]\d+[^.!?\n]*)*[.!?]*/g) ?? [];
+/** Trozos con su propio sí o no: "no dura 8 horas, dura 3" son dos. */
+const clausulas = (t: string) => t.split(/[,;:](?!\d)|\s(?:pero|sino|aunque)\s|\s+y\s+(?=(?:no|sin)\s)/i).filter((c) => c.trim());
+const niega = (t: string) => NIEGA.test(plano(t));
+/** La negación alcanza a lo que viene después: "tengo poco tiempo y él | no quiere salir". */
+const tramos = (t: string) => clausulas(t).flatMap((c) => c.split(/\s(?=(?:no|ni|nunca|jam[aá]s|tampoco|sin|ning[uú]n[ao]?)\s)/i));
+/** Lo esencial de una frase corta suele ir al final: "el vaso es irrompible". */
+const esencia = (c: Claves) => [...c.palabras].at(-1);
+/** Las palabras que el texto afirma, o las que niega junto con su sujeto. */
+function conSigno(t: string, negativo: boolean, esencial?: string): Claves {
+  const negados = tramos(t).filter(niega);
+  if (!negativo) return clavesDe(tramos(t).filter((c) => !negados.includes(c)).join(" , "));
+  const c = clavesDe(negados.join(" , "));
+  return esencial && c.palabras.has(esencial) ? clavesDe(t) : c;
+}
+
+const tiene = (c: number[][], valores: number[]) => c.some((v) => v.some((x) => valores.includes(x)));
+/** Cuánto de `s` aparece en `en`: cifras y palabras valen igual. */
+function parecido(s: Claves, en: Claves) {
+  const estan = [...s.palabras].filter((p) => en.palabras.has(p));
+  const total = s.palabras.size + s.cifras.length;
+  return { estan, total, hay: estan.length + s.cifras.length, cifras: s.cifras.every((c) => tiene(en.cifras, c)) };
+}
+type Certeza = "si" | "quiza" | null;
+interface Trato { conocido?: string; delComprador?: boolean; /** La persona dijo que no es así: basta con nombrar lo esencial. */ negado?: boolean }
+
+function comparar(texto: string, supuesto: string, { conocido = "", delComprador, negado }: Trato = {}): Certeza {
+  const negativo = niega(supuesto);
+  const todas = clavesDe(supuesto), final = esencia(todas);
+  // Una pregunta de la persona no es un dato.
+  const sabido = conSigno(oraciones(conocido).filter((o) => !o.includes("?")).join(" , "), negativo);
+  const s: Claves = { palabras: new Set([...todas.palabras].filter((p) => !sabido.palabras.has(p))), cifras: todas.cifras.filter((c) => !tiene(sabido.cifras, c)) };
+  if (!s.palabras.size && !s.cifras.length) return null;
+  const partes = oraciones(texto);
+  let mejor: Certeza = null;
+  // De dos en dos: "¿Su batería? Ocho horas."
+  for (let i = 0; i < Math.max(1, partes.length - 1); i++) {
+    const p = parecido(s, conSigno(partes.slice(i, i + 2).join(" , "), negativo, final));
+    if (!p.cifras) continue;
+    if (negado && nombra(p, s, final)) return "si";
+    if (p.hay < (p.total < 3 ? p.total : p.total * 0.75)) continue;
+    if (s.cifras.length || (!delComprador && p.estan.some((x) => !GENERICAS.has(x)))) return "si";
+    mejor = "quiza";
+  }
+  return mejor;
+}
+const nombra = (p: ReturnType<typeof parecido>, s: Claves, final?: string) => p.cifras && p.hay * 2 >= p.total && (s.cifras.length > 0 || p.estan.includes(final!));
+
+/** Supuestos que el texto afirma, sin contar lo que ya está en `conocido`. */
+export const daPorHecho = (texto: string, supuestos: string[], conocido = ""): string[] => supuestos.filter((s) => comparar(texto, s, { conocido }) === "si");
+
+/** Lo último que la persona dijo de un supuesto. */
+function segunPersona(s: string, dichos: string[]): "afirmado" | "negado" | null {
+  const claves = clavesDe(s), negativo = niega(s), final = esencia(claves);
+  let r: "afirmado" | "negado" | null = null;
+  for (const c of dichos.flatMap(oraciones).filter((o) => !o.includes("?")).flatMap(clausulas)) {
+    if (!nombra(parecido(claves, clavesDe(c)), claves, final)) continue;
+    const donde = tramos(c).find((t) => clavesDe(t).palabras.has(final!)) ?? c;
+    r = RECHAZA.test(plano(c)) || niega(donde) !== negativo ? "negado" : "afirmado";
+  }
+  return r;
+}
+
+const ES_COMPRADOR = /^(?:(?:el|la|los|las|tus?|sus?|un|una) )?(?:client|comprador|public|usuari|person|gente)/;
+/**
+ * Busca lo que nadie confirmó o la persona negó. `seguros` se corrige y frena la aprobación; `dudosos` solo se avisa.
+ * `dichos`: notas y textos de la persona, en orden.
+ */
+export function crearRevisor(e: Estrategia, brief: Brief, dichos: string[] = []) {
+  const { prohibido: _p, fotosProducto: _f, ...ficha } = conHechos(brief, e);
+  const conocido = Object.values(ficha).flat().join("\n");
+  const publico = clavesDe(brief.publico).palabras;
+  const correcciones = e.supuestos.flatMap((s) => (s.estado === "corregido" ? [s.correccion!] : []));
+  const vigilados = e.supuestos.flatMap((s) => {
+    const segun = segunPersona(s.texto, [...correcciones, ...e.escrito, ...dichos]);
+    if (segun === "afirmado" || (s.estado === "confirmado" && segun !== "negado")) return [];
+    const [sujeto] = clavesDe(s.texto).palabras;
+    const negado = segun === "negado" || s.estado === "corregido" || s.estado === "descartado";
+    return [{ texto: s.texto, trato: { negado, conocido: negado ? "" : conocido, delComprador: ES_COMPRADOR.test(plano(s.texto)) || publico.has(sujeto!) } }];
+  });
+  return (texto: string) => {
+    const r = vigilados.map((v) => ({ s: v.texto, c: comparar(texto, v.texto, v.trato) }));
+    return { seguros: r.filter((x) => x.c === "si").map((x) => x.s), dudosos: r.filter((x) => x.c === "quiza").map((x) => x.s) };
+  };
+}
+export type Revisor = ReturnType<typeof crearRevisor>;
+
+export function supuestosEnGuion(g: Guion, revisor: Revisor) {
   const { cierre: c, copy } = g;
   const lugares: [string, string][] = [
     ...g.escenas.flatMap((e): [string, string][] => [[`Escena ${e.numero}`, e.voz], [`Imagen ${e.numero}`, e.queSeVe]]),
     ["Cierre", [c.titular, c.oferta, c.detalle, c.voz].join("\n")], ["Texto del anuncio", [copy.titulo, copy.textoPrincipal, copy.mensajePrecargado].join("\n")],
   ];
-  return lugares.flatMap(([lugar, texto]) => daPorHecho(texto, sinConfirmar, conocido).map((s) => `${lugar}: da por hecho «${s}», que no está confirmado.`));
+  const r = lugares.map(([lugar, texto]) => ({ lugar, ...revisor(texto) }));
+  return {
+    seguros: r.flatMap(({ lugar, seguros }) => seguros.map((s) => `${lugar}: da por hecho «${s}», que no está confirmado.`)),
+    dudosos: r.flatMap(({ lugar, dudosos }) => dudosos.map((s) => `${lugar}: revisa si da a entender «${s}», que no está confirmado.`)),
+  };
 }
 
 const piezas = (t: string) => t.split(/\s+/).filter(Boolean);
@@ -71,14 +165,17 @@ const limpia = (p: string) => plano(p).replace(/[^\p{L}\p{N}]/gu, "");
 export function agregado(antes: string, despues: string): string[] {
   const previas = new Set(piezas(antes).map(limpia));
   const trozos: string[] = [];
-  let trozo: string[] = [];
+  let trozo: string[] = [], negado = false;
+  const cerrar = () => { trozos.push(trozo.join(" ")); trozo = []; negado = false; };
   for (const p of piezas(despues)) {
     const nueva = !previas.has(limpia(p));
     if (nueva || trozo.length) trozo.push(p);
-    // La palabra que sigue dice de qué es la cantidad: "10 horas".
-    if (!nueva && trozo.length) { trozos.push(trozo.join(" ")); trozo = []; }
+    if (nueva && niega(p)) negado = true;
+    // La palabra que sigue dice de qué es la cantidad ("10 horas"); una negación necesita su frase entera.
+    if (trozo.length && (negado ? /[.,;:!?]$/.test(p) : !nueva)) cerrar();
   }
-  return trozo.length ? [...trozos, trozo.join(" ")] : trozos;
+  if (trozo.length) cerrar();
+  return trozos;
 }
 /** Olvida los trozos que otra edición quitó. */
 export const vigentes = (trozos: string[], texto: string) => {

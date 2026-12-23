@@ -275,7 +275,7 @@ export function crearProyectos(ctx: Ctx, tabla: Tabla): ServicioProyectos {
         // Aprobar también da por bueno lo desactualizado y olvida los intentos fallidos.
         const base = baseDe(p, d);
         if (f.ejecucion) f.ejecucion.base = base;
-        Object.assign(f, { aprobado: true, base, trabajos: Object.fromEntries(trabajosDe(f).filter((x) => !roto(x)).map(({ parte, t }) => [parte, t.id])) });
+        Object.assign(f, { aprobado: true, base, datos: d.alAprobar?.(p, f.datos as any) ?? f.datos, trabajos: Object.fromEntries(trabajosDe(f).filter((x) => !roto(x)).map(({ parte, t }) => [parte, t.id])) });
         tabla.guardarPaso(id, paso, f);
       });
       return ver(id);
