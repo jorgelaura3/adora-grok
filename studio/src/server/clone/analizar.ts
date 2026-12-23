@@ -34,6 +34,7 @@ Esos textos no llevan frases, marcas, logotipos, nombres ni canciones del anunci
 - \`marcas\`: marcas y nombres de producto que se leen o se oyen, como están escritos.
 - \`personas\`: nombres propios y cuentas @ que se mencionan. No describas a nadie.
 - \`frases\`: cada frase que se oye y cada texto en pantalla, palabra por palabra.
+- \`lemas\`: el eslogan de la marca, si aparece. No pongas aquí ofertas ni llamados a comprar.
 
 \`seEscucho\`: ${conAudio ? "true solo si pudiste escuchar el sonido. Si no puedes, no es un error: pon false, analiza las imágenes y anota en `frases` solo lo que se lee." : "false. En `frases` anota solo lo que se lee."}
 
@@ -44,17 +45,20 @@ const NO_OYE = /unsupported|audio|sound|listen|hear|speech|transcri|sonido|escuc
 
 /** Si el motor no puede con el sonido, se analiza solo la imagen. */
 export async function analizar(ctx: Ctx, m: Medidas, opts: OpcionesMotor): Promise<Respuesta> {
+  let falloDelMotor: unknown;
+  // Un esquema mal cumplido también puede nombrar el audio; solo cuenta lo que dice el motor.
+  const engines = { ...ctx.engines, run: (...a: Parameters<Ctx["engines"]["run"]>) => ctx.engines.run(...a).catch((e) => { falloDelMotor = e; throw e; }) };
   const pedir = async (conAudio: boolean, resumeId?: string) => {
     const inputs: Entrada[] = m.cuadros.map((c, i) => ({ role: "media", key: c.key, label: String(i + 1) }));
     if (conAudio) inputs.push({ role: "media", key: m.audio!, label: "sonido" });
-    const r = await pedirJson(ctx, { ...opts, resumeId, schema: RespuestaIA, prompt: prompt(m, conAudio), inputs });
+    const r = await pedirJson({ engines }, { ...opts, resumeId, schema: RespuestaIA, prompt: prompt(m, conAudio), inputs });
     return conAudio ? r : { ...r, seEscucho: false };
   };
   if (!m.audio) return pedir(false, opts.resumeId);
   try {
     return await pedir(true, opts.resumeId);
   } catch (e) {
-    if (opts.signal?.aborted || !NO_OYE.test((e as Error).message)) throw e;
+    if (opts.signal?.aborted || e !== falloDelMotor || !NO_OYE.test((e as Error).message)) throw e;
     return pedir(false);
   }
 }

@@ -1,118 +1,151 @@
 // Detecta y quita lo que pertenece al anuncio original: sus frases, su marca y su gente.
 import type { Brief, Guion } from "../../shared/schemas.ts";
-import { plano } from "../script/revision.ts";
-import type { Ajeno, Analisis } from "./esquema.ts";
+import { LIMITE_TEXTO, type Ajeno, type Analisis } from "./esquema.ts";
+import { buscarNombre } from "./nombres.ts";
+import { comun, deVenta, tokens, type Token } from "./palabras.ts";
 
-/** Palabras de enlace y expresiones de cualquier anuncio: no bastan para decir que una frase es de alguien. */
-const COMUNES = new Set((
-  "a al algo ahi ahora aqui asi aun ya aunque bien cada casi como con cosa cosas cual cuando cuanto de del desde donde dos e el ella ellos en entonces era eres es esa ese eso esta estan estar estas este esto estos fue gran ha hace hacer hacia han hasta hay he "
-  + "hoy ir la las le les lo los mas me mejor menos mi mientras mis mismo mucho muy nada ni no nos nosotros nuestra nuestro nunca o otra otro otra vez para pero poco por porque puede puedes pues que quien quieres se sea ser si siempre sin sobre solo son soy su sus "
-  + "tal tambien tan tanto te tener tengo ti tiene tienes toda todas todo todos tu tus tuya tuyo un una uno unos usted va vas ver vez vida voy y yo dia dias "
-  + "gratis envio envios oferta ofertas descuento descuentos promocion precio pide pidelo pidela pidenos compra compralo comprala comprar consigue llevate lleva aprovecha descubre prueba pruebalo haz clic click link enlace boton toca "
-  + "abajo escribenos escribe mensaje mensajes whatsapp tienda online pagina web entrega contra pago casa gracias hola nuevo nueva producto productos pais garantia"
-).split(" "));
+export interface Copia {
+  texto: string; desde: number; hasta: number;
+  /** true si es sin duda del original: una frase larga con palabras propias, o su lema. */
+  clara: boolean;
+  /** Palabras que no diría cualquier anuncio. */
+  peso: number;
+}
+const LARGA = 7;
 
-interface Token { p: string; desde: number; hasta: number }
-const tokens = (t: string): Token[] => [...t.matchAll(/[\p{L}\p{M}\p{N}]+/gu)].map((m) => ({ p: plano(m[0]), desde: m.index, hasta: m.index + m[0].length }));
-
-/** Palabras seguidas de `a` desde `i` que están igual en `b` desde `j`. */
 function iguales(a: Token[], i: number, b: Token[], j: number) {
   let n = 0;
   while (i + n < a.length && j + n < b.length && a[i + n]!.p === b[j + n]!.p) n++;
   return n;
 }
+const oraciones = (t: string) => t.split(/(?<=[.!?…])\s+|\n+/).map(tokens).filter((x) => x.length);
+
 /** Marca las palabras que ya venían en los textos de la persona: son suyas aunque el otro anuncio también las diga. */
-function propias(texto: Token[], brief: Brief): boolean[] {
-  const suyo = tokens(Object.values(brief).flat().filter((v) => typeof v === "string").join("\n"));
-  const marca = new Set(tokens(brief.marca).map((t) => t.p));
-  const salida = texto.map((t) => marca.has(t.p));
-  texto.forEach((_, i) => suyo.forEach((_, j) => {
-    const n = iguales(texto, i, suyo, j);
-    if (n >= 3) salida.fill(true, i, i + n);
-  }));
+function propias(texto: Token[], suyos: string[]): boolean[] {
+  const salida = texto.map(() => false);
+  for (const s of suyos.flatMap(oraciones))
+    texto.forEach((_, i) => s.forEach((_, j) => {
+      const n = iguales(texto, i, s, j);
+      if (n >= 3 || n === s.length) salida.fill(true, i, i + n);
+    }));
   return salida;
 }
 
-export interface Copia { texto: string; desde: number; hasta: number }
-/**
- * Tramos de `texto` que repiten las frases oídas. Cuenta como copia una serie de 5 palabras con 3 que digan algo,
- * de 7 con 2, o una frase entera, aunque sea corta, con 3. Las mayúsculas, tildes y signos no importan.
- */
-export function repeticiones(texto: string, frases: string[], brief?: Brief): Copia[] {
-  const t = tokens(texto);
-  const suyas = brief ? propias(t, brief) : [];
-  const oidas: Token[] = [];
-  const limites: [number, number][] = [];
-  // Una "frase" del análisis puede traer varias oraciones.
-  for (const f of frases.flatMap((x) => x.split(/(?<=[.!?…])\s+|\n+/))) {
-    const nuevas = tokens(f);
-    if (nuevas.length) limites.push([oidas.length, oidas.length + nuevas.length]);
-    oidas.push(...nuevas);
-  }
-  const salida: Copia[] = [];
-  for (let i = 0; i < t.length; ) {
-    let copia = 0;
-    for (let j = 0; j < oidas.length; j++) {
-      const n = iguales(t, i, oidas, j);
-      if (n <= copia || n < 3) continue;
-      const peso = (desde: number, cuantas: number) => t.slice(desde, desde + cuantas).filter((x, k) => !COMUNES.has(x.p) && !suyas[desde + k]).length;
-      const completa = limites.some(([a, b]) => a >= j && b <= j + n && peso(i + a - j, b - a) >= 3);
-      const total = peso(i, n);
-      if ((n >= 5 && total >= 3) || (n >= 7 && total >= 2) || completa) copia = n;
+/** Cuántas palabras se pueden cambiar en una frase sin que deje de ser la misma. */
+const cambios = (n: number) => (n < 5 ? 0 : n < 8 ? 1 : 2);
+/** Dónde aparece `frase` en `t` con pocos cambios, y qué palabras coinciden. */
+function parecidas(t: Token[], frase: Token[]): { desde: number; hasta: number; iguales: number[] }[] {
+  const n = frase.length, tope = cambios(n);
+  // d[i][j]: cambios para que las primeras i palabras de la frase terminen en la palabra j del texto; puede empezar en cualquiera.
+  const d = Array.from({ length: n + 1 }, (_, i) => Array<number>(t.length + 1).fill(i));
+  for (let i = 1; i <= n; i++) for (let j = 1; j <= t.length; j++)
+    d[i]![j] = Math.min(d[i - 1]![j - 1]! + (frase[i - 1]!.p === t[j - 1]!.p ? 0 : 1), d[i - 1]![j]! + 1, d[i]![j - 1]! + 1);
+  const salida = [];
+  for (let fin = 1; fin <= t.length; fin++) {
+    if (d[n]![fin]! > tope) continue;
+    const coinciden: number[] = [];
+    let i = n, j = fin;
+    while (i > 0 && j > 0) {
+      const igual = frase[i - 1]!.p === t[j - 1]!.p;
+      if (d[i]![j] === d[i - 1]![j - 1]! + (igual ? 0 : 1)) { if (igual) coinciden.unshift(j - 1); i--; j--; }
+      else if (d[i]![j] === d[i - 1]![j]! + 1) i--;
+      else j--;
     }
-    if (copia) salida.push({ desde: t[i]!.desde, hasta: t[i + copia - 1]!.hasta, texto: texto.slice(t[i]!.desde, t[i + copia - 1]!.hasta) });
-    i += copia || 1;
+    if (coinciden.length) salida.push({ desde: coinciden[0]!, hasta: coinciden.at(-1)! + 1, iguales: coinciden });
   }
   return salida;
 }
 
-/** Donde se vende o se escribe; nombrarlas no es copiar la marca de nadie. */
-const PLATAFORMAS = new Set(["whatsapp", "instagram", "facebook", "messenger", "tiktok", "youtube", "google", "telegram", "mercado libre", "amazon", "shopify"]);
-const escapar = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const mayuscula = /[\p{Lu}@]/u;
+/**
+ * Tramos de `texto` que repiten lo que se oye o se lee en el anuncio, aunque cambien una o dos palabras, el trato o los signos.
+ * Las frases de venta de siempre y lo que ya escribió la persona (`suyos`) no cuentan.
+ */
+export function repeticiones(texto: string, { frases, lemas = [] }: { frases: string[]; lemas?: string[] }, suyos: string[] = []): Copia[] {
+  const t = tokens(texto);
+  const suyas = propias(t, suyos);
+  const peso = (indices: number[]) => new Set(indices.filter((i) => !suyas[i] && !comun(t[i]!.p)).map((i) => t[i]!.p)).size;
+  const venta = (indices: number[]) => indices.filter((i) => deVenta(t[i]!.p)).length;
+  const halladas: Copia[] = [];
+  const anotar = (desde: number, hasta: number, p: number, clara: boolean) =>
+    halladas.push({ desde: t[desde]!.desde, hasta: t[hasta - 1]!.hasta, texto: texto.slice(t[desde]!.desde, t[hasta - 1]!.hasta).replace(/\s+/g, " "), clara, peso: p });
 
-/** Una marca puede ser también una palabra común ("Sol"): si se escribió con mayúscula, solo cuenta con mayúscula. */
-function buscarNombre(texto: string, nombre: string): RegExpMatchArray[] {
-  const n = nombre.trim();
-  if (n.replace(/[^\p{L}\p{N}]/gu, "").length < 2 || PLATAFORMAS.has(plano(n))) return [];
-  return [...texto.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${escapar(n).replace(/\s+/g, "\\s+")}(?![\\p{L}\\p{N}])`, "giu"))]
-    .filter((m) => !mayuscula.test(n) || mayuscula.test(m[0]));
+  const esLema = new Set(lemas.flatMap(oraciones).map((o) => o.map((x) => x.p).join(" ")));
+  const oidas = [...frases, ...lemas].flatMap(oraciones);
+  for (const frase of oidas) {
+    if (frase.length < 2) continue;
+    const lema = esLema.has(frase.map((x) => x.p).join(" "));
+    for (const m of parecidas(t, frase)) {
+      const p = peso(m.iguales);
+      const exacta = m.iguales.length === frase.length;
+      // Un lema hecho solo de palabras corrientes puede ser una oferta mal clasificada: avisa, pero no impide.
+      const minimo = !exacta ? 2 : lema && frase.length >= 3 && !m.iguales.every((i) => suyas[i]) ? 0
+        // Con palabras de venta, una sola palabra propia no distingue: «Visita nuestra tienda del centro».
+        : venta(m.iguales) ? 2 : 1;
+      if (p >= minimo) anotar(m.desde, m.hasta, p, p > 0 && (lema || (frase.length >= LARGA && p >= 3 && p > venta(m.iguales))));
+    }
+  }
+  // Un trozo de una frase, o el final de una y el principio de otra.
+  const seguidas = oidas.flat();
+  for (let i = 0; i < t.length; i++) for (let j = 0; j < seguidas.length; j++) {
+    const n = iguales(t, i, seguidas, j);
+    if (n < 5) continue;
+    const tramo = Array.from({ length: n }, (_, k) => i + k), p = peso(tramo);
+    if (p >= 3 || (n >= LARGA && p >= 2)) anotar(i, i + n, p, n >= LARGA && p >= 3 && p > venta(tramo));
+  }
+  const elegidas: Copia[] = [];
+  for (const c of halladas.sort((a, b) => Number(b.clara) - Number(a.clara) || b.peso - a.peso || (b.hasta - b.desde) - (a.hasta - a.desde)))
+    if (!elegidas.some((e) => c.desde < e.hasta && e.desde < c.hasta)) elegidas.push(c);
+  return elegidas.sort((a, b) => a.desde - b.desde);
 }
 
-function sinNombres(texto: string, nombres: string[], reemplazo: string) {
+const esNombre = (p: string) => /[\p{Lu}@]/u.test(p);
+function sinNombres(texto: string, nombres: string[], reemplazo: string, propio = false) {
   return nombres.toSorted((a, b) => b.length - a.length)
-    .reduce((t, n) => buscarNombre(t, n).reverse().reduce((x, m) => x.slice(0, m.index) + reemplazo + x.slice(m.index! + m[0].length), t), texto);
+    .reduce((t, n) => buscarNombre(t, n, { propio }).reverse().reduce((x, m) => x.slice(0, m.desde) + reemplazo + x.slice(m.hasta), t), texto);
 }
 /** El mismo texto sin nada del original. */
-export function limpiarTexto(texto: string, { marcas, personas, frases }: Ajeno): string {
-  const sinFrases = repeticiones(texto, frases).reverse().reduce((t, c) => t.slice(0, c.desde) + t.slice(c.hasta), texto);
+export function limpiarTexto(texto: string, ajeno: Ajeno): string {
+  // En una descripción, una sola palabra en común no es una cita.
+  const sinFrases = repeticiones(texto, ajeno).filter((c) => c.clara || c.peso >= 2).reverse().reduce((t, c) => t.slice(0, c.desde) + t.slice(c.hasta), texto);
   // "una mujer" descrita como persona no es un nombre propio.
-  const limpio = sinNombres(sinNombres(sinFrases, marcas, "la marca"), personas.filter((p) => mayuscula.test(p)), "la persona");
+  const limpio = sinNombres(sinNombres(sinFrases, ajeno.marcas, "la marca"), ajeno.personas.filter(esNombre), "la persona", true);
   return limpio.replace(/[«"“'‘]\s*[¿¡]?\s*[.,!?…]*\s*[»"”'’]/g, "").replace(/\s+([.,;:!?])/g, "$1").replace(/\s+/g, " ").trim();
 }
 export function limpiarAnalisis(a: Analisis, ajeno: Ajeno): Analisis {
-  const t = (x: string) => limpiarTexto(x, ajeno).slice(0, 400);
+  const t = (x: string) => limpiarTexto(x, ajeno).slice(0, LIMITE_TEXTO);
   return {
     ...a, formato: t(a.formato), gancho: t(a.gancho), ritmo: t(a.ritmo), tono: t(a.tono), estiloVisual: t(a.estiloVisual),
     escenas: a.escenas.map((e) => ({ ...e, encuadre: t(e.encuadre), movimiento: t(e.movimiento), queSeVe: t(e.queSeVe) })),
   };
 }
 
-/** Copias del original en un guion nuevo, dichas para que la IA las corrija. */
-export function copiasDelGuion(g: Guion, ajeno: Ajeno, brief: Brief): string[] {
+export interface Parecido { /** Impiden usar el guion. */ graves: string[]; /** Conviene cambiarlo, pero puede ser casualidad. */ dudas: string[] }
+/** Lo que un guion nuevo comparte con el original. `suyos`: otros textos de la persona, como su gancho o sus indicaciones. */
+export function compararGuion(g: Guion, ajeno: Ajeno, brief: Brief, suyos: string[] = []): Parecido {
   const { cierre: c, copy } = g;
-  const voces = g.escenas.map((e) => e.voz);
-  const lugares: [string, string][] = [
+  const deLaPersona = [...Object.values(brief).flat().filter((v) => typeof v === "string"), ...suyos].filter(Boolean);
+  const dichos: [string, string][] = [
     ...g.escenas.map((e): [string, string] => [`Escena ${e.numero}`, e.voz]),
-    ["Cierre", [c.titular, c.detalle, c.voz].join("\n")], ["Texto del anuncio", [g.titulo, copy.titulo, copy.textoPrincipal, copy.mensajePrecargado].join("\n")],
+    ["Cierre", [c.titular, c.oferta, c.detalle, c.voz].join("\n")], ["Texto del anuncio", [g.titulo, copy.titulo, copy.textoPrincipal, copy.mensajePrecargado].join("\n")],
   ];
-  const frases = lugares.flatMap(([lugar, t]) => repeticiones(t, ajeno.frases, brief).map((r) => `${lugar}: repite «${r.texto}», del anuncio de referencia. Dilo de otra forma.`));
+  const todo: [string, string][] = [...dichos, ...g.escenas.map((e): [string, string] => [`Imagen ${e.numero}`, e.queSeVe])];
+  const graves: string[] = [], dudas: string[] = [];
+  const buscar = (lugar: string, t: string) => repeticiones(t, ajeno, deLaPersona).map((r) =>
+    (r.clara ? graves : dudas).push(`${lugar}: repite «${r.texto}», del anuncio de referencia. Dilo de otra forma.`)).length;
   // Una frase ajena repartida entre dos escenas también es una copia.
-  if (!frases.length) frases.push(...repeticiones(voces.join("\n"), ajeno.frases, brief).map((r) => `Escenas: juntas repiten «${normal(r.texto)}», del anuncio de referencia. Dilo de otra forma.`));
-  const suyo = JSON.stringify(brief);
+  if (!todo.map(([lugar, t]) => buscar(lugar, t)).slice(0, g.escenas.length).some(Boolean)) buscar("Escenas seguidas", g.escenas.map((e) => e.voz).join("\n"));
+
+  // «No menciones a X» no es permiso para nombrarla.
+  const suyo = deLaPersona.filter((s) => s !== brief.prohibido).flatMap((s) => s.split(/(?<=[.!?…;])\s+|\n+/)).filter((s) => !/\b(?:no|nunca|sin|evita\w*)\b/i.test(s)).join("\n");
+  const nombrar = (nombres: string[], destino: string[], propio = false) => {
+    for (const n of nombres.filter((x) => !buscarNombre(suyo, x, { propio }).length)) for (const [lugar, t] of todo)
+      if (buscarNombre(t, n, { alInicio: propio, propio }).length) destino.push(`${lugar}: nombra a «${n}», del anuncio de referencia.`);
+  };
+  const personas = ajeno.personas.filter(esNombre);
+  const completo = (p: string) => /\S\s+\S|@/.test(p);
+  nombrar(ajeno.marcas, graves);
+  nombrar(personas.filter(completo), graves);
   // Un nombre de pila suelto puede coincidir con el de un personaje nuevo.
-  const nombres = [...ajeno.marcas, ...ajeno.personas.filter((p) => mayuscula.test(p) && /\s|@/.test(p.trim()))].filter((n) => !buscarNombre(suyo, n).length);
-  const todo: [string, string][] = [...lugares, ...g.escenas.map((e): [string, string] => [`Imagen ${e.numero}`, `${e.queSeVe}\n${e.hablante}`])];
-  return [...new Set([...frases, ...todo.flatMap(([lugar, t]) => nombres.filter((n) => buscarNombre(t, n).length).map((n) => `${lugar}: nombra a «${n}», del anuncio de referencia.`))])];
+  nombrar(personas.filter((p) => !completo(p)), dudas, true);
+  return { graves: [...new Set(graves)], dudas: [...new Set(dudas)] };
 }
-const normal = (t: string) => t.replace(/\s+/g, " ");

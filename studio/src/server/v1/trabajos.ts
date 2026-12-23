@@ -144,7 +144,8 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla) {
     const v = video(videoId);
     const { brief, item, motor } = v.pedido;
     const tematica = ctx.services.catalogo.tematica(item.tematica);
-    const ajeno = item.referencia ? await ctx.services.referencias.paraGuion(item.referencia, brief) : undefined;
+    const ajeno = item.referencia ? await ctx.services.referencias.paraGuion(item.referencia, brief,
+      [...Object.values(item.angulos[0] ?? {}), item.indicaciones, item.guionPropio]) : undefined;
     const opts = { ...opcionesDeTrabajo(trabajo), motor };
     const comun = { tematica: item.tematica, clips: item.clips };
     // Si el servidor se cerró con el guion ya guardado, no se pide otro.

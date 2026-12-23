@@ -15,8 +15,8 @@ export interface PedidoGuion {
   /** Análisis de un anuncio ajeno, para `clonar`. */
   referencia?: unknown;
   segundosPorEscena?: number;
-  /** Motivos por los que un guion no se puede usar, p. ej. que copie a la referencia. Se le pide a la IA que los corrija. */
-  impedir?(g: Guion): string[];
+  /** Lo que el guion copia de la referencia. Se pide corregir todo; si queda algo de `graves`, el guion no se entrega. */
+  comparar?(g: Guion): { graves: string[]; dudas: string[] };
 }
 export interface PedidoAjuste { brief: Brief; guion: Guion; nota: string }
 export interface PedidoGuionPropio { brief: Brief; tematica: string; texto: string; clips: number; referencia?: unknown }
@@ -123,11 +123,11 @@ export function crearServicioGuion(ctx: Ctx): ServicioGuion {
       return buenos;
     },
 
-    async escribirGuion({ brief, tematica, clips, angulo, indicaciones, referencia, segundosPorEscena = SEGUNDOS_POR_ESCENA, impedir }, opts) {
+    async escribirGuion({ brief, tematica, clips, angulo, indicaciones, referencia, segundosPorEscena = SEGUNDOS_POR_ESCENA, comparar }, opts) {
       const t = segunReferencia(ctx.services.catalogo.tematica(tematica), referencia);
       const revision = { segundosPorEscena, fuentes: [indicaciones ?? ""] };
       const { llamado } = contexto(brief);
-      const revisar = (g: Guion) => [...sinVoz(g), ...avisosDeGuion(g, brief, revision)];
+      const revisar = (g: Guion) => [...sinVoz(g), ...(comparar?.(g).dudas ?? []), ...avisosDeGuion(g, brief, revision)];
       const ia = await pedirJson(ctx, {
         ...opts,
         schema: GuionIA(clips),
@@ -136,7 +136,7 @@ export function crearServicioGuion(ctx: Ctx): ServicioGuion {
         }),
         inputs: fotos(brief),
         revisar: (g) => revisar(armar(g, t.tipoEscena, llamado)),
-        impedir: impedir && ((g) => impedir(armar(g, t.tipoEscena, llamado))),
+        impedir: comparar && ((g) => comparar(armar(g, t.tipoEscena, llamado)).graves),
       });
       const guion = armar({ ...ia, angulo: ia.angulo || angulo?.nombre || "" }, t.tipoEscena, llamado);
       return { guion, avisos: revisar(guion) };

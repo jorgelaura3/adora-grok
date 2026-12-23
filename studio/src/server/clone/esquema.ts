@@ -4,7 +4,10 @@ import { OBJETIVOS } from "../../shared/schemas.ts";
 
 export const LIMITE_TEXTO = 400;
 export const MAX_ESCENAS_ANUNCIO = 15;
-const Texto = z.string().trim().max(LIMITE_TEXTO);
+/** Un texto largo se corta: no vale la pena repetir el análisis por eso. */
+const cortado = (max: number) => z.string().trim().overwrite((t) => (t.length <= max ? t : t.slice(0, max).replace(/\s+\S*$/, ""))).meta({ maxLength: max });
+const hasta = (max: number, largo: number) => z.array(cortado(largo)).overwrite((x) => x.filter(Boolean).slice(0, max)).meta({ maxItems: max });
+const Texto = cortado(LIMITE_TEXTO);
 
 export const EscenaAnuncio = z.object({
   objetivo: z.enum(OBJETIVOS),
@@ -30,8 +33,9 @@ export type Analisis = z.infer<typeof Analisis>;
 
 /** Lo que pertenece al anuncio original. Solo sirve para comprobar que no se copia; nunca llega al guionista. */
 export const Ajeno = z.object({
-  marcas: z.array(Texto).max(30), personas: z.array(Texto).max(30),
-  frases: z.array(z.string().trim().max(1000)).max(120),
+  marcas: hasta(30, 100), personas: hasta(30, 100), frases: hasta(200, 1000),
+  /** Eslogan de la marca: aunque sea corto, repetirlo es copiar. */
+  lemas: hasta(10, 200).default([]),
 });
 export type Ajeno = z.infer<typeof Ajeno>;
 
@@ -60,6 +64,8 @@ export interface VistaReferencia {
     cortes: number;
     voz: "analizada" | "sin-audio" | "no-escuchada";
     frases: number;
+    /** Problemas del archivo que no impidieron el análisis. */
+    avisos: string[];
     cuadros: { key: string; segundo: number }[];
   } | null;
 }

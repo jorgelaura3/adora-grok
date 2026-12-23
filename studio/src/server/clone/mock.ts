@@ -22,6 +22,6 @@ registrarRespuestaMock((p) => p.prompt.startsWith(TAREA_ANALISIS), ({ prompt, in
     ritmo: "Cortes rápidos al inicio y más calma al mostrar el producto", tono: "Cercano y con humor", estiloVisual: "Luz natural, colores cálidos y casa real",
     voz: "narrador", llamado: "comprar", seEscucho,
     escenas: Array.from({ length: n }, (_, i) => ({ ...HILO[Math.round((i * (HILO.length - 1)) / (n - 1))]!, segundos: planos.length === n ? planos[i]!.fin - planos[i]!.inicio : duracion / n })),
-    ajeno: { marcas: ["Trapex"], personas: [], frases: seEscucho ? ["Yo barría tres veces y el piso seguía igual.", "Con Trapex el polvo ya no tiene dónde esconderse."] : [] },
+    ajeno: { marcas: ["Trapex"], personas: [], frases: seEscucho ? ["Yo barría tres veces y el piso seguía igual.", "Con Trapex el polvo ya no tiene dónde esconderse."] : [], lemas: [] },
   };
 });

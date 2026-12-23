@@ -60,6 +60,7 @@ export function VerAnalisis({ id, resultado: r }: { id: string; resultado: NonNu
           {a.escenas.map((e, i) => <i key={i} data-momento={e.objetivo} style={{ flexGrow: e.segundos }} />)}
         </div>
         <p className="muted">{VOZ[a.voz]} Al final, el anuncio invita a {LLAMADO[a.llamado]}; el tuyo invitará a lo que elijas en tu negocio.</p>
+        {r.avisos.map((t) => <p key={t} role="note">{t}</p>)}
         {r.voz === "sin-audio" && <p role="note">Este video no tiene sonido. Lo analizamos solo por sus imágenes.</p>}
         {r.voz === "no-escuchada" && <p role="note">No se pudo analizar la voz. Usamos solo las imágenes, así que no podemos comprobar si tu guion repite algo que se dice en el anuncio.</p>}
         {r.frases > 0 && <p className="muted">No usaremos su marca, sus personas, su música ni sus frases. Tu guion se revisa para que no las repita.</p>}

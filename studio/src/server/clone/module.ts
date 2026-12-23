@@ -6,18 +6,18 @@ import { z } from "zod";
 import { AssetKey, type Brief, type Guion } from "../../shared/schemas.ts";
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx, type Modulo } from "../contracts.ts";
 import { analizar } from "./analizar.ts";
-import { copiasDelGuion, limpiarAnalisis } from "./copias.ts";
+import { compararGuion, limpiarAnalisis, type Parecido } from "./copias.ts";
 import { Ajeno, Analisis, ETAPA_ARCHIVO, type VistaReferencia } from "./esquema.ts";
-import { medir, type Medidas } from "./medir.ts";
+import { borrarArchivos, medir, type Medidas } from "./medir.ts";
 import "./mock.ts";
 import { paraProducir, type ParaProducir } from "./plan.ts";
 
 export interface ServicioReferencias {
   /** Lo que necesita el guion de un video que sigue un anuncio. */
-  paraGuion(key: string, brief: Brief): Promise<{
+  paraGuion(key: string, brief: Brief, /** Otros textos de la persona: su gancho, sus indicaciones. Nunca cuentan como copia. */ suyos?: string[]): Promise<{
     referencia: ParaProducir; segundosPorEscena: number;
     /** Lo que un guion repite del original. */
-    impedir(g: Guion): string[];
+    comparar(g: Guion): Parecido;
   }>;
 }
 declare module "../contracts.ts" { interface Servicios { referencias: ServicioReferencias } }
@@ -53,17 +53,25 @@ export default {
     }
     const ultima = (id: string) => {
       const f = q.ultima.get(id) as { clave: string; analisis: string; ajeno: string } | undefined;
-      return f && { key: f.clave, analisis: JSON.parse(f.analisis) as Analisis, ajeno: JSON.parse(f.ajeno) as Ajeno };
+      return f && { key: f.clave, analisis: JSON.parse(f.analisis) as Analisis, ajeno: Ajeno.parse(JSON.parse(f.ajeno)) };
     };
 
     ctx.services.referencias = {
-      async paraGuion(key, brief) {
+      async paraGuion(key, brief, suyos) {
         const f = q.porClave.get(key) as { analisis: string; ajeno: string } | undefined;
         if (!f) throw new ErrorDefinitivo("Ese archivo no es el análisis de un anuncio. Sube el anuncio otra vez.");
         const referencia = paraProducir(JSON.parse(f.analisis));
-        const ajeno: Ajeno = JSON.parse(f.ajeno);
-        return { referencia, segundosPorEscena: referencia.plan.segundosPorEscena, impedir: (g) => copiasDelGuion(g, ajeno, brief) };
+        const ajeno = Ajeno.parse(JSON.parse(f.ajeno));
+        return { referencia, segundosPorEscena: referencia.plan.segundosPorEscena, comparar: (g) => compararGuion(g, ajeno, brief, suyos) };
       },
+    };
+
+    let turno: Promise<unknown> = Promise.resolve();
+    /** Medir gasta memoria y procesador: un video a la vez, aunque varios esperen a la IA. */
+    const porTurno = <T>(fn: () => Promise<T>): Promise<T> => {
+      const r = turno.then(fn);
+      turno = r.catch(() => { /* lo atiende quien lo pidió */ });
+      return r;
     };
 
     ctx.queue.register(TIPO, async ({ id, video }: Carga, { job, signal, progress, save }: ContextoTrabajo): Promise<Resultado> => {
@@ -71,27 +79,34 @@ export default {
       let { medidas } = estado();
       if (!medidas) {
         progress(0.1, ETAPA_ARCHIVO);
-        medidas = await medir(ctx.storage, await ctx.storage.local(video), signal);
+        medidas = await porTurno(async () => medir(ctx.storage, await ctx.storage.local(video), signal));
         signal.throwIfAborted();
         save({ medidas });
       }
       progress(0.4, "Estudiando el anuncio");
       const { audio, ...resto } = medidas;
-      const { ajeno, seEscucho, ...analisis } = await analizar(ctx, medidas, {
-        signal, resumeId: estado().externalId || undefined, onStart: (externalId) => save({ medidas, externalId }),
-      });
-      signal.throwIfAborted();
-      // La IA estima las duraciones; el total es el medido.
-      const factor = medidas.duracion / analisis.escenas.reduce((s, e) => s + e.segundos, 0);
-      let t = 0;
-      const escenas = analisis.escenas.map((e) => {
-        const inicio = decimo(t);
-        t += e.segundos * factor;
-        return { ...e, inicio, segundos: Math.max(0.1, decimo(t - inicio)) };
-      });
-      await guardar(id, { ...analisis, escenas }, ajeno);
-      if (audio) await ctx.storage.delete(audio).catch(() => { /* queda un archivo de más */ });
-      return { ...resto, voz: !audio ? "sin-audio" : seEscucho ? "analizada" : "no-escuchada" };
+      try {
+        const { ajeno, seEscucho, ...analisis } = await analizar(ctx, medidas, {
+          signal, resumeId: estado().externalId || undefined, onStart: (externalId) => save({ medidas, externalId }),
+        });
+        signal.throwIfAborted();
+        // La IA estima las duraciones; el total es el medido.
+        const factor = medidas.duracion / analisis.escenas.reduce((s, e) => s + e.segundos, 0);
+        let t = 0;
+        const escenas = analisis.escenas.map((e) => {
+          const inicio = decimo(t);
+          t += e.segundos * factor;
+          return { ...e, inicio, segundos: Math.max(0.1, decimo(t - inicio)) };
+        });
+        await guardar(id, { ...analisis, escenas }, ajeno);
+        if (audio) await borrarArchivos(ctx.storage, [audio]);
+        return { ...resto, voz: !audio ? (resto.avisos.some((a) => a.startsWith("El sonido")) ? "no-escuchada" : "sin-audio") : seEscucho ? "analizada" : "no-escuchada" };
+      } catch (e) {
+        // Si no habrá otro intento, nadie volverá a usar estos archivos.
+        if (!signal.aborted && (e instanceof ErrorDefinitivo || job.attempts >= job.maxAttempts))
+          await borrarArchivos(ctx.storage, [...resto.cuadros.map((c) => c.key), ...(audio ? [audio] : [])]);
+        throw e;
+      }
     }, { concurrency: 2 });
 
     const trabajo = (id: string) => ctx.queue.group(grupo(id))[0];
@@ -104,7 +119,7 @@ export default {
         id, video: (t.payload as Carga).video, estado: t.status, etapa: t.stage, error: t.status === "fallido" ? t.error : null,
         resultado: u && r ? {
           key: u.key, analisis: u.analisis, plan: paraProducir(u.analisis).plan, frases: u.ajeno.frases.length,
-          duracion: r.duracion, cortes: r.planos.length - 1, voz: r.voz, cuadros: r.cuadros,
+          duracion: r.duracion, cortes: r.planos.length - 1, voz: r.voz, cuadros: r.cuadros, avisos: r.avisos ?? [],
         } : null,
       };
     }
