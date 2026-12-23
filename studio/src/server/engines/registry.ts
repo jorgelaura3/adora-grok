@@ -8,6 +8,7 @@ export const NOMBRE_TIPO: Record<TipoMotor, string> = {
 };
 /** Al apagar, lo que se espera un pedido que ya se estaba enviando. La cola da 5 s en total. */
 const ESPERA_AL_PARAR_MS = 4000;
+const ULTIMA_CONSULTA_MS = 30_000;
 
 export const motorPorDefecto = (env: Config["env"]) => env.MOTOR?.trim() || "mock";
 
@@ -114,12 +115,16 @@ export function crearMotores(config: Pick<Config, "env">): Motores {
         // Pudo terminar justo antes o mientras se anulaba: ya está pagado, así que se usa. Si no se puede saber, no se olvida.
         const actual = id;
         const mirar = () => {
-          const consulta = motor.poll(actual, pedido);
-          return (opts.signal ? conSenal(consulta, opts.signal) : consulta).catch(() => null);
+          // El reloj del pedido ya venció: esta consulta lleva su propio límite, por si el servicio no contesta.
+          const limite = AbortSignal.timeout(Math.min(limiteMs, ULTIMA_CONSULTA_MS));
+          return conSenal(motor.poll(actual, pedido), opts.signal ? AbortSignal.any([opts.signal, limite]) : limite).catch(() => null);
         };
         let ultimo = await mirar();
         if (ultimo?.status === "failed" && ultimo.retryable === false) throw new ErrorDefinitivo(`${motor.nombre}: ${ultimo.error}`);
-        if (ultimo?.status === "running") { await anular(id); ultimo = await mirar(); }
+        if (ultimo?.status === "running") {
+          await Promise.race([anular(id), dormir(Math.min(limiteMs, ULTIMA_CONSULTA_MS), undefined, { ref: false })]);
+          ultimo = await mirar();
+        }
         if (ultimo?.status === "done") return { ...ultimo.result, motor: motor.id };
         if (ultimo) opts.onStart?.("");
       }
