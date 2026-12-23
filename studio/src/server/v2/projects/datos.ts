@@ -1,5 +1,6 @@
 // Paso «datos»: lo que la persona cuenta de su negocio y el video que quiere.
-import type { Ctx } from "../../contracts.ts";
+import { ErrorDefinitivo, type Ctx } from "../../contracts.ts";
+import { revisarArchivos } from "../graphics/archivos.ts";
 import { faltaReferencia, fijarReferencia, segundosDeReferencia, sigue } from "../trend/referencia.ts";
 import { error } from "./errores.ts";
 import { DatosProyecto, EntradaDatos, ORDEN, type DefinicionPaso } from "./tipos.ts";
@@ -40,6 +41,9 @@ export const pasoDatos = (ctx: Ctx): DefinicionPaso<"datos"> => ({
     if (archivo && keys.length > archivo.max) faltan.push(`Sobran archivos: este formato admite hasta ${archivo.max}.`);
     for (const k of new Set([...brief.fotosProducto, ...(video ? [video] : [])]))
       if (!(await ctx.storage.head(k))) faltan.push("No se encontró uno de los archivos. Súbelo otra vez.");
+    // El video que se sigue ya se abrió al analizarlo.
+    if (!faltan.length) await revisarArchivos(ctx, { fotos: brief.fotosProducto, video: sigue(datos) ? undefined : video }, new AbortController().signal)
+      .catch((e) => { if (!(e instanceof ErrorDefinitivo)) throw e; faltan.push(e.message); });
     if (!faltan.length) faltan.push(...faltaReferencia(ctx, datos));
     return { faltan: [...new Set(faltan)] };
   },

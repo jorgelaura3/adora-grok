@@ -401,8 +401,15 @@ describe("todos los formatos", () => {
       ["app", { video: corta, avatar }, "al menos 1 segundo"], ["producto-solo", { fotos: ["rota.png"] }, "La foto 1 no se puede leer"], ["explicado", { fotos: ["rota.png"] }, "La foto 1 no se puede leer"],
     ];
     for (const [formato, o, mensaje, borrar] of casos) {
+      if (!borrar) {
+        // Se rechaza al aprobar los datos, sin el texto de FFmpeg.
+        const e: Error = await s.preparar(formato, o).then(() => { throw new Error("se aprobó"); }, (e) => e);
+        expect(e.message).toContain(mensaje);
+        expect(e.message).not.toMatch(/ffmpeg|Invalid|\/|clip/i);
+        continue;
+      }
       const id = await s.preparar(formato, o);
-      if (borrar) await s.ctx.storage.delete(borrar);
+      await s.ctx.storage.delete(borrar);
       await s.producir(id);
       await s.ctx.queue.idle(id);
       expect(await s.ver(id)).toMatchObject({ estado: "fallido", error: expect.stringContaining(mensaje) });
@@ -411,9 +418,11 @@ describe("todos los formatos", () => {
 
     // Al cambiar el archivo, lo que esperaba a la revisión anterior se pide de nuevo.
     for (const formato of ["producto-solo", "explicado"]) {
-      const { proyectos } = s.ctx.services, id = await s.preparar(formato, { fotos: ["rota.png"] });
+      const { proyectos } = s.ctx.services, fragil = await foto(s, `fragil-${formato}.png`), id = await s.preparar(formato, { fotos: [fragil] });
+      await s.ctx.storage.put(fragil, Buffer.from("se dañó después de aprobarla"), "image/png");
       await s.producir(id);
       await s.ctx.queue.idle(id);
+      expect(await s.ver(id)).toMatchObject({ estado: "fallido", error: "La foto 1 no se puede leer. Sube otra." });
       const { datos } = proyectos.proyecto(id);
       proyectos.volver(id, "datos");
       proyectos.editar(id, "datos", { version: proyectos.ver(id).pasos[0]!.version, cambio: { ...datos, brief: { ...datos.brief, fotosProducto: [await foto(s, "buena.png")] } } });

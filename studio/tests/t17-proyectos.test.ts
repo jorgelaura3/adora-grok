@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { registrarRespuestaMock } from "../src/server/engines/mock/respuestas.ts";
@@ -145,6 +146,9 @@ describe("recorrido", () => {
     expect((await s.aprobar(app, "datos")).cuerpo.error).toContain("grabación de pantalla");
     await s.ctx.storage.put("grabacion.mp4", new Uint8Array([1]), "video/mp4");
     await s.bien(s.editar(app, "datos", { ...datos, formato: "app", video: "grabacion.mp4" }));
+    expect((await s.aprobar(app, "datos")).cuerpo.error).toBe("Tu grabación de pantalla no se puede usar: no tiene imagen o está dañada. Sube otra.");
+    const ruta = await s.ctx.storage.local("grabacion.mp4");
+    execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", "color=red:s=64x64:d=1.5", "-pix_fmt", "yuv420p", ruta]);
     await s.bien(s.aprobar(app, "datos"));
     const foto = await s.crear({ brief: { ...brief, fotosProducto: ["no-existe.png"] } });
     expect((await s.aprobar(foto, "datos")).cuerpo.error).toContain("Súbelo otra vez");
@@ -370,6 +374,10 @@ describe("cambios en un paso anterior", () => {
     expect((await s.aprobar(id, "angulos")).status).toBe(409);
     await s.bien(s.aprobar(id, "angulos", { aceptarAvisos: true }));
     expect((await s.aprobar(id, "guiones")).cuerpo.error).toContain("se escribió con datos anteriores");
+    // Quien ya leyó que cambió un paso anterior no tiene que aceptarlo dos veces.
+    await s.bien(s.aprobar(id, "guiones", { aceptarCambio: true }));
+    expect((await s.pedir(`/${id}`)).cuerpo.pasos.find((x: VistaPaso) => x.id === "guiones").estado).toBe("aprobado");
+    await s.bien(s.pedir(`/${id}/pasos/guiones/volver`, {}));
     const g = antes!.guiones[0]!;
     expect((await s.pedir(`/${id}/guiones/${g.id}/ajustar`, { nota: "Escena 2", version: g.version })).status).toBe(409);
     await s.generar(id, "guiones");
