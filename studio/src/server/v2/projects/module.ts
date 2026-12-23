@@ -26,7 +26,13 @@ export default {
   schema: ESQUEMA,
   setup(ctx) {
     const { app } = ctx;
-    const s = (ctx.services.proyectos = crearProyectos(ctx, crearTabla(ctx.db)));
+    const tabla = crearTabla(ctx.db);
+    // Igual que en la V1: lo anterior a guardar el motor no cambia a uno de pago sin avisar.
+    for (const id of tabla.sinMotor()) {
+      const motor = ctx.services.costos.motorAnterior(id);
+      if (motor) tabla.ponerMotor(id, motor);
+    }
+    const s = (ctx.services.proyectos = crearProyectos(ctx, tabla));
     s.registrarPaso(pasoDatos(ctx));
     s.registrarPaso(pasoEstrategia(ctx));
     s.registrarPaso(pasoAngulos(ctx));

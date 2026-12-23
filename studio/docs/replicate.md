@@ -7,7 +7,7 @@ Motor opcional y de pago: hace imágenes y clips. Sin clave no aparece como disp
 | Variable | Valor |
 |---|---|
 | `REPLICATE_API_TOKEN` | La clave de tu cuenta de Replicate |
-| `MOTOR` | `replicate` solo si quieres que sea el motor por defecto. No hace textos, voces ni música |
+| `MOTOR` | `replicate` solo si quieres que sea el motor por defecto. Los textos, las voces y la música los hace entonces Grok Bot. El motor simulado (`mock`) nunca completa a uno de pago |
 | `REPLICATE_MODEL_VIDEO` | Opcional. Vacío = `pixverse/pixverse-v7` |
 | `REPLICATE_MODEL_IMAGE` | Opcional. Vacío = `google/nano-banana-2` |
 
@@ -50,7 +50,7 @@ Precios y entradas leídos el 2026-12-22 en la página de cada modelo. Están en
 La documentación de Replicate no ofrece claves de idempotencia. Antes de crear, el estudio anota el pedido en la tabla `replicate_envios`.
 
 - **Respuesta perdida o servidor apagado a mitad:** busca en `GET /predictions` una predicción con el mismo modelo y la misma entrada, archivos incluidos. Si no puede leer la lista, no crea otra. Si encuentra una parecida y no sabe de quién es, falla y pide que lo mires en Replicate.
-- **Tiempo agotado dos veces** (`ENGINE_TIMEOUT_MS`): antes de crear otra anula la anterior y la consulta de nuevo. Si ya había terminado, usa ese resultado. Lo que corrió antes de anularse puede cobrarse.
+- **Tiempo agotado dos veces** (`ENGINE_TIMEOUT_MS`): antes de crear otra anula la anterior y la consulta de nuevo. Si ya había terminado, usa ese resultado. Lo que corrió antes de anularse puede cobrarse. Si sigue en marcha, no crea otra: el trabajo falla con un aviso y reintentarlo retoma la misma.
 - **Resultado que llega mal:** lo vuelve a consultar y bajar, tres lecturas en total. Si sigue mal, falla con el número del pedido y no genera otro.
 - **Forma equivocada** (orientación, sin sonido o demasiado corto): hace un solo intento más.
 

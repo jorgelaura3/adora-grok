@@ -109,19 +109,27 @@ export function crearMotorFal({ env, db, almacen, url = "https://queue.fal.run",
     }));
   }
 
-  async function preparar(pedido: PedidoFal) {
+  /** El modelo que lo hará. Rechaza lo que no admite, sin mirar los archivos. */
+  function modeloPara(pedido: PedidoFal): Modelo {
     const m = modeloDe(pedido.kind, pedido.model);
     if (!m) throw noAdmitido(`no hay un modelo de ${pedido.kind === "image" ? "imagen" : "video"} llamado «${pedido.model}».`);
     const entradas = pedido.inputs ?? [];
-    const cuadro = pedido.kind === "video" ? entradas.find((e) => e.role === "first_frame") : undefined;
+    const cuadro = cuadroDe(pedido);
     if (!cuadro && !m.aspectos.includes(pedido.aspect)) throw noAdmitido(`${m.nombre} no hace el formato ${pedido.aspect} sin una imagen inicial.`);
     if (!cuadro && entradas.length > m.maxReferencias) throw noAdmitido(`${m.nombre} admite hasta ${m.maxReferencias} fotos.`);
+    // Un clip de menos de la mitad no sirve para la escena: mejor no pagarlo.
+    if (m.kind === "video" && (pedido as PedidoVideo).seconds > m.segundos.max * 2)
+      throw noAdmitido(`${m.nombre} hace clips de hasta ${m.segundos.max} s y se pidieron ${(pedido as PedidoVideo).seconds} s.`);
+    return m;
+  }
+  const cuadroDe = (pedido: PedidoFal) => (pedido.kind === "video" ? pedido.inputs?.find((e) => e.role === "first_frame") : undefined);
+
+  async function preparar(pedido: PedidoFal) {
+    const m = modeloPara(pedido), cuadro = cuadroDe(pedido);
     // Con primer cuadro el modelo solo recibe ese: ya muestra el producto y las personas.
     const fotos = await prepararFotos(cuadro ? { ...pedido, inputs: [cuadro] } : pedido);
     if (m.kind === "image") return m.preparar({ pedido: pedido as PedidoImagen, prompt: pedido.prompt, referencias: fotos });
     const video = pedido as PedidoVideo;
-    // Un clip de menos de la mitad no sirve para la escena: mejor no pagarlo.
-    if (video.seconds > m.segundos.max * 2) throw noAdmitido(`${m.nombre} hace clips de hasta ${m.segundos.max} s y se pidieron ${video.seconds} s.`);
     const { speech } = video;
     const quien = speech?.speaker ? `La persona ${speech.speaker}` : "La persona";
     return m.preparar({
@@ -181,8 +189,7 @@ export function crearMotorFal({ env, db, almacen, url = "https://queue.fal.run",
     falta,
     costo(pedido) {
       if (pedido.kind !== "image" && pedido.kind !== "video") return null;
-      const m = modeloDe(pedido.kind, pedido.model);
-      return m ? costoDe(m, pedido) : null;
+      return costoDe(modeloPara(pedido), pedido);
     },
 
     async start(p, signal) {

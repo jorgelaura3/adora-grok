@@ -368,7 +368,12 @@ describe("reinicio y cancelación", () => {
     const corte = new AbortController();
     const p = motores.run(PEDIDOS.video, { signal: corte.signal, onStart: () => setTimeout(() => corte.abort(new Error("cancelado")), 30) });
     await expect(p).rejects.toThrow("cancelado");
-    expect([...f.predicciones.values()][0]!.status).toBe("canceled");
+    const [primera] = f.predicciones.values();
+    expect(primera!.status).toBe("canceled");
+    // Retomarla después pide otra a la primera.
+    f.estado = {};
+    expect((await motores.run(PEDIDOS.video, { resumeId: primera!.id })).key).toBeTruthy();
+    expect(f.creadas).toHaveLength(2);
   });
   it("cancelar antes de enviar no crea nada", async () => {
     const { f, motor, foto } = await montar();

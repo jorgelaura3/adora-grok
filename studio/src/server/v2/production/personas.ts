@@ -143,14 +143,22 @@ export function crearProductorPersonas(ctx: Ctx, variante?: VarianteFormato): Pr
       return faltan;
     },
     estimar(p, guion): Estimacion {
-      const { visuales, narraciones } = planDe(p, guion);
+      const { visuales, narraciones, hablas, aspecto } = planDe(p, guion);
       const imagenes = visuales.filter((v) => v.imagenDe === undefined).length, clips = visuales.length, voces = narraciones.length;
       const revisa = !!ctx.services.revisorImagen;
       const revisiones = revisa ? imagenes : 0;
       const minimo = imagenes + clips + voces + revisiones;
       // Si el audio no se puede cortar con seguridad, cada parte se pide aparte además de la narración completa.
       const sueltas = narraciones.reduce((n, { partes }) => n + (partes.length > 1 ? partes.length : 0), 0);
-      return { imagenes, clips, voces, revisiones, minimo, maximo: minimo + sueltas + (revisa ? 2 * imagenes * (ctx.services.maxCorreccionesImagen ?? 0) : 0) };
+      const { idioma } = catalogo.pais(p.datos.brief.pais);
+      const detalleClips = visuales.map((v) => {
+        const h = hablas.find((x) => x.numero === v.numero);
+        return {
+          aspect: aspecto, seconds: segundosDeClip(v.segundos ?? 0), audio: !!h,
+          ...(h && { speech: { text: h.tramos.map((t) => t.texto.trim()).join(" "), language: idioma, speaker: h.quien } }),
+        };
+      });
+      return { imagenes, clips, voces, revisiones, detalleClips, minimo, maximo: minimo + sueltas + (revisa ? 2 * imagenes * (ctx.services.maxCorreccionesImagen ?? 0) : 0) };
     },
     producir(p) {
       const { proyecto: { id: groupId, datos, motor }, prefijo, guion } = p;

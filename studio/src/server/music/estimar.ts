@@ -2,7 +2,8 @@
 import { ffmpeg, type Onda } from "../audio/sonido.ts";
 import { estimarTiempos, letras, pesoTexto } from "../audio/texto.ts";
 import type { Cantada } from "./letra.ts";
-import { ENTRADA, segundosDe, type Seccion } from "./pedido.ts";
+import { ENTRADA, salidaDe, segundosDe, type Seccion } from "./pedido.ts";
+import { repartir } from "./tramos.ts";
 
 const HZ = 8000, VENTANA = 0.1;
 /** Lo que se puede mover un corte para caer en una bajada de la voz. */
@@ -20,6 +21,21 @@ async function nivelesDeVoz(ruta: string, signal?: AbortSignal): Promise<number[
   });
 }
 
+const conPeso = (secciones: Seccion[]) => secciones.flatMap((s, seccion) => (letras(s.texto) ? [{ ...s, seccion, peso: pesoTexto(s.texto) + 2 }] : []));
+
+/** Lo que duraría cada sección, con la entrada y la salida, si la canción sale como se pide. */
+export function tramosPrevistos(secciones: Seccion[]): number[] {
+  const fin = segundosDe(secciones), cantadas = conPeso(secciones);
+  const total = cantadas.reduce((s, c) => s + c.peso, 0), canto = fin - ENTRADA - salidaDe(secciones);
+  let t = ENTRADA;
+  const palabras = cantadas.flatMap((c) => {
+    const desde = t;
+    t += (canto * c.peso) / total;
+    return estimarTiempos(c.texto, desde, t).map((w) => ({ ...w, seccion: c.seccion }));
+  });
+  return repartir(palabras, secciones.length, fin).tramos.map((x) => x.seconds);
+}
+
 export async function estimarCanto(ruta: string, secciones: Seccion[], onda: Onda, signal?: AbortSignal): Promise<Cantada[]> {
   const niveles = await nivelesDeVoz(ruta, signal);
   const suave = niveles.map((_, i) => { const v = niveles.slice(Math.max(0, i - 2), i + 3); return v.reduce((a, b) => a + b, 0) / v.length; });
@@ -30,12 +46,12 @@ export async function estimarCanto(ruta: string, secciones: Seccion[], onda: Ond
   // La voz se nota porque sube el volumen. Si todo suena parejo, se supone la entrada y la salida que se pidieron.
   const primero = suave.findIndex((n) => n >= fuerte) * VENTANA, ultimo = (suave.findLastIndex((n) => n >= fuerte) + 1) * VENTANA;
   const medio = (habla.inicio + habla.fin) / 2;
-  const salida = secciones.at(-1)!.texto ? 2 : 4;
+  const salida = salidaDe(secciones);
   let inicio = primero > habla.inicio + 0.5 && primero < medio ? primero : habla.inicio + ENTRADA * escala;
   let fin = ultimo < habla.fin - 0.5 && ultimo > medio ? ultimo : habla.fin - salida * escala;
   if (!(fin - inicio > 1)) ({ inicio, fin } = habla);
 
-  const cantadas = secciones.flatMap((s, seccion) => (letras(s.texto) ? [{ ...s, seccion, peso: pesoTexto(s.texto) + 2 }] : []));
+  const cantadas = conPeso(secciones);
   const total = cantadas.reduce((s, c) => s + c.peso, 0);
   let n = 0;
   const cortes = cantadas.slice(0, -1).map((c) => {

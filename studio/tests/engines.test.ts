@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { Detencion, ErrorDefinitivo, type Almacen } from "../src/server/contracts.ts";
+import { Detencion, ErrorDefinitivo, sigueEnMarcha, type Almacen } from "../src/server/contracts.ts";
 import { ejemploDeEsquema } from "../src/server/engines/mock/esquema.ts";
 import { crearMotorMock } from "../src/server/engines/mock/motor.ts";
 import { registrarRespuestaMock } from "../src/server/engines/mock/respuestas.ts";
@@ -45,7 +45,7 @@ function conMock(env: Record<string, string> = {}) {
 }
 
 /** Motor cuyo estado decide la prueba. */
-function motorGuiado(id: string, extra: Partial<Pick<Motor, "falta" | "start">> = {}) {
+function motorGuiado(id: string, extra: Partial<Pick<Motor, "falta" | "start" | "costo" | "kinds">> = {}) {
   return {
     id, nombre: id.toUpperCase(), kinds: ["image"], falta: () => null,
     start: vi.fn(async (_p: PedidoMotor) => ({ externalId: `${id}-1` })),
@@ -78,6 +78,25 @@ describe("elección de motor", () => {
     const m = sinMotor({}, motorGuiado("uno"));
     expect(() => m.resolve("image")).toThrow(/«mock» no existe/);
     expect(() => m.resolve("video", "uno")).toThrow(/no genera video/);
+  });
+  it("lo que un motor no hace lo hace el de por defecto y, si tampoco puede, Grok Bot", () => {
+    const parcial = motorGuiado("parcial"), otro = motorGuiado("otro"), base = motorGuiado("base", { kinds: ["text", "voice"] });
+    const grok = motorGuiado("grokbot", { kinds: ["text", "voice", "music"] });
+    const m = sinMotor({ MOTOR: "base" }, parcial, base, grok);
+    expect([m.resolve("image", "parcial"), m.resolve("text", "parcial"), m.resolve("music", "parcial")]).toEqual([parcial, base, grok]);
+    expect(sinMotor({ MOTOR: "parcial" }, parcial, grok).resolve("voice")).toBe(grok);
+    expect(() => m.resolve("video", "parcial")).toThrow(/PARCIAL no genera video/);
+    const sinClave = motorGuiado("grokbot", { kinds: ["text"], falta: () => "falta CLAVE" });
+    expect(() => sinMotor({ MOTOR: "otro" }, otro, sinClave).resolve("text")).toThrow(/OTRO no genera texto y GROKBOT.*falta CLAVE/);
+  });
+  it("el simulado nunca completa a otro, pero solo o elegido sigue sirviendo", () => {
+    const pago = motorGuiado("pago"), mock = motorGuiado("mock", { kinds: ["text", "image"] }), grok = motorGuiado("grokbot", { kinds: ["text"] });
+    for (const env of [{}, { MOTOR: "mock" }] as Record<string, string>[]) {
+      expect(sinMotor(env, pago, mock, grok).resolve("text", "pago")).toBe(grok);
+      expect(() => sinMotor(env, pago, mock).resolve("text", "pago")).toThrow(/PAGO no genera texto/);
+      expect(sinMotor(env, pago, mock).resolve("text")).toBe(mock);
+    }
+    expect(sinMotor({ MOTOR: "pago" }, pago, mock).resolve("text", "mock")).toBe(mock);
   });
   it("no admite dos motores con el mismo id", () => expect(() => sinMotor({}, motorGuiado("a"), motorGuiado("a"))).toThrow(/ya está/));
 });
@@ -152,6 +171,43 @@ describe("run", () => {
     expect(vistos).toEqual(["g-1", "", "g-1"]);
     expect(g.start).toHaveBeenCalledTimes(2);
   });
+
+  it("de pago: si anular no detiene el pedido retomado, no se paga otro", async () => {
+    const g = motorGuiado("g", { costo: () => 0.5 });
+    const m = sinMotor({ MOTOR: "g", ENGINE_TIMEOUT_MS: "40" }, g);
+    let id = "";
+    const intento = () => m.run(PEDIDOS.image, { resumeId: id, onStart: (x) => { id = x; } }).catch((e) => e);
+    const primero = await intento();
+    expect(primero).not.toBeInstanceOf(ErrorDefinitivo);
+    const segundo = await intento();
+    expect(segundo).toBeInstanceOf(ErrorDefinitivo);
+    expect(segundo.message).toMatch(/sigue en marcha y no se paga otro/);
+    expect([primero, segundo].map(sigueEnMarcha)).toEqual([true, true]);
+    expect(id).toBe("g-1");
+    expect(g.start).toHaveBeenCalledOnce();
+    expect(g.cancel).toHaveBeenCalledOnce();
+    // Anulado de verdad, el siguiente intento sí puede pedir otro.
+    g.cancel.mockImplementation(async () => { g.poll.mockResolvedValue({ status: "failed", error: "anulado", retryable: false }); });
+    const tercero = await intento();
+    expect([id, sigueEnMarcha(tercero), tercero instanceof ErrorDefinitivo]).toEqual(["", false, false]);
+  });
+
+  it.each<[string, number, number | undefined]>([["en su último intento", 1, undefined], ["dos veces y no se pudo anular", 3, 0.5]])(
+    "un trabajo que agota el tiempo %s conserva el pedido: reintentarlo a mano lo retoma", async (_n, maxAttempts, costo) => {
+      const s = await appDePrueba({ MOTOR: "g", ENGINE_POLL_MS: "2", ENGINE_TIMEOUT_MS: "40", JOBS_BACKOFF_MS: "1" });
+      const g = motorGuiado("g", { costo: () => costo ?? null });
+      s.ctx.engines.register(g);
+      s.ctx.queue.register("prueba", async (_p, { job, signal, save }) => s.ctx.engines.run(PEDIDOS.image, {
+        signal, resumeId: (job.state as { id?: string } | null)?.id, onStart: (id) => save({ id }),
+      }));
+      s.start();
+      const { id } = s.ctx.queue.enqueue({ type: "prueba", groupId: "x", payload: {}, maxAttempts });
+      expect(await s.ctx.queue.idle("x")).toMatchObject([{ status: "fallido", state: { id: "g-1" } }]);
+      g.poll.mockResolvedValue({ status: "done", result: { key: "a.png" } });
+      s.ctx.queue.retry(id);
+      expect(await s.ctx.queue.idle("x")).toMatchObject([{ status: "listo", result: { key: "a.png" } }]);
+      expect(g.start).toHaveBeenCalledOnce();
+    });
 
   it("un servicio que no contesta ni al consultar ni al anular no deja el trabajo esperando", async () => {
     const nunca = () => new Promise<never>(() => {});
@@ -284,7 +340,8 @@ describe("texto simulado", () => {
 
 it("GET /api/engines describe cada motor", async () => {
   const s = await appDePrueba();
-  const lista = await (await s.app.request("/api/engines")).json();
+  const lista = (await (await s.app.request("/api/engines")).json()) as { id: string }[];
+  expect(lista.find((m) => m.id === "fal")).toMatchObject({ disponible: false, falta: expect.stringContaining("FAL_KEY"), completa: { nombre: null, falta: expect.stringMatching(/Grok Bot, que lo haría, no está listo/) } });
   expect(lista).toContainEqual({
     id: "mock", nombre: "Simulado", kinds: ["text", "image", "video", "voice", "music"], disponible: true, falta: null, porDefecto: true,
   });

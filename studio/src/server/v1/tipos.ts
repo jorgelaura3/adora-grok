@@ -1,3 +1,4 @@
+import type { Costo } from "../costs/tipos.ts";
 import type { Brief, Etapa, EstadoVideo, Guion, ItemCarrito } from "../../shared/schemas.ts";
 
 export const TIPO_GUION = "v1.guion";
@@ -7,7 +8,10 @@ export const TIPO_MONTAJE = "v1.montaje";
 /** Lo que se pidió para un video; no cambia. */
 export interface PedidoVideoV1 {
   brief: Brief; item: ItemCarrito;
+  /** Falta en los videos creados antes de guardarlo: usan el de por defecto. */
   motor?: string;
+  /** El video es anterior a guardarlo y se averiguó después. */
+  motorDeducido?: true;
   /** Con varias copias de la misma idea en el lote, cuál es esta (desde 0). */
   toma: number; tomas: number;
 }
@@ -32,6 +36,8 @@ export interface VistaVideo {
   /** La voz es una sola canción: la letra no se cambia por escena. */
   cantado?: true;
   pedido: { brief: Brief; item: ItemCarrito };
+  /** Con el que se hace todo lo del video. Falta en los que son anteriores a esta opción. */
+  motor?: { id: string; nombre: string; /** Se averiguó después: su cuenta de gastos puede estar incompleta. */ deducido?: true };
 }
 
 /** Lo que un cambio pondría en marcha de verdad, incluidos los cambios anteriores que no se terminaron. */
@@ -40,9 +46,14 @@ export interface Estimacion {
   minimo: number; maximo: number;
   /** Hay imágenes que la revisión puede rechazar: cada corrección suma otras. */
   puedeCorregir: boolean;
+  /** Lo mismo por motor y en dinero, ya con las correcciones en el máximo. */
+  costo: Costo;
   /** `clip` es false si quizá se aprovecha el que hay. */
   escenas: { numero: number; imagen: boolean; voz: boolean; clip: boolean }[];
 }
+
+/** Lo que costaría un pedido que todavía no se crea. */
+export interface EstimacionPedido { videos: number; costo: Costo }
 
 export interface CargaGuion { videoId: string }
 export interface CargaVoz { narracionId: string; parte: string }

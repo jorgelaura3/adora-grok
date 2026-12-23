@@ -53,6 +53,8 @@ export interface Cola {
   /** Con `ids`, solo esos trabajos y los que dependen de ellos. */
   cancelGroup(groupId: string, ids?: string[]): void;
   retry(id: string): void;
+  /** Grupo del trabajo desde el que se llama; null fuera de un trabajo. */
+  grupoActual(): string | null;
   /** Espera a que el grupo quede sin trabajos activos. */
   idle(groupId: string, timeoutMs?: number): Promise<Trabajo[]>;
   start(): void;
@@ -62,6 +64,12 @@ export interface Cola {
 export class Detencion extends Error {}
 /** Error que no se arregla repitiendo. */
 export class ErrorDefinitivo extends Error {}
+/**
+ * El pedido externo sigue vivo y quizá ya está pagado. Si el trabajo falla con un error marcado así,
+ * la cola conserva su `state` para que un reintento manual lo retome.
+ */
+export const marcarEnMarcha = <E extends Error>(e: E): E => Object.assign(e, { pedidoEnMarcha: true });
+export const sigueEnMarcha = (e: unknown): boolean => e instanceof Error && (e as { pedidoEnMarcha?: boolean }).pedidoEnMarcha === true;
 
 export interface OpcionesMotor {
   motor?: string; signal?: AbortSignal;
@@ -73,10 +81,12 @@ export interface OpcionesMotor {
 export interface Motores {
   register(motor: Motor): void;
   list(): Motor[];
-  /** El motor pedido, o el de por defecto que admita ese tipo. Lanza ErrorDefinitivo si no hay. */
+  /** El motor pedido; lo que ese no hace lo hace el de por defecto o, si tampoco puede, Grok Bot. Nunca el simulado. Lanza ErrorDefinitivo si no hay. */
   resolve(kind: TipoMotor, motor?: string): Motor;
   /** Inicia, espera y devuelve el resultado. */
   run(pedido: PedidoMotor, opts?: OpcionesMotor): Promise<ResultadoMotor & { motor: string }>;
+  /** Avisa de cada pedido que salió, aunque después falle o se anule. No de los que se retoman. */
+  alPedir(aviso: (motor: Motor, pedido: PedidoMotor, externalId: string) => void): void;
 }
 
 /** Se amplía desde cada módulo: declare module "../contracts.ts" { interface Servicios { … } } */

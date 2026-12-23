@@ -20,7 +20,7 @@ export interface PedidoCancion {
 
 export const ENTRADA = 2;
 /** Música después del último verso. Si la tarjeta no se canta, debe dar tiempo a leerla. */
-const salidaDe = (secciones: Seccion[]) => (secciones.at(-1)!.texto ? 2 : 4);
+export const salidaDe = (secciones: Seccion[]) => (secciones.at(-1)!.texto ? 2 : 4);
 
 const GENERO = /(?<!\p{L})(cumbia|salsa|bachata|merengue|vallenato|reguet[oó]n|pop|rock|balada|bolero|ranchera|corrido|huayno|folclore|folk|rap|trap|electr[oó]nica|ac[uú]stic[ao]|jazz|marinera|tango)(?!\p{L})/giu;
 /** También son comida u otras cosas: solo cuentan si la frase habla de música. */

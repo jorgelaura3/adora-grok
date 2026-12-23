@@ -1,5 +1,9 @@
 import type { Catalogo } from "../../shared/catalog.ts";
-import { clipsDe, elegidas, lineas, MAX, segundosDe, totalVideos, type Paso } from "./borrador.ts";
+import type { EstimacionPedido } from "../../server/v1/tipos.ts";
+import { CostoEstimado } from "../engines/Costo.tsx";
+import { useCosto } from "../engines/costo.ts";
+import { SelectorMotor } from "../engines/SelectorMotor.tsx";
+import { armarPedido, clipsDe, elegidas, lineas, MAX, segundosDe, totalVideos, validar, type Paso } from "./borrador.ts";
 import { MensajeError, type PropsPaso } from "./campos.tsx";
 
 export const cuenta = (n: number) => `${n} ${n === 1 ? "video" : "videos"}`;
@@ -8,6 +12,7 @@ export function PasoResumen({ b, cambiar, errores, cat, ir }: PropsPaso & { cat:
   const ls = lineas(b, cat);
   const total = totalVideos(ls);
   const poner = (id: string, n: number) => cambiar((a) => ({ cantidades: { ...a.cantidades, [id]: n } }));
+  const { datos: estimado, error, calculando } = useCosto<EstimacionPedido>("/costos/videos", Object.keys(validar("resumen", b, cat)).length ? null : armarPedido(b, cat));
   const datos: [string, string][] = [
     ["Marca", b.marca], ["Vendes", b.queVende], ["Público", b.publico], ["Oferta", b.oferta],
     ["Precio", b.precio && `${b.precio}${b.mostrarPrecio ? ", se muestra en el video" : ", no se muestra"}`],
@@ -39,6 +44,8 @@ export function PasoResumen({ b, cambiar, errores, cat, ir }: PropsPaso & { cat:
         </section>
       ))}
       <MensajeError id="carrito" texto={errores.carrito} />
+      <SelectorMotor valor={b.motor} alCambiar={(motor) => cambiar({ motor })} />
+      <CostoEstimado costo={estimado?.costo} calculando={calculando} error={error} de={estimado && `por ${cuenta(estimado.videos)}`} />
       <section className="panel v1-tema" aria-labelledby="datos-titulo">
         <div className="v1-cabeza"><h3 id="datos-titulo">Tu negocio</h3><button type="button" onClick={() => ir("negocio")}>Corregir datos</button></div>
         <dl className="v1-ficha">{datos.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>

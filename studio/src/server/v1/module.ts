@@ -23,8 +23,14 @@ export default {
   schema: ESQUEMA,
   setup(ctx) {
     const tabla = crearTabla(ctx.db);
-    registrarTrabajos(ctx, tabla);
-    const videos = (ctx.services.videos = crearVideos(ctx, tabla));
+    // Antes de que la cola arranque: un video sin motor guardado no debe acabar en uno de pago porque cambió el de por defecto.
+    for (const id of tabla.sinMotor()) {
+      const motor = ctx.services.costos.motorAnterior(id);
+      if (motor) tabla.deducirMotor(id, motor);
+    }
+    const { encolarPiezas } = registrarTrabajos(ctx, tabla);
+    const videos = (ctx.services.videos = crearVideos(ctx, tabla, encolarPiezas));
+    ctx.app.post("/api/costos/videos", async (c) => c.json(await videos.estimarPedido(PedidoV1.parse(await c.req.json()))));
     ctx.app.post("/api/videos", async (c) => c.json(await videos.crear(PedidoV1.parse(await c.req.json())), 201));
     ctx.app.get("/api/videos", (c) => {
       const { lote, ...pagina } = Pagina.parse(c.req.query());
@@ -32,7 +38,10 @@ export default {
     });
     ctx.app.get("/api/videos/:id", (c) => c.json(videos.ver(c.req.param("id"))));
     ctx.app.post("/api/videos/:id/cancelar", (c) => c.json(videos.cancelar(c.req.param("id"))));
-    ctx.app.post("/api/videos/:id/reintentar", (c) => c.json(videos.reintentar(c.req.param("id"))));
+    ctx.app.post("/api/videos/:id/reintentar", async (c) => {
+      const id = c.req.param("id");
+      return c.json(c.req.query("estimar") ? await videos.estimarReintento(id) : videos.reintentar(id));
+    });
     // Con `?estimar=1` responde qué pondría en marcha, sin hacerlo.
     const hacer = (c: Context, cambio: (v: ServicioVideos) => unknown) =>
       c.json(c.req.query("estimar") ? videos.estimar(c.req.param("id")!, cambio) : cambio(videos));

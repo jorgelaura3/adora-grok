@@ -275,7 +275,7 @@ describe("consulta y resultado", () => {
       const { motor } = await preparar({ resultado });
       const { externalId } = await motor.start(PEDIDOS.image);
       const estado = await motor.poll(externalId, PEDIDOS.image);
-      expect(estado).toEqual({ status: "failed", error: expect.stringMatching(mensaje), retryable });
+      expect(estado).toEqual({ status: "failed", error: expect.stringMatching(mensaje), retryable, ...(/cancelado/.test(mensaje.source) && { anulado: true }) });
     }
   });
 
@@ -339,6 +339,13 @@ describe("cancelar y reiniciar", () => {
     expect(fal.peticiones.at(-1)).toMatchObject({ method: "PUT", ruta: "/fal-ai/nano-banana-2/requests/req-00000001/cancel", auth: `Key ${CLAVE}` });
   });
 
+  it("retomar un pedido ya anulado hace uno nuevo", async () => {
+    const { motores, fal } = await preparar({ resultado: [{ status: 499, json: { detail: "cancelled", error_type: "client_cancelled" } }] });
+    const ids: string[] = [];
+    await motores.run(PEDIDOS.image, { resumeId: (await motores.resolve("image").start(PEDIDOS.image)).externalId, onStart: (x) => ids.push(x) });
+    expect([ids.length, fal.creados().length]).toEqual([1, 2]);
+  });
+
   describe("tras agotar el tiempo dos veces", () => {
     async function agotar(m: Awaited<ReturnType<typeof preparar>>) {
       const motores = crearMotores({ env: { MOTOR: "fal", ENGINE_POLL_MS: "5", ENGINE_TIMEOUT_MS: "500" } });
@@ -353,10 +360,24 @@ describe("cancelar y reiniciar", () => {
 
     it("anula el anterior antes de permitir otro", async () => {
       const m = await preparar({ estado: enMarcha });
+      Object.defineProperty(m.fal.respuestas, "anular", { get: () => {
+        m.fal.respuestas.estado = undefined;
+        m.fal.respuestas.resultado = { status: 499, json: { detail: "cancelled", error_type: "client_cancelled" } };
+        return { status: 202, json: { status: "CANCELLATION_REQUESTED" } };
+      } });
       const { ids, segundo } = await agotar(m);
       await expect(segundo).rejects.toThrow(/no respondió/);
       expect(ids).toEqual(["fal-ai/nano-banana-2#req-00000001", ""]);
-      expect(m.fal.peticiones.slice(-2).map((p) => p.method)).toEqual(["PUT", "GET"]);
+      expect(m.fal.creados()).toHaveLength(1);
+    });
+
+    it("si no se pudo anular, conserva el pedido y no paga otro", async () => {
+      const m = await preparar({ estado: enMarcha });
+      const { ids, segundo } = await agotar(m);
+      const e = await segundo.catch((x) => x);
+      expect(e).toBeInstanceOf(ErrorDefinitivo);
+      expect(e.message).toMatch(/fal\.ai no terminó a tiempo.*no se paga otro/);
+      expect(ids).toEqual(["fal-ai/nano-banana-2#req-00000001"]);
       expect(m.fal.creados()).toHaveLength(1);
     });
 

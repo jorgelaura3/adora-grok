@@ -26,7 +26,7 @@ type App = Awaited<ReturnType<typeof appDePrueba>>;
 function contar(s: App) {
   const pedidos: string[] = [];
   const mock = s.ctx.engines.resolve("text", "mock");
-  s.ctx.engines.register({ ...mock, id: "contador", kinds: ["text"], start: (p, signal) => { pedidos.push(p.prompt); return mock.start(p, signal); } });
+  s.ctx.engines.register({ ...mock, id: "contador", start: (p, signal) => { pedidos.push(p.prompt); return mock.start(p, signal); } });
   return pedidos;
 }
 async function abrir(dir?: string) {

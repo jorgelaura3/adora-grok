@@ -1,7 +1,8 @@
 // Mecanismo de pasos: qué paso toca, qué está aprobado o desactualizado y cómo se genera sin repetir gasto.
 // No sabe nada de estrategias ni guiones; eso lo pone cada `DefinicionPaso`.
 import { randomUUID } from "node:crypto";
-import type { Ctx, Trabajo } from "../../contracts.ts";
+import { ErrorDefinitivo, type Ctx, type Trabajo } from "../../contracts.ts";
+import { comprobarMotor, motorPorDefecto } from "../../engines/registry.ts";
 import { opcionesDeTrabajo } from "../../script/pedir.ts";
 import { conHechos } from "./contexto.ts";
 import { prepararDatos } from "./datos.ts";
@@ -68,6 +69,7 @@ export function crearProyectos(ctx: Ctx, tabla: Tabla): ServicioProyectos {
     return {
       id: f.id, nombre: p.datos.brief.marca, formato: p.datos.formato, creado: f.creado, actualizado: f.actualizado,
       actual: pasos.find((x) => x.estado !== "aprobado")?.id ?? null, pasos,
+      ...(p.motor && { motor: { id: p.motor, nombre: ctx.engines.list().find((m) => m.id === p.motor)?.nombre ?? p.motor } }),
     };
   }
   const ver = (id: string) => verFila(filaDe(id));
@@ -146,12 +148,17 @@ export function crearProyectos(ctx: Ctx, tabla: Tabla): ServicioProyectos {
       const previo = pedidoId && tabla.delPedido(pedidoId);
       if (previo) return verFila(previo);
       const listos = prepararDatos(ctx, datos);
-      try { ctx.engines.resolve("text", motor); } catch (e) { throw error(400, (e as Error).message); }
+      const elegido = motor || motorPorDefecto(ctx.config.env);
+      const { usaMotorVideo } = ctx.services.catalogo.formato(listos.formato);
       const id = randomUUID();
-      tabla.atomico(() => {
-        tabla.crear(id, pedidoId, motor);
-        tabla.guardarPaso(id, "datos", { ...tabla.paso(id, "datos"), datos: listos, version: 1, base: "" });
-      });
+      try {
+        comprobarMotor(ctx.engines, ["text", ...(usaMotorVideo ? ["image", "video"] as const : [])], elegido);
+        tabla.atomico(() => {
+          tabla.crear(id, pedidoId, elegido);
+          tabla.guardarPaso(id, "datos", { ...tabla.paso(id, "datos"), datos: listos, version: 1, base: "" });
+          ctx.services.produccion?.comprobarPrecio(proyectoDe(filaDe(id)));
+        });
+      } catch (e) { throw e instanceof ErrorDefinitivo ? error(400, e.message) : e; }
       return ver(id);
     },
     ver,
@@ -172,6 +179,7 @@ export function crearProyectos(ctx: Ctx, tabla: Tabla): ServicioProyectos {
       await ctx.queue.idle(id, 10_000).catch(() => {});
       for (const d of defs) await d.borrar?.(p);
       tabla.borrar(id);
+      ctx.services.costos.olvidar(id);
     },
 
     proyecto: (id) => proyectoDe(filaDe(id)),
