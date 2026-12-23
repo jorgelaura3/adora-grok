@@ -22,11 +22,20 @@ export const ENTRADA = 2;
 /** Música después del último verso. Si la tarjeta no se canta, debe dar tiempo a leerla. */
 const salidaDe = (secciones: Seccion[]) => (secciones.at(-1)!.texto ? 2 : 4);
 
-const GENERO = /(?<![\p{L}])(cumbia|salsa|bachata|merengue|vallenato|reguet[oó]n|pop|rock|balada|bolero|ranchera|corrido|huayno|folclore|folk|rap|trap|electr[oó]nica|ac[uú]stic[ao]|jazz|marinera|tango)(?![\p{L}])/giu;
+const GENERO = /(?<!\p{L})(cumbia|salsa|bachata|merengue|vallenato|reguet[oó]n|pop|rock|balada|bolero|ranchera|corrido|huayno|folclore|folk|rap|trap|electr[oó]nica|ac[uú]stic[ao]|jazz|marinera|tango)(?!\p{L})/giu;
+/** También son comida u otras cosas: solo cuentan si la frase habla de música. */
+const DUDOSO = /^(?:salsa|merengue|marinera|corrido|electr|ac[uú]stic|pop)/iu;
+const DE_MUSICA = /(?<!\p{L})(?:m[uú]sica\p{L}*|canci\p{L}+|cant\p{L}+|ritmo|g[eé]nero|estilo|sue\p{L}+|son(?:ido|ar)|bail\p{L}+|melod[ií]a|coro|tema)(?!\p{L})/iu;
+const NO_ES_MUSICA = /^\s+(?:de|del|con|para|picante|verde|roja|blanca|casera|criolla|marinera|dulce|italian[oa]|suiz[oa])(?!\p{L})/iu;
+const NEGADO = /(?<!\p{L})(?:no|sin|nada de|evita\p{L}*|ni|nunca|jam[aá]s|excepto|menos)(?!\p{L}|\s+olvid)(?:(?!(?<!\p{L})(?:sino|pero|mejor|solo|y (?:usa|con|que|pon|haz|quiero|una?))(?!\p{L})).)*$/iu;
 /** El género que pide el vendedor; nada más de su texto llega aquí, p. ej. el nombre de un artista. */
 export function generoDe(indicaciones = ""): string | undefined {
-  for (const m of indicaciones.matchAll(GENERO))
-    if (!/(?<!\p{L})(?:no|sin|nada de|evita\p{L}*|ni|nunca)\s+(?:\p{L}+\s+){0,2}$/iu.test(indicaciones.slice(0, m.index))) return m[1]!.toLowerCase();
+  for (const frase of indicaciones.split(/[,.;:\n]+/)) for (const m of frase.matchAll(GENERO)) {
+    const antes = frase.slice(0, m.index), despues = frase.slice(m.index + m[0].length);
+    if (NEGADO.test(antes)) continue;
+    if (DUDOSO.test(m[1]!) && (NO_ES_MUSICA.test(despues) || !(DE_MUSICA.test(frase) || (!antes.trim() && palabrasDe(frase).length <= 2)))) continue;
+    return m[1]!.toLowerCase();
+  }
 }
 
 /** Una línea por verso, según los signos. No cambia ninguna palabra. */
@@ -45,7 +54,8 @@ export function segundosDe(secciones: Seccion[]): number {
   return Math.ceil(ENTRADA + canto + salidaDe(secciones));
 }
 
-export function pedidoMusica(ctx: Ctx, { secciones, tematica, voz, pais, indicaciones }: PedidoCancion): PedidoMusica {
+/** `fallo`: lo que el motor no pudo cumplir en el intento anterior. */
+export function pedidoMusica(ctx: Ctx, { secciones, tematica, voz, pais, indicaciones }: PedidoCancion, fallo?: string): PedidoMusica {
   const { catalogo } = ctx.services;
   const cantadas = secciones.filter((s) => letras(s.texto));
   if (!cantadas.length) throw new ErrorDefinitivo("La canción no tiene letra.");
@@ -65,6 +75,7 @@ export function pedidoMusica(ctx: Ctx, { secciones, tematica, voz, pais, indicac
       "Canta la letra tal cual: no agregues, quites, cambies ni repitas palabras.",
       `Empieza con ${ENTRADA} segundos de música sin voz y termina con ${salida} segundos de música sin voz y un final limpio.`,
       "Composición nueva: inventa la melodía. No imites la voz ni el estilo de ningún artista, ni una canción que ya exista.",
+      ...(fallo ? [`El intento anterior no salió por este motivo: «${fallo}». Haz la canción sin ese problema; la duración es aproximada.`] : []),
     ].join("\n"),
   };
 }
