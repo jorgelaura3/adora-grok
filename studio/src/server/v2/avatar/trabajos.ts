@@ -1,7 +1,7 @@
 // Lo que hace cada trabajo: crear y puntuar una ronda, y preparar las referencias de la persona elegida.
 import type { z } from "zod";
 import type { PedidoImagen } from "../../../shared/engine.ts";
-import { ErrorDefinitivo, type ContextoTrabajo, type Ctx } from "../../contracts.ts";
+import { ErrorDefinitivo, sigueEnMarcha, type ContextoTrabajo, type Ctx } from "../../contracts.ts";
 import { ArchivoInvalido, validarImagen } from "../../scenes/medios.ts";
 import { pedirJson, type PedidoJson } from "../../script/pedir.ts";
 import { SOLO_ADULTOS } from "./adultos.ts";
@@ -53,6 +53,7 @@ export function crearTrabajos(ctx: Ctx) {
     const { imagenes } = estado;
     const ultimo = job.attempts >= job.maxAttempts;
     const pasajeros: unknown[] = [];
+    const enMarcha: { im: Imagen; e: unknown }[] = [];
     let sinLeer: unknown;
     await Promise.all(imagenes.map(async (im, i) => {
       if (im.key || im.error) return;
@@ -74,6 +75,7 @@ export function crearTrabajos(ctx: Ctx) {
           im.porValidar = undefined;
           anotar();
         }
+        if (sigueEnMarcha(e) && (ultimo || e instanceof ErrorDefinitivo)) enMarcha.push({ im, e });
         if (ultimo || e instanceof ErrorDefinitivo) im.error = mensaje(e);
         else pasajeros.push(e);
       }
@@ -82,6 +84,12 @@ export function crearTrabajos(ctx: Ctx) {
     signal.throwIfAborted();
     if (sinLeer) { conservar(t, estado); throw sinLeer; }
     if (pasajeros.length) throw pasajeros[0];
+    // Sin ninguna terminada el trabajo falla: lo que sigue en marcha se podrá recoger al reintentar.
+    if (enMarcha.length && !imagenes.some((im) => im.key)) {
+      for (const { im } of enMarcha) im.error = undefined;
+      guardar();
+      throw enMarcha[0]!.e;
+    }
   }
 
   /** El motor elegido para las imágenes puede no saber leerlas: entonces mira el de por defecto. */

@@ -2,7 +2,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { Detencion, ErrorDefinitivo, type Cola, type ContextoTrabajo, type Trabajo } from "../contracts.ts";
+import { Detencion, ErrorDefinitivo, sigueEnMarcha, type Cola, type ContextoTrabajo, type Trabajo } from "../contracts.ts";
 
 const ESPERA_MAXIMA = 60_000;
 const ESPERA_AL_PARAR = 5_000;
@@ -56,7 +56,7 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
     terminar: db.prepare(`UPDATE trabajos SET status = 'listo', progress = 1, result = ?, error = NULL, updated_at = ? WHERE id = ?`),
     repetir: db.prepare(`UPDATE trabajos SET status = 'pendiente', run_at = ?, error = ?,
       progress = 0, stage = '', updated_at = ? WHERE id = ?`),
-    fallar: db.prepare("UPDATE trabajos SET status = 'fallido', error = ?, state = NULL, updated_at = ? WHERE id = ?"),
+    fallar: db.prepare("UPDATE trabajos SET status = 'fallido', error = ?, state = CASE WHEN ? THEN state END, updated_at = ? WHERE id = ?"),
     cancelar: db.prepare("UPDATE trabajos SET status = 'cancelado', error = ?, por_dependencia = ?, updated_at = ? WHERE id = ?"),
     reiniciar: db.prepare(`UPDATE trabajos SET status = 'pendiente', attempts = 0, run_at = 0, error = NULL,
       por_dependencia = 0, progress = 0, stage = '', updated_at = ? WHERE id = ?`),
@@ -95,8 +95,8 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
     for (const d of q.dependientes.all(id))
       if (d.status === "pendiente" && cancelarSiRota(d.id as string)) arrastrar(d.id as string);
   }
-  function fallar(id: string, error: string) {
-    atomico(() => { q.fallar.run(error, ahora(), id); arrastrar(id); });
+  function fallar(id: string, error: string, conservar = false) {
+    atomico(() => { q.fallar.run(error, conservar ? 1 : 0, ahora(), id); arrastrar(id); });
   }
   function reiniciar(id: string) {
     q.reiniciar.run(ahora(), id);
@@ -160,7 +160,7 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
         if (ok) q.terminar.run(resultado, ahora(), id);
         // Al parar, stop() lo deja pendiente con su `state`.
         else if (!control.signal.aborted) {
-          if (error instanceof ErrorDefinitivo || job.attempts >= job.maxAttempts) fallar(id, mensaje(error));
+          if (error instanceof ErrorDefinitivo || job.attempts >= job.maxAttempts) fallar(id, mensaje(error), sigueEnMarcha(error));
           else {
             const espera = Math.min(esperaMs * 2 ** (job.attempts - 1), ESPERA_MAXIMA);
             q.repetir.run(Date.now() + espera, mensaje(error), ahora(), id);
@@ -200,6 +200,7 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
       const f = q.porId.get(id);
       return f ? aTrabajo(f) : null;
     },
+    grupoActual: () => enCurso.getStore()?.groupId ?? null,
     group: (groupId) => q.porGrupo.all(groupId).map(aTrabajo),
     cancelGroup(groupId, solo) {
       const ids = q.abiertos.all(groupId).map((f) => f.id as string).filter((id) => solo?.includes(id) ?? true);

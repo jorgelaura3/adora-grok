@@ -1,6 +1,6 @@
 # Usar fal.ai en el estudio
 
-fal.ai es un motor opcional y **de pago por uso**. Hace imágenes y videos; para textos, voces y música usa otro motor. Sin `FAL_KEY` queda desactivado y nada falla.
+fal.ai es un motor opcional y **de pago por uso**. Hace imágenes y videos; los textos, las voces, la música y la revisión de imágenes los hace el motor por defecto o, si `MOTOR=fal`, Grok Bot. Sin `FAL_KEY` queda desactivado y nada falla.
 
 ## Preparación
 
@@ -45,7 +45,7 @@ npm run probar-motor -- --motor fal --tipo imagen
 - **Fotos.** Con R2 van como dirección firmada de 24 horas. Con disco local van [dentro del pedido](https://fal.ai/docs/documentation/model-apis/fal-cdn#data-uris), sin configurar nada. fal.ai lo admite pero lo desaconseja para archivos grandes; el cuerpo no puede pasar de 64 MiB, unos 48 MB de fotos.
 - **No pagar dos veces.** La cola de fal.ai no documenta una clave para evitar duplicados. Por eso cada envío se anota antes de salir. Si se pierde la respuesta o el servidor se cae a mitad, el trabajo falla con un aviso y no se repite solo. Mira tu [panel](https://fal.ai/dashboard) y reintenta si no está. Si el pedido no llegó a salir, sí se repite.
 - **Resultados ya pagados.** Si el archivo no se puede descargar o no sirve (otra forma, sin sonido, menos de la mitad de la duración), no se genera otro solo. El aviso trae el id para buscarlo en el panel.
-- **Esperas largas.** Si un pedido supera `ENGINE_TIMEOUT_MS` dos veces seguidas, el estudio lo anula, mira una vez más si terminó y, si no, hace otro. fal.ai puede cobrar el anulado si ya había empezado.
+- **Esperas largas.** Si un pedido supera `ENGINE_TIMEOUT_MS` dos veces seguidas, el estudio lo anula, y vuelve a mirar. Si terminó, lo usa; si quedó anulado, hace otro, y fal.ai puede cobrar el anulado si ya había empezado. Si sigue en marcha, no paga otro: el trabajo falla con un aviso y reintentarlo recoge ese mismo pedido.
 - **Errores.** Siguen los formatos de [errores del modelo](https://fal.ai/docs/documentation/model-apis/errors) y [del servicio](https://fal.ai/docs/documentation/model-apis/request-errors). Los 5xx [no se cobran](https://fal.ai/docs/documentation/model-apis/faq) y se reintentan; los rechazos de contenido o de datos no se reintentan.
 
 | Mensaje | Qué hacer |

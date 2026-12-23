@@ -353,10 +353,24 @@ describe("cancelar y reiniciar", () => {
 
     it("anula el anterior antes de permitir otro", async () => {
       const m = await preparar({ estado: enMarcha });
+      Object.defineProperty(m.fal.respuestas, "anular", { get: () => {
+        m.fal.respuestas.estado = undefined;
+        m.fal.respuestas.resultado = { status: 499, json: { detail: "cancelled", error_type: "client_cancelled" } };
+        return { status: 202, json: { status: "CANCELLATION_REQUESTED" } };
+      } });
       const { ids, segundo } = await agotar(m);
       await expect(segundo).rejects.toThrow(/no respondió/);
       expect(ids).toEqual(["fal-ai/nano-banana-2#req-00000001", ""]);
-      expect(m.fal.peticiones.slice(-2).map((p) => p.method)).toEqual(["PUT", "GET"]);
+      expect(m.fal.creados()).toHaveLength(1);
+    });
+
+    it("si no se pudo anular, conserva el pedido y no paga otro", async () => {
+      const m = await preparar({ estado: enMarcha });
+      const { ids, segundo } = await agotar(m);
+      const e = await segundo.catch((x) => x);
+      expect(e).toBeInstanceOf(ErrorDefinitivo);
+      expect(e.message).toMatch(/fal\.ai no terminó a tiempo.*no se paga otro/);
+      expect(ids).toEqual(["fal-ai/nano-banana-2#req-00000001"]);
       expect(m.fal.creados()).toHaveLength(1);
     });
 
