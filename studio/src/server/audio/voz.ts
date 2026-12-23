@@ -7,6 +7,7 @@ import type { Palabra } from "../../shared/schemas.ts";
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx } from "../contracts.ts";
 import { ArchivoNoEncontrado } from "../storage/claves.ts";
 import { cortesPorPalabras, cortesPorSilencio } from "./cortes.ts";
+import { contradice } from "./fidelidad.ts";
 import { analizar, conAire, hablaEntre, recortar, type Onda, type Tramo } from "./sonido.ts";
 import { ajustar, alinear, estimarTiempos, palabrasDe, pesoTexto } from "./texto.ts";
 
@@ -21,7 +22,12 @@ export interface ResultadoNarracion {
 }
 
 interface Externo { id: string; motor: string }
-interface EstadoNarracion { modo: "unica" | "partes"; unica?: Externo | null; partes: Record<string, { externo?: Externo | null; listo?: AudioVoz }> }
+interface EstadoNarracion { unica?: Externo | null; partes: Record<string, Externo | null> }
+
+/** Partes ya grabadas. La cola borra `state` al fallar del todo; esto permite que Reintentar pida solo lo que falta. */
+export const TABLA_PARTES = `CREATE TABLE IF NOT EXISTS narracion_partes (
+  trabajo TEXT NOT NULL, parte TEXT NOT NULL, audio TEXT, PRIMARY KEY (trabajo, parte)
+) WITHOUT ROWID;`;
 
 const RITMO_IMPOSIBLE = 25;
 const PAUSA_ENTRE_ESCENAS = "Haz una pausa clara de un segundo entre un párrafo y otro, con la misma voz de principio a fin.";
@@ -53,6 +59,7 @@ async function pedir(ctx: Ctx, pedido: PedidoVoz, motor: string | undefined, pre
   if (!habla) throw rechazar("no se oye nada");
   if (palabrasDe(pedido.prompt).length > 3 && pesoTexto(pedido.prompt) / (habla.fin - habla.inicio) > RITMO_IMPOSIBLE)
     throw rechazar("es demasiado corta para el texto");
+  if (contradice(pedido.prompt, r.words)) throw rechazar("no dice el texto pedido");
   return { ruta, onda: { ...onda, habla }, words: r.words };
 }
 
@@ -79,9 +86,12 @@ export const vozEscena = (ctx: Ctx) => (p: PedidoVozEscena, { job, save, signal 
   vozCompleta(ctx, p, job.state as Externo | null, save, signal);
 
 export const narracion = (ctx: Ctx) => async (p: PedidoNarracion, { job, save, signal, progress }: ContextoTrabajo): Promise<ResultadoNarracion> => {
-  const estado = (job.state as EstadoNarracion | null) ?? { modo: p.partes.length > 1 ? "unica" : "partes", partes: {} };
+  const estado = (job.state as EstadoNarracion | null) ?? { partes: {} };
+  // Hay filas en cuanto se decide pedir por partes; así un reintento no vuelve a la narración completa.
+  const guardadas = new Map(ctx.db.prepare("SELECT parte, audio FROM narracion_partes WHERE trabajo = ?").all(job.id)
+    .map((f) => [f.parte as string, f.audio === null ? null : JSON.parse(f.audio as string) as AudioVoz]));
 
-  if (estado.modo === "unica") {
+  if (p.partes.length > 1 && !guardadas.size) {
     const textos = p.partes.map((x) => x.texto);
     const todo = textos.join("\n\n");
     const e = await pedir(ctx, pedidoVoz(ctx, todo, p, PAUSA_ENTRE_ESCENAS), p.motor, estado.unica, (unica) => save(Object.assign(estado, { unica })), signal);
@@ -100,17 +110,19 @@ export const narracion = (ctx: Ctx) => async (p: PedidoNarracion, { job, save, s
       return { modo: "unica", partes };
     }
     // Un corte dudoso dejaría palabras en la escena equivocada: se pide cada parte por separado.
-    estado.modo = "partes";
-    save(estado);
+    const anotar = ctx.db.prepare("INSERT OR IGNORE INTO narracion_partes (trabajo, parte) VALUES (?, ?)");
+    for (const { id } of p.partes) anotar.run(job.id, id);
   }
 
   let hechas = 0;
   const r = await Promise.allSettled(p.partes.map(async ({ id, texto }) => {
-    const parte = (estado.partes[id] ??= {});
-    parte.listo ??= await vozCompleta(ctx, { ...p, texto }, parte.externo, (externo) => { parte.externo = externo; save(estado); }, signal);
-    save(estado);
+    let audio = guardadas.get(id);
+    if (!audio) {
+      audio = await vozCompleta(ctx, { ...p, texto }, estado.partes[id], (externo) => { estado.partes[id] = externo; save(estado); }, signal);
+      ctx.db.prepare("INSERT OR REPLACE INTO narracion_partes (trabajo, parte, audio) VALUES (?, ?, ?)").run(job.id, id, JSON.stringify(audio));
+    }
     progress(++hechas / p.partes.length);
-    return { id, ...parte.listo };
+    return { id, ...audio };
   }));
   signal.throwIfAborted();
   const fallos = r.flatMap((x) => (x.status === "rejected" ? [x.reason] : []));

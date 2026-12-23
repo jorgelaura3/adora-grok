@@ -1,7 +1,7 @@
 // Lo que hace cada trabajo: generar la imagen clave (con revisión) y animarla.
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx } from "../contracts.ts";
 import type { PedidoMotor } from "../../shared/engine.ts";
-import { validarClip, validarImagen } from "./medios.ts";
+import { ArchivoInvalido, validarClip, validarImagen } from "./medios.ts";
 import { pedidoClip, pedidoImagen } from "./pedidos.ts";
 import type { CargaClip, CargaImagen, ResultadoClipEscena, ResultadoImagenEscena } from "./tipos.ts";
 
@@ -34,10 +34,11 @@ export function crearTrabajos(ctx: Ctx) {
     guardar: (externalId?: string) => void, validar: (key: string) => Promise<T>) {
     const { key } = await ctx.engines.run(pedido, { motor, signal, resumeId, onStart: guardar });
     try {
-      if (!key) throw new Error("El motor terminó sin entregar un archivo");
+      if (!key) throw new ArchivoInvalido("El motor terminó sin entregar un archivo");
       return { key, valor: await validar(key) };
     } catch (e) {
-      if (!signal.aborted) guardar(undefined);
+      // Solo si el archivo es malo; si falló el almacén, el reintento retoma lo ya generado.
+      if (e instanceof ArchivoInvalido) guardar(undefined);
       throw e;
     }
   }
@@ -95,6 +96,8 @@ export function crearTrabajos(ctx: Ctx) {
   }
 
   async function clip(c: CargaClip, { job, signal, progress, save }: ContextoTrabajo): Promise<ResultadoClipEscena> {
+    const reemplazado = ctx.services.escenas.vigentes(job.groupId, c.prefijo).some((e) => e.numero === c.escena.numero && e.clip.id !== job.id);
+    if (reemplazado) throw new ErrorDefinitivo(`Este clip de la escena ${c.escena.numero} ya fue reemplazado por otro`);
     const keyImagen = resultado<ResultadoImagenEscena>(c.imagenJobId, "la imagen de la escena").key;
     const { vozJobId } = c.escena;
     const segundos = vozJobId ? resultado<{ seconds?: number }>(vozJobId, "la voz").seconds : c.escena.segundos;
@@ -104,9 +107,11 @@ export function crearTrabajos(ctx: Ctx) {
     const previo = (job.state as { externalId?: string } | null)?.externalId;
     const { key, valor: seconds } = await generar(pedido, c.motor, signal, previo, (externalId) => save({ externalId }), (k) => {
       progress(0.9, "Comprobando clip");
-      return validarClip(ctx.storage, k, c.aspecto, pedido.audio, signal);
+      return validarClip(ctx.storage, k, c.aspecto, pedido.audio, pedido.seconds, signal);
     });
-    return { key, seconds, keyImagen };
+    const avisos = seconds < segundos - 0.5
+      ? [`Escena ${c.escena.numero}: el clip dura ${seconds.toFixed(1)} s y hacían falta ${segundos.toFixed(1)} s; el final quedará congelado`] : [];
+    return { key, seconds, keyImagen, avisos };
   }
 
   return { imagen, clip };
