@@ -1,15 +1,20 @@
+import type { Context } from "hono";
 import { z } from "zod";
 import { PedidoV1 } from "../../shared/schemas.ts";
 import type { Modulo } from "../contracts.ts";
-import { crearVideos, type ServicioVideos } from "./servicio.ts";
+import { crearVideos, FILTROS, type ServicioVideos } from "./servicio.ts";
 import { crearTabla, ESQUEMA } from "./tabla.ts";
 import { registrarTrabajos } from "./trabajos.ts";
 
 export type { VistaVideo } from "./tipos.ts";
 declare module "../contracts.ts" { interface Servicios { videos: ServicioVideos } }
 
-const Pagina = z.object({ lote: z.string().optional(), antes: z.coerce.number().int().positive().optional(), limite: z.coerce.number().int().min(1).max(100).default(20) });
+const Pagina = z.object({
+  lote: z.string().optional(), estado: z.enum(FILTROS).optional(),
+  antes: z.coerce.number().int().positive().optional(), limite: z.coerce.number().int().min(1).max(100).default(20),
+});
 const Rehacer = z.object({ que: z.enum(["imagen", "clip", "ambos"]) });
+const Cambio = z.object({ voz: z.string().trim().min(1).max(900).optional(), queSeVe: z.string().trim().min(1).max(2000).optional() });
 const Numero = z.coerce.number().int().min(1);
 
 export default {
@@ -28,8 +33,17 @@ export default {
     ctx.app.get("/api/videos/:id", (c) => c.json(videos.ver(c.req.param("id"))));
     ctx.app.post("/api/videos/:id/cancelar", (c) => c.json(videos.cancelar(c.req.param("id"))));
     ctx.app.post("/api/videos/:id/reintentar", (c) => c.json(videos.reintentar(c.req.param("id"))));
-    ctx.app.post("/api/videos/:id/escenas/:numero/rehacer", async (c) =>
-      c.json(videos.rehacerEscena(c.req.param("id"), Numero.parse(c.req.param("numero")), Rehacer.parse(await c.req.json()).que)));
+    // Con `?estimar=1` responde qué pondría en marcha, sin hacerlo.
+    const hacer = (c: Context, cambio: (v: ServicioVideos) => unknown) =>
+      c.json(c.req.query("estimar") ? videos.estimar(c.req.param("id")!, cambio) : cambio(videos));
+    ctx.app.post("/api/videos/:id/escenas/:numero/rehacer", async (c) => {
+      const numero = Numero.parse(c.req.param("numero")), { que } = Rehacer.parse(await c.req.json());
+      return hacer(c, (v) => v.rehacerEscena(c.req.param("id"), numero, que));
+    });
+    ctx.app.patch("/api/videos/:id/escenas/:numero", async (c) => {
+      const numero = Numero.parse(c.req.param("numero")), cambio = Cambio.parse(await c.req.json());
+      return hacer(c, (v) => v.cambiarEscena(c.req.param("id"), numero, cambio));
+    });
     ctx.app.delete("/api/videos/:id", async (c) => { await videos.borrar(c.req.param("id")); return c.json({ ok: true }); });
   },
 } satisfies Modulo;

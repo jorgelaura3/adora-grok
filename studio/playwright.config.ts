@@ -5,6 +5,7 @@ export default defineConfig({
   use: { baseURL: `http://localhost:${port}`, locale: "es-PE" },
   webServer: {
     command: "npm run build && npm run start", url: `http://localhost:${port}/api/health`, reuseExistingServer: false,
-    env: { PORT: String(port), DATA_DIR: `./data/e2e-${port}`, MOTOR: "mock" },
+    // Montaje chico: aquí se prueban pantallas, y en CI a tamaño completo no termina a tiempo.
+    env: { PORT: String(port), DATA_DIR: `./data/e2e-${port}`, MOTOR: "mock", VIDEO_SALIDA: "360x640" },
   },
 });

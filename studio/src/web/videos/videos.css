@@ -1,0 +1,68 @@
+/* styles.css se carga después: el prefijo .v1 permite ajustar sus clases. */
+.v1 a:where(:not(.btn)) { color: var(--accent); }
+.vid-filtros { margin-top: 18px; }
+.vid-cuenta { margin: 14px 0; min-height: 1.5em; }
+.vid-vacio { max-width: 560px; }
+.v1 .vid-vacio h2 { margin-top: 0; }
+.vid-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(200px, calc(50% - 7px)), 1fr)); }
+.v1 .vid-tarjeta { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 10px 10px 14px; min-width: 0; }
+.vid-tarjeta:hover { border-color: var(--muted); }
+.vid-tarjeta p { margin: 0; overflow-wrap: anywhere; }
+.v1 .vid-tarjeta h2 { font-size: 1rem; margin: 6px 0 0; overflow-wrap: anywhere; text-wrap: wrap; }
+.vid-tarjeta h2 a { color: inherit; text-decoration: none; }
+/* Toda la tarjeta lleva al video. */
+.vid-tarjeta h2 a::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
+.vid-tarjeta h2 a:focus-visible { outline: none; }
+.vid-tarjeta:has(a:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.vid-mini { aspect-ratio: 4 / 5; border-radius: 8px; overflow: hidden; background: var(--bg); display: grid; place-items: center; }
+.vid-mini :is(img, video) { width: 100%; height: 100%; object-fit: cover; min-height: 0; }
+.vid-mini span { font-size: 3rem; font-weight: 650; color: var(--muted); }
+.vid-angulo { font-size: .94rem; }
+.vid-estado { font-size: .94rem; font-weight: 550; }
+.vid-estado[data-estado=completado] { color: var(--accent); } .vid-estado[data-estado=fallido] { color: var(--danger); } .vid-estado[data-estado=cancelado] { color: var(--muted); }
+.vid-tarjeta .v1-estado { flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
+.vid-fecha { font-size: .87rem; }
+.vid-mas { display: block; margin: 20px auto 0; }
+
+.v1 h1, .vid-sub, .vid-dialogo { overflow-wrap: anywhere; }
+.vid-sub { margin: 0 0 18px; }
+.vid-detalle { display: grid; gap: 28px; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); align-items: start; }
+.vid-principal { display: grid; gap: 12px; position: sticky; top: 16px; }
+.vid-principal > .btn { text-align: center; }
+.vid-final { width: 100%; aspect-ratio: 9 / 16; background: #000; border-radius: var(--radius); }
+.v1 .vid-marcha { display: grid; gap: 10px; padding: 14px; }
+.vid-marcha:focus { outline: none; }
+.vid-marcha:focus-visible { outline: 2px solid var(--accent); }
+.vid-marcha p { margin: 0; overflow-wrap: anywhere; }
+.v1 .vid-marcha[data-mal] { border-color: var(--danger); }
+.v1 .vid-anuncio h2 { margin-top: 0; }
+.vid-copiable { padding: 12px 0; border-top: 1px solid var(--line); }
+.vid-copiable:last-child { padding-bottom: 0; }
+.vid-copiable p { margin: 4px 0 10px; white-space: pre-line; overflow-wrap: anywhere; max-width: 65ch; }
+.v1 .vid-copiable button { padding: 5px 14px; }
+.vid-escenas { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 14px; }
+.v1 .vid-escena { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 16px; padding: 14px; }
+.vid-pieza { align-self: start; aspect-ratio: 9 / 16; border-radius: 8px; overflow: hidden; background: var(--bg); display: grid; place-items: center; text-align: center; font-size: .9rem; }
+.vid-pieza :is(img, video) { width: 100%; height: 100%; object-fit: cover; background: #000; min-height: 0; }
+.vid-texto { min-width: 0; display: grid; gap: 12px; align-content: start; }
+.vid-texto h3 small { font-weight: 400; margin-left: 6px; }
+.v1 .vid-texto .row button { padding: 7px 13px; }
+.vid-texto form p { margin: 0; font-size: .94rem; }
+.vid-guion { margin: 0; display: grid; gap: 10px; }
+.vid-guion dt { color: var(--muted); font-size: .87rem; }
+.vid-guion dd { margin: 0; overflow-wrap: anywhere; max-width: 65ch; }
+.vid-guion dd span { display: block; }
+.vid-cierre dl { margin-top: 10px; }
+.v1 .vid-borrar { margin-top: 24px; color: var(--danger); }
+.v1 .vid-dialogo { color: var(--text); max-width: min(460px, calc(100vw - 32px)); padding: 20px; }
+.vid-dialogo::backdrop { background: rgb(0 0 0 / .5); }
+.v1 .vid-dialogo h2 { margin: 0; }
+.vid-dialogo .row { justify-content: flex-end; margin-top: 18px; }
+
+@media (max-width: 720px) {
+  .vid-detalle { grid-template-columns: minmax(0, 1fr); }
+  .vid-principal { position: static; }
+  .vid-final { max-height: 70vh; }
+  .v1 .vid-escena { grid-template-columns: 96px minmax(0, 1fr); gap: 12px; padding: 12px; }
+  .vid-escena:has(form) .vid-texto { grid-column: 1 / -1; }
+}
