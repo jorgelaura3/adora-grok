@@ -1,0 +1,29 @@
+import { z } from "zod";
+import type { Modulo } from "../../contracts.ts";
+import { crearPersonas, NuevaPersona, pasoAvatar } from "./avatar.ts";
+import { crearProduccion } from "./paso.ts";
+import { crearProductorPersonas } from "./personas.ts";
+
+const Rehacer = z.object({ que: z.enum(["imagen", "clip"], "Indica «imagen» o «clip»") });
+
+export default {
+  name: "produccion",
+  order: 21,
+  setup(ctx) {
+    const { app } = ctx;
+    const { servicio, paso } = crearProduccion(ctx);
+    ctx.services.produccion = servicio;
+    ctx.services.proyectos.registrarPaso(pasoAvatar(ctx));
+    ctx.services.proyectos.registrarPaso(paso);
+    servicio.registrar(crearProductorPersonas(ctx));
+    const crearPersona = crearPersonas(ctx);
+
+    app.post("/api/proyectos/:id/personas", async (c) => c.json(await crearPersona(c.req.param("id"), NuevaPersona.parse(await c.req.json())), 202));
+    const BASE = "/api/proyectos/:id/produccion";
+    app.get(BASE, (c) => c.json(servicio.ver(c.req.param("id"))));
+    app.get(`${BASE}/estimacion`, (c) => c.json(servicio.estimar(c.req.param("id"))));
+    app.post(`${BASE}/cancelar`, (c) => c.json(servicio.cancelar(c.req.param("id"))));
+    app.post(`${BASE}/:guion/escenas/:numero/rehacer`, async (c) =>
+      c.json(servicio.rehacer(c.req.param("id"), c.req.param("guion"), { numero: Number(c.req.param("numero")), ...Rehacer.parse(await c.req.json()) }), 202));
+  },
+} satisfies Modulo;
