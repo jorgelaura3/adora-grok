@@ -13,9 +13,10 @@ export const bloques: Estilo = {
       return filasDe(bloque).map((fila, k) => {
         const primera = fila[0]!, esClave = !!primera.p.clave;
         if (primera.i > activa) return "";
-        // La placa se abre de izquierda a derecha y descubre su texto.
-        const x = primera.i === activa ? suave(avance) : 1, c = cajaDe(fila.map((f) => f.p), bloque.tam, esClave ? 0.14 : 0.34, esClave ? 0.05 : 0.12);
-        const caja = `x="${n(c.x)}" y="${n(c.y)}" width="${n(c.ancho * x)}" height="${n(c.alto)}"`;
+        // Arriba caben la tilde de la Ñ y los acentos de las mayúsculas. La placa se abre de izquierda a derecha y descubre su texto.
+        const x = primera.i === activa ? suave(avance) : 1, t = primera.p.tam!;
+        const { x: izquierda, ancho } = cajaDe(fila.map((f) => f.p), bloque.tam, esClave ? 0.14 : 0.34);
+        const caja = `x="${n(izquierda)}" y="${n(primera.p.y - t * 0.98)}" width="${n(ancho * x)}" height="${n(t * 1.27)}"`;
         return `<clipPath id="p${k}"><rect ${caja}/></clipPath><rect ${caja} fill="${esClave ? MORADO : k ? CORAL : "#fff"}"/><g clip-path="url(#p${k})">`
           + fila.map(({ p, i }) => (i > activa ? "" : letra(p, bloque.tam, 800, `fill="${esClave ? AMARILLO : k ? "#1a0633" : MORADO}"`))).join("") + "</g>";
       }).join("");

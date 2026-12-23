@@ -175,7 +175,7 @@ function Video({ v, n, c, alDia, enMarcha, pedir, producir, alCambiar }: {
           ocupado={ocupado} error={c.error(en)} alCerrar={() => setPregunta(undefined)}
           alConfirmar={() => void pedir(en, `/${v.guionId}/escenas/${pregunta.numero}/rehacer`, { que: pregunta.que }).then((bien) => { if (bien) setPregunta(undefined); })}>
           <p>{pregunta.que === "imagen" ? "También se anima de nuevo, porque el clip sale de la imagen. Son al menos 2 pedidos al motor, más la revisión de la imagen." : "Se anima otra vez la misma imagen: 1 pedido al motor, o más si el clip no sale bien a la primera."}</p>
-          <p>El video actual sigue disponible hasta que el nuevo esté listo. El nuevo sale con el estilo de edición de tus datos; cambiarlo después no gasta nada.</p>
+          <p>El video actual sigue disponible hasta que el nuevo esté listo.</p>
         </Confirmar>
       )}
     </section>

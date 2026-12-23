@@ -15,13 +15,14 @@ export const contraste: Estilo = {
       const [a, b, c] = escena < PROBLEMA ? ROJO : AZUL, fin = palabras.at(-1)!, ys = [...new Set(palabras.map((p) => p.y))];
       const metal = ys.map((y, i) => `<linearGradient id="m${i}" gradientUnits="userSpaceOnUse" x1="0" y1="${n(y - tam * 0.74)}" x2="0" y2="${n(y)}"><stop offset="0" stop-color="${a}"/><stop offset="0.48" stop-color="${b}"/><stop offset="0.52" stop-color="${c}"/><stop offset="1" stop-color="${b}"/></linearGradient>`).join("");
       const inicio = Math.min(...palabras.map((p) => p.x)), largo = Math.max(...palabras.map((p) => p.x + p.ancho)) - inicio;
-      const raya = activa ? 1 : suave(avance), y = fin.y + tam * 0.3;
+      // La raya espera a que haya algo escrito encima.
+      const primera = palabras.findIndex((p) => p.y === fin.y), raya = activa < primera ? 0 : activa === primera ? suave(avance) : 1, y = fin.y + tam * 0.3;
       return `<defs>${metal}</defs>` + palabras.map((p, i) => {
         if (i > activa) return "";
         const x = i === activa ? suave(avance) : 1, sesgo = `translate(${n(p.x + (1 - x) * tam * 0.6)} ${n(p.y)}) skewX(-12) translate(${n(-p.x)} ${n(-p.y)})`;
         return grupo(letra(p, tam, 800, `fill="#05070d" stroke="#05070d" stroke-width="${n(tam * 0.16)}" stroke-linejoin="round"`)
           + letra(p, tam, 800, `fill="url(#m${ys.indexOf(p.y)})"`), sesgo, x);
-      }).join("") + `<path d="M${n(inicio)} ${n(y)}h${n(largo * raya)}l${n(-tam * 0.09)} ${n(tam * 0.1)}h${n(-largo * raya)}z" fill="${b}"/>`;
+      }).join("") + (raya && `<path d="M${n(inicio)} ${n(y)}h${n(largo * raya)}l${n(-tam * 0.09)} ${n(tam * 0.1)}h${n(-largo * raya)}z" fill="${b}"/>`);
     },
   },
   // Un destello blanco marca cada corte; el primero no, para que la portada se vea bien.

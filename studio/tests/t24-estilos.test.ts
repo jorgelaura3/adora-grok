@@ -37,7 +37,7 @@ const tarjeta = { titular: "Desayuna donde estés", oferta: "Envío gratis", det
 
 describe("estilos", () => {
   const TEXTOS = [
-    "¿Mañana, señor Muñoz? ¡Pingüino!", "electroencefalografistas internacionalización", "Supercalifragilisticoespialidosamenteinolvidable",
+    "¿Mañana, señor Muñoz? ¡Pingüino!", "Ñandú", "Ángel", "electroencefalografistas internacionalización", "Supercalifragilisticoespialidosamenteinolvidable",
     "Solo S/ 1,299.90 hoy 🍓🔥", "Baja -50 % & <más>", "a la y", "Ya",
   ];
   /** Bordes de lo dibujado, en fracciones del cuadro completo. */
@@ -59,11 +59,43 @@ describe("estilos", () => {
           expect(r.n, t).toBeGreaterThan(0);
           expect(r.x0, t).toBeGreaterThan(0.06);
           expect(r.x1, t).toBeLessThan(0.94);
-          expect(r.y0, t).toBeGreaterThanOrEqual(franja.desde - 0.012);
-          expect(r.y1, t).toBeLessThan(franja.hasta + 0.012);
+          expect(r.y0, t).toBeGreaterThanOrEqual(franja.desde - 0.004);
+          expect(r.y1, t).toBeLessThan(franja.hasta + 0.004);
         }
       }
     }
+  });
+
+  it("las placas de Bloques no cortan la tilde de la Ñ ni la diéresis, en ninguna fila", async () => {
+    const e = ESTILOS.collado2!.subtitulos, L = { ancho: 540, alto: 960 };
+    for (const [ps, con, sin] of [[["MAÑANA"], "Ñ", "N"], [["PINGÜINO"], "Ü", "U"], [["Ó", "QUIERAS"], "Ó", "O"]] as const) {
+      const alto = async (textos: string[]) => {
+        // Solo las letras: se quita el color de las placas.
+        const svg = e.dibujar(colocar(textos, e, L), textos.length - 1, { avance: 1, escena: 0, lienzo: L }).replace(/(<rect [^>]*?) fill="[^"]*"\/>(?!<\/clipPath>)/g, '$1 fill="none"/>');
+        const px = await dibujarPuntos(540, 960, "0 0 540 960", svg);
+        return px.findIndex((_, i) => i % 4 === 3 && px[i]! > 128) / 4 / 540;
+      };
+      const { palabras } = colocar([...ps], e, L), t = palabras[0]!.tam!;
+      const acento = (await alto(ps.map((p) => p.replace(con, sin)))) - (await alto([...ps]));
+      expect(acento / t, con).toBeGreaterThan(con === "Ü" ? 0.12 : 0.16);
+    }
+  });
+
+  it("Contraste no subraya una línea que sigue vacía", () => {
+    const e = ESTILOS.metal!.subtitulos, bloque = colocar(["DONDE", "QUIERAS"], e, lienzo);
+    expect(new Set(bloque.palabras.map((p) => p.y)).size).toBe(2);
+    const raya = (activa: number) => e.dibujar(bloque, activa, { avance: 1, escena: 0, lienzo }).includes("<path");
+    expect([raya(0), raya(1)]).toEqual([false, true]);
+  });
+
+  it("cada moneda va junto a su cifra", () => {
+    const e = ESTILOS.casa!.subtitulos;
+    const de = (t: string) => agrupar(t.split(" ").map((text, i) => ({ text, start: i * 0.4, end: i * 0.4 + 0.4 })), 6, e).flatMap((b) => b.palabras.map((p) => p.text));
+    for (const precio of ["$ 99", "US$ 99", "Bs 99", "Bs. 99", "€ 99", "₡ 900", "S/ 99", "PEN 99"]) {
+      expect(de(`solo ${precio} hoy`)).toEqual(["solo", precio, "hoy"]);
+      expect(de(`${precio} hoy`)).toEqual([precio, "hoy"]);
+    }
+    expect(de("solo 99 $ 2 cuotas")).toEqual(["solo", "99 $", "2", "cuotas"]);
   });
 
   it("no se pierde ninguna palabra, y el precio va entero y es lo que destaca", () => {
@@ -192,6 +224,12 @@ it("reeditar no pide nada al motor, conserva lo anterior y permite volver", asyn
   expect(s.proyectos.ver(s.id).pasos.find((p) => p.id === "produccion")!.estado).toBe("listo");
   expect(readFileSync(await s.ctx.storage.local(antes.key)).equals(original)).toBe(true);
 
+  // Usar la que ya se ve no cambia nada, tampoco la aprobación.
+  await s.aprobar("produccion");
+  const vista = s.proyectos.ver(s.id);
+  await s.pedir(`ediciones/${l[1]!.id}/usar`, {});
+  expect(s.proyectos.ver(s.id)).toEqual(vista);
+
   l = (await s.pedir(`ediciones/${l[0]!.id}/usar`, {})).ediciones;
   expect(actual(l)).toEqual(["clasico"]);
   expect(s.versiones()[0]).toMatchObject({ key: antes.key, avisos: antes.avisos });
@@ -232,9 +270,11 @@ it("dos a la vez se conservan las dos; si falla o se cancela, el video sigue igu
 
   montaje.montar = (_, o) => new Promise((_ok, mal) => { o!.signal!.addEventListener("abort", () => mal(o!.signal!.reason)); });
   const { id } = (await s.pedir("reeditar", { estilo: "rotulador" })).ediciones.at(-1)!;
+  await expect(s.aprobar("produccion")).rejects.toMatchObject({ status: 409, message: expect.stringContaining("Se está cambiando el estilo") });
   while (s.ctx.queue.group(s.id).at(-1)!.status !== "corriendo") await new Promise((r) => setTimeout(r, 5));
   expect((await s.pedir(`ediciones/${id}/cancelar`, {})).ediciones.at(-1)).toMatchObject({ estado: "cancelado", actual: false });
   expect(s.versiones()[0]!.key).toBe(key);
+  await s.aprobar("produccion");
   expect(s.video()).toMatchObject({ estado: "listo", error: null });
 
   // Volver a pedir lo que falló lo intenta otra vez, sin dejar el intento roto en la lista.
@@ -246,7 +286,7 @@ it("dos a la vez se conservan las dos; si falla o se cancela, el video sigue igu
   expect(s.pedidos).toEqual([]);
 }, 90_000);
 
-it("cambia las dos versiones de voz, y una producción nueva no la pisa una edición vieja", async () => {
+it("al rehacer una escena, el video nuevo sale con el estilo elegido en cada versión", async () => {
   const s = await producido({ modoVoz: "fija", estilo: "apple" });
   expect(s.versiones().map((v) => v.entrada!.estilo)).toEqual(["apple", "apple"]);
   await s.pedir("reeditar", { estilo: "minusculas" });
@@ -255,22 +295,41 @@ it("cambia las dos versiones de voz, y una producción nueva no la pisa una edic
   await s.pedir("reeditar", { estilo: "casa", version: "Voz fija" });
   expect(actual(await s.terminar())).toEqual(["minusculas", "casa"]);
 
-  // Mientras se monta otro estilo, llega el video con una escena rehecha.
+  // Se pide otro estilo y, antes de que termine, se rehace una escena.
   const { montaje } = s.ctx.services, montar = montaje.montar;
-  let soltar = () => {};
+  let soltar = () => {}, primera = true;
   const espera = new Promise<void>((ok) => { soltar = ok; });
-  montaje.montar = async (e, o) => { if (e.estilo === "metal") await espera; return montar(e, o); };
+  montaje.montar = async (e, o) => { if (primera) { primera = false; await espera; } return montar(e, o); };
   await s.pedir("reeditar", { estilo: "metal", version: "Voz original" });
+  while (primera) await new Promise((r) => setTimeout(r, 5));
+  const viejas = s.versiones();
   s.ctx.services.produccion.rehacer(s.id, "g1", { numero: 2, que: "clip" });
-  while (s.video().estado === "produciendo") await new Promise((r) => setTimeout(r, 20));
-  const rehecha = s.versiones()[0]!;
-  expect(rehecha.entrada!.estilo).toBe("apple");
-  expect(s.pedidos).toHaveLength(1);
+  while (s.versiones().some((v, i) => v.jobId === viejas[i]!.jobId)) await new Promise((r) => setTimeout(r, 20));
+  const original = s.versiones()[0]!;
+  expect(original.entrada!.estilo).toBe("metal");
+  expect(original.entrada!.escenas[1]!.clipKey).not.toBe(viejas[0]!.entrada!.escenas[1]!.clipKey);
   soltar();
   l = await s.terminar();
-  expect(s.versiones()[0]!.key).toBe(rehecha.key);
-  expect(l.find((e) => e.estilo === "metal")).toMatchObject({ estado: "listo", actual: false });
+  // La edición del video viejo se guarda, pero no pisa al nuevo.
+  expect(s.versiones().map((v) => v.entrada!.estilo)).toEqual(["metal", "casa"]);
+  expect(s.versiones()[0]!.key).toBe(original.key);
+  expect(l.filter((e) => e.estilo === "metal" && e.version === "Voz original").map((e) => [e.estado, e.actual])).toEqual([["listo", false], ["listo", true]]);
+  // Lo único que se pidió al motor es el clip rehecho.
+  expect(s.pedidos.map((p) => p.kind)).toEqual(["video"]);
 }, 120_000);
+
+it("todo video entregado queda en el historial, aunque nadie haya abierto las ediciones", async () => {
+  const s = await producido(), primero = s.versiones()[0]!;
+  s.ctx.services.produccion.rehacer(s.id, "g1", { numero: 2, que: "clip" });
+  await s.ctx.queue.idle(s.id, 60_000);
+  const filas = () => s.ctx.db.prepare("SELECT key, estilo FROM ediciones_v2 ORDER BY seq").all().map((f) => [f.key, f.estilo]);
+  expect(filas()).toEqual([[primero.key, "clasico"], [s.versiones()[0]!.key, "clasico"]]);
+  const l = await s.terminar();
+  expect(l.map((e) => e.actual)).toEqual([false, true]);
+  // Se puede volver al primero, y de ahí rehacer sigue funcionando.
+  expect((await s.pedir(`ediciones/${l[0]!.id}/usar`, {})).ediciones.map((e) => e.actual)).toEqual([true, false]);
+  expect(s.video().estado).toBe("listo");
+}, 90_000);
 
 it("la V1 también acepta un estilo y rechaza uno que no existe", async () => {
   const s = await appDePrueba({ ENGINE_POLL_MS: "5", VIDEO_SALIDA: "180x320" });

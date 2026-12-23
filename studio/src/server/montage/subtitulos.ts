@@ -47,13 +47,14 @@ function sanear(palabras: Palabra[], duracion: number): Palabra[] {
 /** Palabras que piden la siguiente: mejor no terminar un bloque en ellas. */
 const ENLACE = /^(a|al|con|de|del|el|en|es|la|las|lo|los|mi|más|muy|no|o|para|por|que|se|si|sin|su|sus|te|tu|tus|un|una|y)$/i;
 
-const MONEDA = /^[¿¡(“]*(S\/\.?|[A-Z]{0,3}\$|Bs\.?|Q|Gs\.?|€|£|₡|₲|USD|MXN|COP|PEN|CLP|ARS|BOB|PYG|CRC|GTQ|EUR)$/;
+const MONEDA = /^[¿¡(“"]*(S\/\.?|[A-Z]{0,3}\$|Bs\.?|Q|Gs\.?|€|£|₡|₲|USD|MXN|COP|PEN|CLP|ARS|BOB|PYG|CRC|GTQ|EUR)$/;
 /** «S/» y «99» son una sola palabra: por separado no dicen nada. */
 function juntarPrecios(ps: Palabra[]): Palabra[] {
   const r: Palabra[] = [];
   for (const p of ps) {
     const u = r.at(-1);
-    if (u && MONEDA.test(u.text) && /^\d/.test(p.text)) r[r.length - 1] = { text: `${u.text} ${p.text}`, start: u.start, end: p.end };
+    // En «99 $ 2 cuotas» el signo es del número anterior.
+    if (u && MONEDA.test(u.text.trim()) && /^\s*\d/.test(p.text) && !(/^[$€£₡₲]$/.test(u.text.trim()) && /\d\W*$/.test(r.at(-2)?.text ?? ""))) r[r.length - 1] = { text: `${u.text.trim()} ${p.text.trim()}`, start: u.start, end: p.end };
     else r.push(p);
   }
   return r;
@@ -61,7 +62,7 @@ function juntarPrecios(ps: Palabra[]): Palabra[] {
 
 /** Corta en bloques de 2 a `maxPalabras` palabras, prefiriendo los signos, las pausas y los bloques cortos. */
 export function agrupar(entrada: Palabra[], duracion: number, estilo: Estilo["subtitulos"]): Bloque[] {
-  const sanas = sanear(entrada, duracion), ps = estilo.juntarPrecios ? juntarPrecios(sanas) : sanas;
+  const ps = sanear(estilo.juntarPrecios ? juntarPrecios(entrada) : entrada, duracion);
   const n = ps.length;
   const costo = [0, ...Array<number>(n).fill(Infinity)], previo = Array<number>(n + 1).fill(0);
   for (let j = 1; j <= n; j++) for (let k = 1; k <= Math.min(estilo.maxPalabras, j); k++) {
@@ -100,7 +101,7 @@ function colocarConClave(ts: string[], k: number, estilo: Estilo["subtitulos"], 
   const franja = (estilo.franja.hasta - estilo.franja.desde) * alto;
   const usado = filas.reduce((s, f) => s + f.tam, 0) * estilo.interlinea;
   // Se deja aire arriba y abajo para los adornos.
-  const escala = Math.min(1, (franja * 0.88) / usado);
+  const escala = Math.min(1, (franja * 0.82) / usado);
   let y = ((estilo.franja.desde + estilo.franja.hasta) / 2) * alto - (usado * escala) / 2;
   const palabras = filas.flatMap((f, fila) => {
     const tam = f.tam * escala, base = y + (tam * estilo.interlinea) / 2 + tam * 0.35;
