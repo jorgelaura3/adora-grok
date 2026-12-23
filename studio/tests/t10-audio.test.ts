@@ -8,6 +8,7 @@ import type { AudioVoz, ResultadoNarracion } from "../src/server/audio/module.ts
 import { crearMusica } from "../src/server/audio/musica.ts";
 import { analizar, medirDuracion, normalizarArchivo, volumen } from "../src/server/audio/sonido.ts";
 import { ajustar, alinear, estimarTiempos, palabrasDe } from "../src/server/audio/texto.ts";
+import { contradice } from "../src/server/audio/fidelidad.ts";
 import type { Ctx } from "../src/server/contracts.ts";
 import type { EstadoMotor, Motor, PedidoVoz } from "../src/shared/engine.ts";
 import type { Palabra } from "../src/shared/schemas.ts";
@@ -84,6 +85,14 @@ describe("tiempos por palabra", () => {
     expect(w[2]!.start).toBeCloseTo(1.2);
     expect(w[2]!.end).toBeCloseTo(1.5);
     expect(w[3]!.end).toBeCloseTo(2);
+  });
+
+  it("repara una palabra sin duración en vez de descartar todas", () => {
+    const w = alinear("hola a todos", [{ text: "hola", start: 0, end: 0.9 }, { text: "a", start: 1, end: 1 }, { text: "todos", start: 1.2, end: 2 }], habla)!;
+    expect(w[1]).toEqual({ text: "a", start: 1, end: 1.2 });
+    const juntas = ajustar(alinear("hola a todos", [{ text: "hola", start: 0, end: 1 }, { text: "a", start: 1, end: 1 }, { text: "todos", start: 1, end: 2 }], habla)!, 0, 2);
+    expect(juntas[1]!.end).toBeGreaterThan(juntas[1]!.start);
+    expect(juntas[2]!.start).toBeGreaterThanOrEqual(juntas[1]!.end);
   });
 
   it("descarta tiempos de otro texto, desordenados o que no calzan con el sonido", () => {
@@ -199,6 +208,43 @@ describe("narración completa", () => {
     expect(pedidos.map((p) => p.prompt).slice(1).sort()).toEqual(partes.map((p) => p.texto).sort());
   });
 
+  it("corta en la pausa entre las dos escenas, no en otra más larga que esté cerca", async () => {
+    const w = (text: string, start: number, end: number) => ({ text, start, end });
+    const s = await appDePrueba(env);
+    // «fácil, [0,7 s] ya. [0,5 s] Pruébala»
+    locutor(s.ctx, () => ({ tramos: [1, -0.7, 0.25, -0.5, 1], words: [w("Es", 0, 0.4), w("fácil,", 0.4, 1), w("ya.", 1.7, 1.95), w("Pruébala", 2.45, 3), w("hoy.", 3, 3.45)] }));
+    s.ctx.services.audio.encolarNarracion({ ...base, partes: [{ id: "a", texto: "Es fácil, ya." }, { id: "b", texto: "Pruébala hoy." }] });
+    s.start();
+    const { partes: [a, b] } = await uno<ResultadoNarracion>(s.ctx);
+    expect(a!.seconds).toBeCloseTo(2.05, 1);
+    expect(b!.seconds).toBeCloseTo(1.1, 1);
+    expect(b!.words[0]!.start).toBeCloseTo(0.1, 1);
+  });
+
+  it("tras un fallo final, Reintentar pide solo la parte que falta", async () => {
+    const s = await appDePrueba(env);
+    let falla = true;
+    const { pedidos } = locutor(s.ctx, (p) =>
+      p.prompt.includes("\n") ? { tramos: [5] } : p.prompt.startsWith("Pídelo") && falla ? { error: "sin cupo" } : { tramos: [1.5] });
+    const { audio } = s.ctx.services;
+    const id = audio.encolarNarracion({ ...base, partes });
+    s.start();
+    expect((await s.ctx.queue.idle("g"))[0]).toMatchObject({ status: "fallido", state: null });
+    falla = false;
+    const antes = pedidos.length;
+    s.ctx.queue.retry(id);
+    const r = await uno<ResultadoNarracion>(s.ctx);
+    expect(r.partes.map((p) => p.id)).toEqual(["e1", "e2", "e3"]);
+    expect(pedidos.slice(antes).map((p) => p.prompt)).toEqual([partes[2]!.texto]);
+
+    // Con otro texto no se reutiliza nada, aunque la clave sea la misma.
+    expect(audio.encolarNarracion({ ...base, partes })).toBe(id);
+    const otro = audio.encolarNarracion({ ...base, partes: [{ id: "e1", texto: "Texto nuevo." }, ...partes.slice(1)] });
+    expect(otro).not.toBe(id);
+    await s.ctx.queue.idle("g");
+    expect(pedidos.map((p) => p.prompt)).toContain("Texto nuevo.");
+  });
+
   it("no se fía de tiempos que cortarían en medio de una frase", async () => {
     // Cada palabra dura lo mismo según el motor, pero las pausas reales están en otro sitio.
     const words = partes.flatMap((p) => p.texto.split(" ")).map((text, i) => ({ text, start: i * 0.4, end: (i + 1) * 0.4 }));
@@ -215,6 +261,39 @@ describe("narración completa", () => {
     });
     expect(r.modo).toBe("partes");
     expect(pedidos).toHaveLength(5);
+  });
+});
+
+describe("fidelidad al guion", () => {
+  const texto = "¿Cansado de batir a mano? Con Licuamás preparas tu batido por S/ 89.50 y carga por USB. Pide la tuya hoy.";
+  const dicho = (t: string) => t.split(" ").map((text) => ({ text }));
+  it.each([
+    ["igual", "cansado de batir a mano con licuamas preparas tu batido por s/ 89.50 y carga por usb pide la tuya hoy"],
+    ["cifras, moneda y siglas leídas", "Cansado de batir a mano con licúa más preparas tu batido por ochenta y nueve soles con cincuenta céntimos y carga por u ese be pide la tuya hoy"],
+    ["deslices", "Cansados de batir a mano con lico más prepara tu batido por 89.50 soles y carga por USB. Pide la suya hoy"],
+    ["sin palabras", ""],
+  ])("tolera: %s", (_, d) => expect(contradice(texto, d ? dicho(d) : [])).toBe(false));
+  it("tolera cifras escritas en letras y transcritas en números", () =>
+    expect(contradice("Llévatela por ciento veintinueve soles hoy", dicho("Llévatela por 129 soles hoy"))).toBe(false));
+  it.each([
+    ["una introducción", `Claro, aquí tienes el audio que me pediste. ${texto}`],
+    ["una introducción corta", `Claro, aquí tienes: ${texto}`],
+    ["una escena cambiada por una negativa", "¿Cansado de batir a mano? Lo siento, no puedo ayudar con esa parte de la petición. Pide la tuya hoy."],
+    ["una frase que falta al final", "¿Cansado de batir a mano? Con Licuamás preparas tu batido por S/ 89.50 y carga por USB."],
+    ["una frase que falta al principio", "Con Licuamás preparas tu batido por S/ 89.50 y carga por USB. Pide la tuya hoy."],
+    ["otro texto", "Hoy hablaremos de la historia de los trenes en la región"],
+  ])("rechaza %s", (_, d) => expect(contradice(texto, dicho(d))).toBe(true));
+
+  it("pide de nuevo la voz que dice otra cosa", async () => {
+    const s = await appDePrueba(env);
+    const { pedidos } = locutor(s.ctx, (p, vez) => {
+      const t = (vez === 1 ? "Claro, aquí tienes el audio que pediste. " : "") + p.prompt;
+      return { tramos: [3], words: estimarTiempos(t, 0, 3) };
+    });
+    s.ctx.services.audio.encolarVoz({ ...base, texto: "Prepara tu batido donde quieras." });
+    s.start();
+    exigirTiempos("Prepara tu batido donde quieras.", await uno<AudioVoz>(s.ctx));
+    expect(pedidos).toHaveLength(2);
   });
 });
 
@@ -270,6 +349,9 @@ describe("música", () => {
     expect((await analizar(await s.ctx.storage.local(key))).duracion).toBeCloseTo(0.3, 1);
 
     expect((await s.json("/api/musica", { key: "nada.mp3", nombre: "Nada" })).status).toBe(400);
+    await s.ctx.storage.put("falso.mp3", Buffer.from("esto no es audio"), "audio/mpeg");
+    expect((await s.json("/api/musica", { key: "falso.mp3", nombre: "Falso" })).status).toBe(400);
+    await expect(s.ctx.services.audio.musicaDeFondo("falso.mp3")).rejects.toThrow("falso.mp3");
     expect((await s.json("/api/musica", { key, nombre: "Mi fondo" })).status).toBe(201);
     expect(await (await s.app.request("/api/musica")).json()).toEqual([{ id: key, nombre: "Mi fondo", origen: "subida" }]);
     expect(await s.ctx.services.audio.musicaDeFondo(key)).toBe(key);
