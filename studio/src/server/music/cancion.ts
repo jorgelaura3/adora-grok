@@ -44,7 +44,7 @@ export const generarCancion = (ctx: Ctx, disponibilidad: Disponibilidad) => asyn
   const { secciones } = p;
   const pedido = pedidoMusica(ctx, p, previo?.fallo);
   // Otro video pudo descubrir mientras tanto que este motor no canta.
-  const motor = previo?.id && previo.motor ? previo.motor : disponibilidad.comprobar(p.motor);
+  const motor = previo?.id && previo.motor ? previo.motor : disponibilidad.comprobar(p.motor, pedido.seconds);
   progress(0.1, "Creando la canción");
   const r = await ctx.engines.run(pedido, { motor, signal, resumeId: previo?.id, onStart: (id) => save({ id, motor, fallo: previo?.fallo }) }).catch((e: unknown) => {
     const no = e instanceof ErrorDefinitivo && NO_ADMITE.exec(e.message);

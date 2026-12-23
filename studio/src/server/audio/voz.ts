@@ -7,6 +7,7 @@ import type { Palabra } from "../../shared/schemas.ts";
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx } from "../contracts.ts";
 import { ArchivoNoEncontrado } from "../storage/claves.ts";
 import { cortesPorPalabras, cortesPorSilencio } from "./cortes.ts";
+import { PALABRAS_POR_SEGUNDO } from "../script/revision.ts";
 import { contradice } from "./fidelidad.ts";
 import { analizar, conAire, hablaEntre, recortar, type Onda, type Tramo } from "./sonido.ts";
 import { ajustar, alinear, estimarTiempos, palabrasDe, pesoTexto } from "./texto.ts";
@@ -43,6 +44,20 @@ export function pedidoVoz(ctx: Ctx, texto: string, { voz, pais, quien }: Locucio
   const p = catalogo.pais(pais);
   if (!palabrasDe(texto).length) throw new ErrorDefinitivo("Falta el texto de la voz.");
   return { kind: "voice", prompt: texto, language: p.idioma, voice: voz, style: `${v.prompt} Español ${p.habla}.${quien ? ` Es la voz de esta persona: ${quien}` : ""}${extra && ` ${extra}`}` };
+}
+
+const PAUSA_SEGUNDOS = 1;
+/** Lo que un narrador lento se pasa de lo estimado. */
+const HOLGURA = 1.25;
+
+/** true si la narración entera no cabe en un audio del motor: se pide cada parte por separado desde el principio. */
+export function vaPorPartes(ctx: Ctx, partes: { texto: string }[], motor?: string): boolean {
+  if (partes.length < 2) return false;
+  let tope: number | undefined;
+  try { tope = ctx.engines.resolve("voice", motor).segundosAudio; } catch { /* sin motor listo, el pedido dirá qué falta */ }
+  if (!tope) return false;
+  const habla = partes.reduce((n, { texto }) => n + palabrasDe(texto).length, 0) / PALABRAS_POR_SEGUNDO;
+  return habla * HOLGURA + (partes.length - 1) * PAUSA_SEGUNDOS > tope;
 }
 
 interface Entrega { key: string; ruta: string; onda: Onda & { habla: Tramo }; words?: Palabra[] }
@@ -103,7 +118,14 @@ export const narracion = (ctx: Ctx) => async (p: PedidoNarracion, { job, save, s
   const guardadas = new Map(ctx.db.prepare("SELECT parte, audio FROM narracion_partes WHERE trabajo = ?").all(job.id)
     .map((f) => [f.parte as string, f.audio === null ? null : JSON.parse(f.audio as string) as AudioVoz]));
 
-  if (p.partes.length > 1 && !guardadas.size) {
+  const anotarPartes = () => {
+    const anotar = ctx.db.prepare("INSERT OR IGNORE INTO narracion_partes (trabajo, parte) VALUES (?, ?)");
+    for (const { id } of p.partes) anotar.run(job.id, id);
+  };
+
+  // Una narración completa que ya salió se recoge, aunque ahora se pediría de otra forma.
+  if (!guardadas.size && !estado.unica && vaPorPartes(ctx, p.partes, p.motor)) anotarPartes();
+  else if (p.partes.length > 1 && !guardadas.size) {
     const textos = p.partes.map((x) => x.texto);
     const todo = textos.join("\n\n");
     const e = await pedir(ctx, pedidoVoz(ctx, todo, p, PAUSA_ENTRE_ESCENAS), p.motor, estado.unica, (unica) => save(Object.assign(estado, { unica })), signal);
@@ -122,8 +144,7 @@ export const narracion = (ctx: Ctx) => async (p: PedidoNarracion, { job, save, s
       return { modo: "unica", partes };
     }
     // Un corte dudoso dejaría palabras en la escena equivocada: se pide cada parte por separado.
-    const anotar = ctx.db.prepare("INSERT OR IGNORE INTO narracion_partes (trabajo, parte) VALUES (?, ?)");
-    for (const { id } of p.partes) anotar.run(job.id, id);
+    anotarPartes();
     await ctx.storage.delete(e.key).catch((err) => console.warn(`No se pudo borrar ${e.key}: ${(err as Error).message}`));
   }
 

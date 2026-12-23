@@ -1,0 +1,24 @@
+{
+  "brief": {
+    "marca": "SUMAQ",
+    "queVende": "Termo infusor de acero de 600 ml, terracota mate, con tapa y base crema, infusor desmontable y ventana ahumada que deja ver el infusor",
+    "publico": "Personas de 22 a 45 años de La Paz, El Alto, Cochabamba y Santa Cruz que toman infusiones y compran por WhatsApp o Instagram",
+    "dolor": "Salen con frío y su mate se enfría antes de llegar",
+    "oferta": "Precio de lanzamiento Bs 189 (precio normal Bs 249)",
+    "comoFunciona": "Pones las hierbas en el infusor y agua caliente en casa, cierras, y la infusión se hace mientras caminas",
+    "beneficios": ["Doble pared de acero 18/8: calor 12 h y frío 24 h", "Infusor desmontable para coca, manzanilla, muña o té", "Tapa antiderrame que se abre con una mano", "Boca ancha, apto para lavavajillas", "Garantía de 1 año"],
+    "pais": "BO",
+    "destino": "whatsapp",
+    "mostrarPrecio": true,
+    "precio": "Bs 189",
+    "prohibido": "No prometer efectos en la salud ni curas"
+  },
+  "carrito": [
+    {
+      "tematica": "mecanismo-3d",
+      "clips": 5,
+      "voz": "cercano",
+      "guionPropio": "¿Sales con frío y tu mate se enfría antes de llegar?\n\nCon SUMAQ, pones tus hierbas y agua caliente en casa.\n\nLa infusión se hace sola mientras caminas.\n\nSu doble pared de acero mantiene el calor doce horas, y la tapa no derrama.\n\nLlévatelo a ciento ochenta y nueve bolivianos. Escríbenos por WhatsApp."
+    }
+  ]
+}

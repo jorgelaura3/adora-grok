@@ -192,6 +192,7 @@ function motorCantor() {
   const m = {
     pedidos: [] as PedidoMotor[],
     kinds: ["text", "image", "video", "voice", "music"] as TipoMotor[],
+    segundosAudio: undefined as number | undefined,
     fallo: null as string | null,
     /** Cuántas canciones fallan así. */
     fallos: Infinity,
@@ -206,7 +207,7 @@ function motorCantor() {
       const app = await appDePrueba(env, dir);
       const mock = app.ctx.engines.resolve("text", "mock");
       app.ctx.engines.register({
-        ...mock, id: "cantor", nombre: "Cantor", kinds: m.kinds,
+        ...mock, id: "cantor", nombre: "Cantor", kinds: m.kinds, segundosAudio: m.segundosAudio,
         async start(p, signal) {
           m.pedidos.push(p);
           if (p.kind !== "music") return mock.start(p, signal);
@@ -499,6 +500,14 @@ describe("motor que no canta", () => {
     expect(await error(await pedir(app))).toMatch(/«Anuncio con coro» necesita una canción\. .*Cantor no genera música/);
     expect(m.pedidos).toEqual([]);
     expect((await pedir(app, { tematica: "crochet" })).status).toBe(201);
+  });
+
+  it("un motor que solo llega a 15 segundos se rechaza antes de gastar", async () => {
+    const m = motorCantor();
+    m.segundosAudio = 15;
+    const app = await m.abrir();
+    expect(await error(await pedir(app))).toMatch(/Cantor hace canciones de hasta 15 segundos/);
+    expect(m.pedidos).toEqual([]);
   });
 
   it("no hace falta que tenga voz", async () => {

@@ -40,6 +40,8 @@ export interface Motor {
   nombre: string;
   /** Tipos de pedido que admite. */
   kinds: readonly TipoMotor[];
+  /** El audio más largo que entrega de una vez, hablado o cantado. Sin esto, no tiene tope. */
+  segundosAudio?: number;
   /** null si está listo; si no, qué falta configurar (sin valores secretos). */
   falta(): string | null;
   /** `signal` avisa que ya no se espera el pedido: no lo envíes si aún no salió.
