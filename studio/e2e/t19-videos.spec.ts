@@ -58,7 +58,7 @@ test("ver el avance, descargar, copiar, rehacer una escena, editar un texto y bo
   page.on("request", (r) => { if (r.method() !== "GET" && !r.url().includes("estimar=")) envios.push(`${r.method()} ${new URL(r.url()).pathname.split("/").slice(4).join("/")}`); });
   await escena(page, 2).getByRole("button", { name: "Otro clip" }).click();
   const dialogo = page.getByRole("dialog");
-  await expect(dialogo).toContainText("1 ejecución de Grok Bot");
+  await expect(dialogo).toContainText("Simulado: 1 ejecución.");
   await page.keyboard.press("Escape");
   await expect(dialogo).toHaveCount(0);
   await expect(escena(page, 2).getByRole("button", { name: "Otro clip" })).toBeFocused();
@@ -129,7 +129,7 @@ test("un cambio que no sale conserva el video, explica el motivo y se corrige ed
   const ve = page.getByRole("textbox", { name: "Qué se ve" });
   await escena(page, 1).getByRole("button", { name: "Editar" }).click();
   await ve.fill("Una mesa [[fallo]]");
-  await expect(page.getByText("Unas 3 ejecuciones")).toBeVisible();
+  await expect(page.getByText("Simulado: 3 a 7 ejecuciones.")).toBeVisible();
   await page.getByRole("button", { name: "Guardar y rehacer" }).click();
   await expect(page.getByText(/video anterior sigue disponible\. .*imagen de la escena 1.*fallo simulado/)).toBeVisible({ timeout: 20_000 });
   await expect(player(page, marca)).toHaveAttribute("src", src);
@@ -138,7 +138,7 @@ test("un cambio que no sale conserva el video, explica el motivo y se corrige ed
   await escena(page, 2).getByRole("button", { name: "Editar" }).click();
   await ve.fill("Una ventana abierta");
   await expect(page.getByText("También se aplican cambios anteriores que no se terminaron: escena 1.")).toBeVisible();
-  await expect(page.getByText("Unas 6 ejecuciones")).toBeVisible();
+  await expect(page.getByText("Simulado: 6 a 14 ejecuciones.")).toBeVisible();
   await page.getByRole("button", { name: "Descartar" }).click();
 
   await escena(page, 1).getByRole("button", { name: "Editar" }).click();

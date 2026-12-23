@@ -2,6 +2,7 @@
 // No sabe nada de estrategias ni guiones; eso lo pone cada `DefinicionPaso`.
 import { randomUUID } from "node:crypto";
 import type { Ctx, Trabajo } from "../../contracts.ts";
+import { motorPorDefecto } from "../../engines/registry.ts";
 import { opcionesDeTrabajo } from "../../script/pedir.ts";
 import { conHechos } from "./contexto.ts";
 import { prepararDatos } from "./datos.ts";
@@ -68,6 +69,7 @@ export function crearProyectos(ctx: Ctx, tabla: Tabla): ServicioProyectos {
     return {
       id: f.id, nombre: p.datos.brief.marca, formato: p.datos.formato, creado: f.creado, actualizado: f.actualizado,
       actual: pasos.find((x) => x.estado !== "aprobado")?.id ?? null, pasos,
+      ...(p.motor && { motor: { id: p.motor, nombre: ctx.engines.list().find((m) => m.id === p.motor)?.nombre ?? p.motor } }),
     };
   }
   const ver = (id: string) => verFila(filaDe(id));
@@ -149,7 +151,7 @@ export function crearProyectos(ctx: Ctx, tabla: Tabla): ServicioProyectos {
       try { ctx.engines.resolve("text", motor); } catch (e) { throw error(400, (e as Error).message); }
       const id = randomUUID();
       tabla.atomico(() => {
-        tabla.crear(id, pedidoId, motor);
+        tabla.crear(id, pedidoId, motor || motorPorDefecto(ctx.config.env));
         tabla.guardarPaso(id, "datos", { ...tabla.paso(id, "datos"), datos: listos, version: 1, base: "" });
       });
       return ver(id);
@@ -172,6 +174,7 @@ export function crearProyectos(ctx: Ctx, tabla: Tabla): ServicioProyectos {
       await ctx.queue.idle(id, 10_000).catch(() => {});
       for (const d of defs) await d.borrar?.(p);
       tabla.borrar(id);
+      ctx.services.costos.olvidar(id);
     },
 
     proyecto: (id) => proyectoDe(filaDe(id)),

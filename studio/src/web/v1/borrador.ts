@@ -49,12 +49,14 @@ export interface Borrador {
   envio: { id: string; pedido: string } | null;
   /** Copias por línea del carrito; si falta, es 1. */
   cantidades: Record<string, number>;
+  /** Con qué se hacen los videos; null = el de por defecto. */
+  motor: string | null;
 }
 export const VACIO: Borrador = {
   paso: "tematica", tematicas: [], referencia: null, modo: "ia", guionPropio: "",
   marca: "", queVende: "", publico: "", dolor: "", oferta: "", comoFunciona: "", beneficios: "",
   precio: "", mostrarPrecio: false, prohibido: "", indicaciones: "", pais: "LA", destino: "whatsapp", voz: "cercano",
-  fotos: [], clips: {}, angulos: [], vistos: [], consulta: null, consultaPara: "", envio: null, cantidades: {},
+  fotos: [], clips: {}, angulos: [], vistos: [], consulta: null, consultaPara: "", envio: null, cantidades: {}, motor: null,
 };
 
 const CLAVE = "studio.v1.borrador";
@@ -88,7 +90,7 @@ const Guardado = z.object({
   vistos: lista(z.string().max(1000)),
   consulta: z.string().min(1).nullable().catch(null), consultaPara: texto,
   envio: z.object({ id: z.string().min(1).max(100), pedido: z.string() }).nullable().catch(null),
-  cantidades: numeros(0, MAX.porLinea),
+  cantidades: numeros(0, MAX.porLinea), motor: z.string().min(1).nullable().catch(null),
 });
 /** Un borrador dañado o de otra versión no rompe la pantalla: se pierde solo la parte que no se entiende. */
 export function combinar(previo: unknown): Borrador {
@@ -209,7 +211,7 @@ const limpiar = (a: AnguloEditable): Angulo => {
   const gancho = a.gancho.trim();
   return { nombre: a.nombre.trim() || gancho.slice(0, 60), motivacion: a.motivacion.trim(), gancho, situacion: a.situacion.trim() };
 };
-export function armarPedido(b: Borrador, cat: Catalogo): Pick<PedidoV1, "brief" | "carrito"> {
+export function armarPedido(b: Borrador, cat: Catalogo): Pick<PedidoV1, "brief" | "carrito" | "motor"> {
   const ls = lineas(b, cat).filter((l) => l.cantidad > 0);
   const carrito = elegidas(b, cat).flatMap((t): ItemCarrito[] => {
     const base = { tematica: t.id, clips: clipsDe(b, t), voz: b.voz as ItemCarrito["voz"], indicaciones: "", guionPropio: "", angulos: [], cantidad: 1,
@@ -221,7 +223,7 @@ export function armarPedido(b: Borrador, cat: Catalogo): Pick<PedidoV1, "brief" 
     return Array.from({ length: Math.ceil(angulos.length / MAX.angulosPorItem) }, (_, i) =>
       ({ ...base, angulos: angulos.slice(i * MAX.angulosPorItem, (i + 1) * MAX.angulosPorItem) }));
   });
-  return { brief: armarBrief(b), carrito };
+  return { brief: armarBrief(b), carrito, ...(b.motor && { motor: b.motor }) };
 }
 
 /** El mismo pedido conserva su id aunque se recargue la página; si cambió algo, es otro pedido. */

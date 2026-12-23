@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { EstimacionProyecto, VistaProduccion, VistaVideoProyecto } from "../../server/v2/production/tipos.ts";
 import { api, ApiError } from "../api.ts";
+import { CostoEstimado, UsoMotores } from "../engines/Costo.tsx";
 import { useSeguir } from "../v1/seguir.ts";
 import { Avisos } from "../v1/video.tsx";
 import { Confirmar, Copiable } from "../videos/partes.tsx";
@@ -59,6 +60,7 @@ export function PasoProduccion(c: C) {
       {alDia && listos > 0 && !enMarcha && !porHacer && (
         <div className="row"><button type="button" disabled={c.ocupado} onClick={() => setOtraVez(true)}>Producir todo de nuevo</button></div>
       )}
+      {videos.length > 0 && <UsoMotores grupo={p.id} motor={p.motor} refrescar={videos.map((v) => `${v.estado} ${v.progreso}`).join()} />}
       {otraVez && (
         <Confirmar titulo="¿Producir todo de nuevo?" boton="Producir de nuevo" ocupado={c.ocupado} error={c.error("producir")} alCerrar={() => setOtraVez(false)} alConfirmar={() => void producir(paso.version)}>
           <p>Se crean otra vez todas las imágenes, clips y voces. Para cambiar una sola escena, usa los botones de esa escena.</p>
@@ -70,23 +72,21 @@ export function PasoProduccion(c: C) {
   );
 }
 
-/** Pedidos al motor que hará falta, por video. */
+/** Lo que costará, en total y por video. */
 function Cuanto({ p }: Pick<C, "p">) {
   const { datos: e, error, reintentar } = useCarga<EstimacionProyecto>(`/proyectos/${p.id}/produccion/estimacion`, p.pasos.map((x) => x.version).join("."));
-  if (error) return <div role="alert"><p className="error">No se pudo calcular cuánto usará. {error}</p><button type="button" onClick={reintentar}>Calcular otra vez</button></div>;
-  if (!e) return <p role="status">Calculando cuántas ejecuciones usará…</p>;
-  const rango = (min: number, max: number) => (min === max ? `${max}` : `entre ${min} y ${max}`);
-  const completa = e.videos.every((v) => v.estimacion);
   return (
     <div className="v2-estimado">
-      <p className="v1-total">{completa ? <>Usará <strong>{rango(e.minimo, e.maximo)} {e.maximo === 1 ? "ejecución" : "ejecuciones"}</strong> del motor de IA.</> : "Este formato no permite calcular cuántas ejecuciones usará."}</p>
-      <ul className="v2-lista">
-        {e.videos.map(({ guionId, titulo, estimacion: x }) => {
-          const partes = x ? ([[x.imagenes, "imagen", "imágenes"], [x.clips, "clip", "clips"], [x.voces, "voz", "voces"], [x.revisiones, "revisión", "revisiones"]] as const).filter(([n]) => n).map(([n, uno, varios]) => `${n} ${n === 1 ? uno : varios}`) : [];
-          return <li key={guionId}>{titulo}{partes.length > 0 && <span className="muted">: {partes.join(", ")}</span>}</li>;
-        })}
-      </ul>
-      {completa && e.maximo > e.minimo && <p className="muted">El máximo es si hay que corregir imágenes o voces. Los reintentos por fallos se suman aparte.</p>}
+      <CostoEstimado costo={e?.costo} calculando={!e && !error} error={error} de={e && `por ${cuantos(e.videos.length)}`} />
+      {error && <button type="button" onClick={reintentar}>Calcular otra vez</button>}
+      {e && e.videos.length > 1 && (
+        <ul className="v2-lista">
+          {e.videos.map(({ guionId, titulo, estimacion: x }) => {
+            const partes = x ? ([[x.imagenes, "imagen", "imágenes"], [x.clips, "clip", "clips"], [x.voces, "voz", "voces"], [x.revisiones, "revisión", "revisiones"]] as const).filter(([n]) => n).map(([n, uno, varios]) => `${n} ${n === 1 ? uno : varios}`) : [];
+            return <li key={guionId}>{titulo}{partes.length > 0 && <span className="muted">: {partes.join(", ")}</span>}</li>;
+          })}
+        </ul>
+      )}
     </div>
   );
 }
@@ -174,8 +174,8 @@ function Video({ v, n, c, alDia, enMarcha, pedir, producir, alCambiar }: {
         <Confirmar titulo={pregunta.que === "imagen" ? `¿Crear otra imagen? ${pregunta.nombre}` : `¿Crear otro clip? ${pregunta.nombre}`} boton={pregunta.que === "imagen" ? "Crear imagen y clip" : "Crear clip"}
           ocupado={ocupado} error={c.error(en)} alCerrar={() => setPregunta(undefined)}
           alConfirmar={() => void pedir(en, `/${v.guionId}/escenas/${pregunta.numero}/rehacer`, { que: pregunta.que }).then((bien) => { if (bien) setPregunta(undefined); })}>
-          <p>{pregunta.que === "imagen" ? "También se anima de nuevo, porque el clip sale de la imagen. Son al menos 2 ejecuciones, más la revisión de la imagen." : "Se anima otra vez la misma imagen: 1 ejecución, o más si el clip no sale bien a la primera."}</p>
-          <p>El video actual sigue disponible hasta que el nuevo esté listo. El nuevo sale con el estilo de edición de tus datos; cambiarlo después no gasta ejecuciones.</p>
+          <p>{pregunta.que === "imagen" ? "También se anima de nuevo, porque el clip sale de la imagen. Son al menos 2 pedidos al motor, más la revisión de la imagen." : "Se anima otra vez la misma imagen: 1 pedido al motor, o más si el clip no sale bien a la primera."}</p>
+          <p>El video actual sigue disponible hasta que el nuevo esté listo. El nuevo sale con el estilo de edición de tus datos; cambiarlo después no gasta nada.</p>
         </Confirmar>
       )}
     </section>

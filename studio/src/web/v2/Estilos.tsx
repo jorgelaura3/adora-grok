@@ -33,7 +33,7 @@ export function Estilos({ proyecto, v, aprobado, ocupado, alCambiar }: { proyect
   return (
     <section className="panel v2-estilos" aria-labelledby={id}>
       <h4 id={id}>Estilo de edición</h4>
-      <p className="muted">Cambia los subtítulos, el movimiento y la tarjeta final. No gasta ejecuciones: usa los mismos clips y voces.{aprobado && " Tendrás que aprobar otra vez."}</p>
+      <p className="muted">Cambia los subtítulos, el movimiento y la tarjeta final. No gasta ejecuciones ni dinero: usa los mismos clips y voces.{aprobado && " Tendrás que aprobar otra vez."}</p>
       <div className="v2-lista-estilos" role="group" aria-labelledby={id}>
         {lista.map((x) => {
           const actual = actuales.length > 0 && actuales.every((e) => e.estilo === x.id);

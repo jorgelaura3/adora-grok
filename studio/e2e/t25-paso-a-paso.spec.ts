@@ -138,11 +138,12 @@ test("con personas: cambios en cada paso, recargas y un video que se puede ver y
   await boton(page, "Aprobar y preparar los videos").click(LARGO);
 
   await paso(page, "Tus videos");
-  await expect(page.getByText(/Usará .+ del motor de IA/)).toBeVisible(LARGO);
-  await expect(page.getByText(/\d+ ejecuciones/).first()).toBeVisible();
+  await expect(page.getByRole("region", { name: /^Costo estimado/ })).toContainText(/\d+ (ejecuciones|pedidos)|US\$/, LARGO);
   await boton(page, "Producir 1 video").click();
   await recargar(page, "Tus videos");
   await comprobarVideo(page);
+
+  await expect(page.getByRole("region", { name: "Motor y gasto" })).toBeVisible();
 
   // Otro estilo: el video de antes queda guardado y se puede volver a él.
   const original = await page.locator("video.vid-final").getAttribute("src");

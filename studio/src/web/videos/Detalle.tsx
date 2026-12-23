@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, ApiError } from "../api.ts";
+import { UsoMotores } from "../engines/Costo.tsx";
 import { useAccion, useSeguir } from "../v1/seguir.ts";
 import { anguloDe, Avance, Avisos, enlaceDescarga, terminado, useTemas, type Video } from "../v1/video.tsx";
 import { fecha } from "./Biblioteca.tsx";
@@ -122,6 +123,7 @@ export function Detalle() {
               </section>
             </>
           ) : <p className="muted">{enCurso ? "El guion aparecerá aquí en cuanto esté escrito." : "Este video todavía no tiene guion."}</p>}
+          <UsoMotores grupo={id} motor={v.motor} refrescar={`${v.estado} ${v.progreso} ${v.videoKey}`} />
           <button type="button" className="vid-borrar" disabled={accion.activa} onClick={() => { accion.olvidar(); setPregunta({ que: "borrar" }); }}>Borrar este video</button>
         </div>
       </div>

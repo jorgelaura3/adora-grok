@@ -1,8 +1,9 @@
 // Paso «produccion»: manda cada guion aprobado al productor de su formato y guarda lo que va terminando.
 import { createHash, randomUUID } from "node:crypto";
 import type { ResultadoClipEscena, ResultadoImagenEscena } from "../../scenes/tipos.ts";
-import type { Ctx, Trabajo } from "../../contracts.ts";
+import { ErrorDefinitivo, type Ctx, type Trabajo } from "../../contracts.ts";
 import { error } from "../projects/errores.ts";
+import { previstosDe } from "./costo.ts";
 import { ORDEN, type DefinicionPaso, type GuionProyecto, type Proyecto } from "../projects/tipos.ts";
 import type {
   PedidoProduccion, PlanProduccion, ProduccionProyecto, ProductorFormato, ServicioProduccion, VideoProyecto, VideoTerminado, VistaVideoProyecto,
@@ -113,7 +114,9 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
       const productor = productorDe(p);
       const videos = guiones.map((g) => ({ guionId: g.id, titulo: g.guion.titulo, estimacion: productor.estimar?.(p, g.guion) ?? null }));
       const sumar = (k: "minimo" | "maximo") => videos.reduce((s, v) => s + (v.estimacion?.[k] ?? 0), 0);
-      return { videos, minimo: sumar("minimo"), maximo: sumar("maximo") };
+      const previstos = videos.flatMap(({ estimacion }, i) => (estimacion ? previstosDe(estimacion, guiones[i]!.guion, ctx.services.maxCorreccionesImagen ?? 0, p.motor) : []));
+      try { return { videos, minimo: sumar("minimo"), maximo: sumar("maximo"), costo: ctx.services.costos.calcular(previstos) }; }
+      catch (e) { throw e instanceof ErrorDefinitivo ? error(409, e.message) : e; }
     },
     ver(id) {
       const p = proyectos.proyecto(id);

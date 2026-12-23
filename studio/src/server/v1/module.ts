@@ -23,8 +23,9 @@ export default {
   schema: ESQUEMA,
   setup(ctx) {
     const tabla = crearTabla(ctx.db);
-    registrarTrabajos(ctx, tabla);
-    const videos = (ctx.services.videos = crearVideos(ctx, tabla));
+    const { encolarPiezas } = registrarTrabajos(ctx, tabla);
+    const videos = (ctx.services.videos = crearVideos(ctx, tabla, encolarPiezas));
+    ctx.app.post("/api/costos/videos", async (c) => c.json(await videos.estimarPedido(PedidoV1.parse(await c.req.json()))));
     ctx.app.post("/api/videos", async (c) => c.json(await videos.crear(PedidoV1.parse(await c.req.json())), 201));
     ctx.app.get("/api/videos", (c) => {
       const { lote, ...pagina } = Pagina.parse(c.req.query());

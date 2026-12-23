@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Avatar, AvatarGuardado } from "../../server/v2/avatar/tipos.ts";
 import type { PapelProyecto, PersonaProyecto } from "../../server/v2/production/tipos.ts";
 import { api, ApiError } from "../api.ts";
+import { UsoMotores } from "../engines/Costo.tsx";
 import { Campo } from "../v1/campos.tsx";
 import { useAccion, useSeguir } from "../v1/seguir.ts";
 import { Fotos, type Foto } from "./Archivos.tsx";
@@ -193,6 +194,8 @@ function VerAvatar({ c, letra, nombre, avatarId, avisar }: { c: C; letra: Letra;
       )}
       {["elegir", "reintentar"].includes(accion.en ?? "") && accion.error && <p role="alert" className="error">{accion.error}</p>}
       {a.avisos.length > 0 && <details className="v1-revisar"><summary>{a.avisos.length === 1 ? "Un detalle de la revisión" : `${a.avisos.length} detalles de la revisión`}</summary><ul>{a.avisos.map((t) => <li key={t}>{t}</li>)}</ul></details>}
+      {/* Una persona traída de otro proyecto pudo hacerse con otro motor. */}
+      <UsoMotores grupo={`avatar-${avatarId}`} motor={a.creadoEn >= c.p.creado ? c.p.motor : undefined} refrescar={`${a.estado} ${a.progreso}`} />
       {libre && (nota !== undefined ? (
         <form className="v1-edicion" noValidate onSubmit={(e) => void otras(e)}>
           <Campo id={`nota-${letra}`} etiqueta="Qué cambiarías" opcional filas={2} max={1000} valor={nota} autoFocus ayuda="Por ejemplo: «Como la opción 2, pero con lentes». Vacío, se crean cuatro personas distintas." alCambiar={(v) => c.bor.poner(claveNota, v)} />
