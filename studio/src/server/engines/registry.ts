@@ -109,8 +109,20 @@ export function crearMotores(config: Pick<Config, "env">): Motores {
     } catch (e) {
       // Por tiempo agotado no se anula: el siguiente intento puede retomarlo con su externalId.
       // Al apagar tampoco: el trabajo se retoma cuando vuelva el servidor.
-      // Si ya era un pedido retomado, se olvida: el siguiente intento hace uno nuevo.
-      if (retomado && reloj.signal.aborted && !opts.signal?.aborted) opts.onStart?.("");
+      // Si ya era un pedido retomado, se anula y se olvida: el siguiente intento hace uno nuevo.
+      if (id && retomado && reloj.signal.aborted && !opts.signal?.aborted) {
+        // Pudo terminar justo antes o mientras se anulaba: ya está pagado, así que se usa. Si no se puede saber, no se olvida.
+        const actual = id;
+        const mirar = () => {
+          const consulta = motor.poll(actual, pedido);
+          return (opts.signal ? conSenal(consulta, opts.signal) : consulta).catch(() => null);
+        };
+        let ultimo = await mirar();
+        if (ultimo?.status === "failed" && ultimo.retryable === false) throw new ErrorDefinitivo(`${motor.nombre}: ${ultimo.error}`);
+        if (ultimo?.status === "running") { await anular(id); ultimo = await mirar(); }
+        if (ultimo?.status === "done") return { ...ultimo.result, motor: motor.id };
+        if (ultimo) opts.onStart?.("");
+      }
       if (id && opts.signal?.aborted && !(opts.signal.reason instanceof Detencion)) await anular(id);
       throw e;
     } finally {
