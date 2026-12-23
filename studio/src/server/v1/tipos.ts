@@ -29,6 +29,8 @@ export interface VistaVideo {
   avisos: string[]; textoAnuncio?: string;
   /** Lo último terminado de cada escena. */
   escenas: { numero: number; imagenKey?: string; clipKey?: string }[];
+  /** La voz es una sola canción: la letra no se cambia por escena. */
+  cantado?: true;
   pedido: { brief: Brief; item: ItemCarrito };
 }
 
@@ -49,5 +51,7 @@ export interface CargaMontaje {
   /** Ids de los trabajos que dan cada pieza. La voz es `v1.voz` o, si se cambió el texto, `voz.escena`. */
   escenas: { numero: number; clip: string; voz?: string }[];
   vozCierre?: string;
+  /** En las temáticas cantadas, el trabajo de la canción; las voces son entonces sus tramos. */
+  cancion?: string;
 }
 export interface ResultadoMontaje { key: string; seconds: number }

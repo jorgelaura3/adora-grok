@@ -106,7 +106,7 @@ export function Detalle() {
                   {guion.escenas.map((e) => {
                     const piezas = v.escenas.find((x) => x.numero === e.numero);
                     return (
-                      <Escena key={e.numero} e={e} ruta={`/videos/${id}/escenas/${e.numero}`} alDesactualizado={recargar} imagenKey={piezas?.imagenKey} clipKey={piezas?.clipKey} editable={editable} ocupado={accion.activa} error={errorDe(`escena-${e.numero}`)}
+                      <Escena key={e.numero} e={e} ruta={`/videos/${id}/escenas/${e.numero}`} alDesactualizado={recargar} imagenKey={piezas?.imagenKey} clipKey={piezas?.clipKey} cantado={v.cantado} editable={editable} ocupado={accion.activa} error={errorDe(`escena-${e.numero}`)}
                         alCambiar={(cambio) => enviar(`escena-${e.numero}`, `/escenas/${e.numero}`, cambio, "PATCH")}
                         alRehacer={(que) => { accion.olvidar(); setPregunta({ que, numero: e.numero }); }} />
                     );

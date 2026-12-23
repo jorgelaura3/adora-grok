@@ -4,6 +4,7 @@ import { ETAPAS } from "../../shared/schemas.ts";
 import type { Ctx, Trabajo } from "../contracts.ts";
 import { TIPO_CLIP, TIPO_IMAGEN } from "../scenes/servicio.ts";
 import type { CargaClip, CargaImagen, ResultadoClipEscena, ResultadoImagenEscena } from "../scenes/tipos.ts";
+import { TIPO_CANCION, type ResultadoCancion } from "../music/module.ts";
 import type { Tabla } from "./tabla.ts";
 import { TIPO_GUION, TIPO_MONTAJE, type CargaMontaje, type CargaVoz, type FilaVideo, type ResultadoMontaje, type VistaVideo } from "./tipos.ts";
 
@@ -59,7 +60,7 @@ function avance({ porEtapa }: Actuales): number {
 function etiquetaDe(etapa: Etapa, ts: Trabajo[]): string {
   switch (etapa) {
     case "guion": return "Escribiendo el guion";
-    case "voz": return "Grabando la voz";
+    case "voz": return ts.some((t) => t.type === TIPO_CANCION) ? "Creando la canción" : "Grabando la voz";
     case "imagenes": return `Creando imágenes (${hechos(ts)} de ${ts.length})`;
     case "clips": return `Animando escenas (${hechos(ts)} de ${ts.length})`;
     case "montaje": return ts[0]?.stage || "Montando el video";
@@ -69,7 +70,7 @@ function etiquetaDe(etapa: Etapa, ts: Trabajo[]): string {
 function explicar(etapa: Etapa, t: Trabajo): string {
   const n = (t.payload as { escena?: { numero: number } }).escena?.numero;
   const que = {
-    guion: "No se pudo escribir el guion", voz: "No se pudo grabar la voz", imagenes: `No se pudo crear la imagen de la escena ${n}`,
+    guion: "No se pudo escribir el guion", voz: t.type === TIPO_CANCION ? "No se pudo crear la canción" : "No se pudo grabar la voz", imagenes: `No se pudo crear la imagen de la escena ${n}`,
     clips: `No se pudo animar la escena ${n}`, montaje: "No se pudo montar el video",
   }[etapa];
   return t.error ? `${que}: ${t.error.slice(0, 300)}` : `${que}.`;
@@ -118,10 +119,14 @@ export function ver(ctx: Ctx, tabla: Tabla, v: FilaVideo): VistaVideo {
     ...(error && { error }),
     ...(v.videoKey && { videoKey: v.videoKey }),
     ...(v.guion && { guion: v.guion, textoAnuncio: textoAnuncio(v.guion, brief, catalogo.todo.destinos.find((d) => d.id === brief.destino)!.descripcion) }),
-    avisos: [...v.avisos, ...(a.delVideo.length ? a.delVideo : a.escenas).flatMap((e) => [...(e.imagen?.avisos ?? []), ...(e.clip?.avisos ?? [])])],
+    avisos: [
+      ...v.avisos, ...a.porEtapa.voz.flatMap((t) => (t.type === TIPO_CANCION ? (t.result as ResultadoCancion | null)?.avisos ?? [] : [])),
+      ...(a.delVideo.length ? a.delVideo : a.escenas).flatMap((e) => [...(e.imagen?.avisos ?? []), ...(e.clip?.avisos ?? [])]),
+    ],
     escenas: a.escenas.map((e) => ({
       numero: e.numero, ...(e.imagen && { imagenKey: e.imagen.key }), ...(e.clip && { clipKey: e.clip.key }),
     })),
+    ...(catalogo.tematica(item.tematica).tipoEscena === "cancion" && { cantado: true }),
     pedido: { brief, item },
   };
 }

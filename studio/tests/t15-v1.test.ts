@@ -456,7 +456,6 @@ it("rechaza con un mensaje claro lo que no se puede hacer", async () => {
     return ((await r.json()) as { error: string }).error;
   };
   expect(await motivo({ carrito: [{ tematica: "no-hay" }] })).toContain("no-hay");
-  expect(await motivo({ carrito: [{ tematica: "musical" }] })).toContain("canción");
   expect(await motivo({ carrito: [{ tematica: "clonar" }] })).toContain("referencia");
   expect(await motivo({ brief: { ...brief, dolor: "" } })).toBe("Datos no válidos");
   expect(await motivo({ brief: { ...brief, fotosProducto: ["perdida.png"] } })).toContain("fotos");

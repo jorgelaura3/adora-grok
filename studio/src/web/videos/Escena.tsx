@@ -7,8 +7,8 @@ export interface Cambio { voz?: string; queSeVe?: string }
 const OBJETIVO: Record<DatosEscena["objetivo"], string> = { gancho: "Gancho", problema: "Problema", producto: "Producto", resultado: "Resultado", oferta: "Oferta" };
 const conPalabras = (t: string) => /[\p{L}\p{N}]/u.test(t);
 
-export function Escena({ e, ruta, imagenKey, clipKey, editable, ocupado, error, alCambiar, alRehacer, alDesactualizado }: {
-  e: DatosEscena; /** De la escena en la API. */ ruta: string; imagenKey?: string; clipKey?: string; editable: boolean; ocupado: boolean; error?: string;
+export function Escena({ e, ruta, imagenKey, clipKey, cantado, editable, ocupado, error, alCambiar, alRehacer, alDesactualizado }: {
+  e: DatosEscena; /** De la escena en la API. */ ruta: string; imagenKey?: string; clipKey?: string; /** La letra es de toda la canción: no se edita aquí. */ cantado?: boolean; editable: boolean; ocupado: boolean; error?: string;
   /** Devuelve true si el cambio se aceptó. */
   alCambiar(cambio: Cambio): Promise<boolean>; alRehacer(que: "imagen" | "clip"): void;
   /** El servidor dice que el video ya no está como se ve aquí. */
@@ -42,8 +42,9 @@ export function Escena({ e, ruta, imagenKey, clipKey, editable, ocupado, error, 
         <h3 id={id}>Escena {e.numero} <small className="muted">{OBJETIVO[e.objetivo]}</small></h3>
         {borrador && editable ? (
           <form className="v1-edicion" noValidate onSubmit={(ev) => void guardar(ev)}>
-            {hablada && <Campo id={`${id}-voz`} etiqueta="Qué se dice" filas={3} max={900} valor={borrador.voz} error={errorVoz} autoFocus alCambiar={(voz) => setBorrador({ ...borrador, voz })} />}
-            <Campo id={`${id}-ve`} etiqueta="Qué se ve" filas={4} max={2000} valor={borrador.queSeVe} error={errorVe} autoFocus={!hablada} alCambiar={(queSeVe) => setBorrador({ ...borrador, queSeVe })} />
+            {cantado && hablada && <p className="muted">La letra es parte de una sola canción y no se cambia por escena.</p>}
+            {hablada && !cantado && <Campo id={`${id}-voz`} etiqueta="Qué se dice" filas={3} max={900} valor={borrador.voz} error={errorVoz} autoFocus alCambiar={(voz) => setBorrador({ ...borrador, voz })} />}
+            <Campo id={`${id}-ve`} etiqueta="Qué se ve" filas={4} max={2000} valor={borrador.queSeVe} error={errorVe} autoFocus={!hablada || cantado} alCambiar={(queSeVe) => setBorrador({ ...borrador, queSeVe })} />
             <div role="status" className="muted">
               {estimacion ? explicar(estimacion, e.numero, { imagen: cambio.queSeVe !== undefined, voz: cambio.voz !== undefined }).map((t) => <p key={t}>{t}</p>)
                 : <p>{calculando ? "Calculando qué hay que rehacer…" : sinEstimar ?? (!errorVoz && !errorVe && "Cambia un texto para poder guardar.")}</p>}

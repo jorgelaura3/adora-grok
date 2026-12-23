@@ -8,6 +8,7 @@ import type { CargaClip } from "../scenes/tipos.ts";
 import { conTiempos } from "../script/revision.ts";
 import { TIPO_GUION, type CargaGuion, type Estimacion, type FilaVideo, type VistaVideo } from "./tipos.ts";
 import { dicho, encolarMontaje, seDice } from "./trabajos.ts";
+import { TIPO_CANCION } from "../music/module.ts";
 import { actuales, estadoDe, ver } from "./vista.ts";
 
 export const FILTROS = ["en_curso", "completado", "fallido", "cancelado"] as const;
@@ -48,15 +49,20 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
   async function comprobar({ brief, carrito, motor }: PedidoV1) {
     const total = separar(carrito).length;
     if (total > MAX_VIDEOS_POR_PEDIDO) throw error(400, `Un pedido admite hasta ${MAX_VIDEOS_POR_PEDIDO} videos y este tiene ${total}. Divídelo en varios pedidos.`);
+    const cantadas = new Set<string>();
     for (const item of carrito) {
       let tematica;
       try { tematica = ctx.services.catalogo.tematica(item.tematica); } catch (e) { throw error(400, (e as Error).message); }
-      if (tematica.tipoEscena === "cancion") throw error(400, `«${tematica.nombre}» necesita una canción y todavía no está disponible. Elige otra temática.`);
+      if (tematica.tipoEscena === "cancion") {
+        cantadas.add(item.tematica);
+        try { ctx.services.canciones.comprobar(motor); } catch (e) { throw error(400, `«${tematica.nombre}» necesita una canción. ${(e as Error).message}`); }
+      }
       if (tematica.grupo === "referencia" && !item.referencia) throw error(400, "Primero sube el anuncio que quieres usar de referencia.");
       if (item.referencia && !(await existe(item.referencia))) throw error(400, "No se encontró el análisis del anuncio de referencia.");
     }
     for (const foto of brief.fotosProducto) if (!(await existe(foto))) throw error(400, "No se encontró una de las fotos del producto. Súbela otra vez.");
-    for (const kind of ["text", "voice", "image", "video"] as const)
+    const narrados = carrito.some((i) => !cantadas.has(i.tematica));
+    for (const kind of ["text", ...(narrados ? ["voice" as const] : []), "image", "video"] as const)
       try { ctx.engines.resolve(kind, motor); } catch (e) { throw error(400, (e as Error).message); }
   }
 
@@ -133,12 +139,17 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
     },
     reintentar(id) {
       const v = buscar(id);
-      const { estado } = estadoDe(v, actuales(ctx, id));
-      if (estado === "fallido" || estado === "cancelado")
+      const a = actuales(ctx, id);
+      const { estado } = estadoDe(v, a);
+      if (estado === "fallido" || estado === "cancelado") {
+        // Reintentar es también la forma de volver a probar un motor que respondió que no canta.
+        const esCancion = ctx.services.catalogo.tematica(v.pedido.item.tematica).tipoEscena === "cancion";
+        if (esCancion && !a.porEtapa.voz.some((t) => t.type === TIPO_CANCION && t.status === "listo")) ctx.services.canciones.permitir(v.pedido.motor);
         tabla.atomico(() => {
           tabla.reanudar(id);
           revivir(id);
         });
+      }
       return verId(id);
     },
     rehacerEscena(id, numero, que) {
@@ -162,6 +173,8 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
       const escena = guion?.escenas.find((e) => e.numero === numero);
       if (guion && !escena) throw error(404, `No existe la escena ${numero}`);
       if (!escena || !v.videoKey) throw error(409, "Podrás cambiar el guion cuando el video esté listo.");
+      if (voz !== undefined && voz !== escena.voz && ctx.services.catalogo.tematica(pedido.item.tematica).tipoEscena === "cancion")
+        throw error(400, "En un video cantado la letra es una sola canción y no se cambia por escena.");
       if (voz !== undefined && !seDice(escena.voz)) throw error(400, "En esta escena nadie habla.");
       if (voz !== undefined && !seDice(voz)) throw error(400, "Escribe lo que se dice en la escena.");
       const nueva = { ...escena, ...(voz !== undefined && { voz }), ...(queSeVe !== undefined && { queSeVe }) };
