@@ -60,7 +60,7 @@ function indicaciones({ item, toma, tomas }: PedidoVideoV1): string {
   return [item.indicaciones.trim(), copia].filter(Boolean).join("\n");
 }
 
-const seDice = (t: string) => palabras(t).length > 0;
+export const seDice = (t: string) => palabras(t).length > 0;
 
 /** `VIDEO_SALIDA=180x320` achica el resultado para pruebas. */
 function lienzo(ctx: Ctx): Lienzo | undefined {
@@ -68,20 +68,31 @@ function lienzo(ctx: Ctx): Lienzo | undefined {
   return m ? { ancho: Number(m[1]), alto: Number(m[2]) } : undefined;
 }
 
-/** Montaje de las versiones vigentes; una escena cuyo último cambio no salió conserva la anterior. Con las mismas piezas sigue el que ya existe. */
+/** Lo que hace falta para que una persona diga ese texto en su propio clip. */
+export const dicho = (texto: string) => ({ segundos: palabras(texto).length / PALABRAS_POR_SEGUNDO + 0.5, text: texto });
+
+const mismoContenido = (a: EscenaVisual, b: EscenaVisual) =>
+  a.queSeVe === b.queSeVe && a.vozJobId === b.vozJobId && a.speech?.text === b.speech?.text;
+
+/**
+ * Montaje de las versiones vigentes. Una escena que no se pudo repetir conserva la anterior; si lo que no salió fue
+ * un cambio del guion, se vuelve a intentar, para que el video siempre diga lo que dice el guion.
+ * Con las mismas piezas sigue el montaje que ya existe.
+ */
 export function encolarMontaje(ctx: Ctx, videoId: string, guion: Guion): Trabajo {
   const vigentes = ctx.services.escenas.vigentes(videoId, videoId);
   const grupo = ctx.queue.group(videoId);
   const clipDe = (numero: number) => {
     const { clip } = vigentes.find((v) => v.numero === numero)!;
-    if (clip.status !== "fallido" && clip.status !== "cancelado") return clip.id;
-    return (grupo.findLast((t) => t.type === TIPO_CLIP && t.status === "listo" && (t.payload as CargaClip).escena.numero === numero) ?? clip).id;
+    if (clip.status !== "fallido" && clip.status !== "cancelado") return clip;
+    const anterior = grupo.findLast((t) => t.type === TIPO_CLIP && t.status === "listo" && (t.payload as CargaClip).escena.numero === numero) as typeof clip | undefined;
+    return anterior && mismoContenido(anterior.payload.escena, clip.payload.escena) ? anterior : clip;
   };
-  const vozDe = new Map(grupo.filter((t) => t.type === TIPO_VOZ).map((t) => [(t.payload as CargaVoz).parte, t.id]));
-  const escenas = guion.escenas.map(({ numero }) => ({
-    numero, clip: clipDe(numero), voz: vozDe.get(String(numero)),
-  }));
-  const vozCierre = vozDe.get(CIERRE);
+  const escenas = guion.escenas.map(({ numero }) => {
+    const clip = clipDe(numero);
+    return { numero, clip: clip.id, voz: clip.payload.escena.vozJobId };
+  });
+  const vozCierre = grupo.find((t) => t.type === TIPO_VOZ && (t.payload as CargaVoz).parte === CIERRE)?.id;
   const montajes = grupo.filter((t) => t.type === TIPO_MONTAJE);
   const ultimo = montajes.at(-1);
   if (ultimo && (ultimo.payload as CargaMontaje).escenas.every((e, i) => e.clip === escenas[i]!.clip)) {
@@ -131,9 +142,10 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla) {
       const vozJobId = voces.get(String(numero));
       if (vozJobId) return { ...base, vozJobId };
       if (tipo === "mudo" || !seDice(voz)) return { ...base, segundos: Math.max(SEGUNDOS_MUDA, fin - inicio) };
+      const { segundos, text } = dicho(voz);
       return {
-        ...base, segundos: palabras(voz).length / PALABRAS_POR_SEGUNDO + 0.5,
-        speech: { text: voz, language: catalogo.pais(brief.pais).idioma, voice: item.voz, speaker: hablante },
+        ...base, segundos,
+        speech: { text, language: catalogo.pais(brief.pais).idioma, voice: item.voz, speaker: hablante },
       };
     };
     escenas.encolar({

@@ -13,6 +13,7 @@ const Pagina = z.object({
   antes: z.coerce.number().int().positive().optional(), limite: z.coerce.number().int().min(1).max(100).default(20),
 });
 const Rehacer = z.object({ que: z.enum(["imagen", "clip", "ambos"]) });
+const Cambio = z.object({ voz: z.string().trim().min(1).max(900).optional(), queSeVe: z.string().trim().min(1).max(2000).optional() });
 const Numero = z.coerce.number().int().min(1);
 
 export default {
@@ -33,6 +34,8 @@ export default {
     ctx.app.post("/api/videos/:id/reintentar", (c) => c.json(videos.reintentar(c.req.param("id"))));
     ctx.app.post("/api/videos/:id/escenas/:numero/rehacer", async (c) =>
       c.json(videos.rehacerEscena(c.req.param("id"), Numero.parse(c.req.param("numero")), Rehacer.parse(await c.req.json()).que)));
+    ctx.app.patch("/api/videos/:id/escenas/:numero", async (c) =>
+      c.json(videos.cambiarEscena(c.req.param("id"), Numero.parse(c.req.param("numero")), Cambio.parse(await c.req.json()))));
     ctx.app.delete("/api/videos/:id", async (c) => { await videos.borrar(c.req.param("id")); return c.json({ ok: true }); });
   },
 } satisfies Modulo;

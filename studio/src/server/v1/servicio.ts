@@ -3,8 +3,10 @@ import { HTTPException } from "hono/http-exception";
 import { AssetKey, MAX_VIDEOS_POR_PEDIDO, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
 import type { Ctx } from "../contracts.ts";
 import type { Tabla } from "./tabla.ts";
+import { avisosDeGuion, conTiempos } from "../script/revision.ts";
+import { fuentesDe } from "./cierre.ts";
 import { TIPO_GUION, type CargaGuion, type FilaVideo, type VistaVideo } from "./tipos.ts";
-import { encolarMontaje } from "./trabajos.ts";
+import { dicho, encolarMontaje, seDice } from "./trabajos.ts";
 import { actuales, estadoDe, ver } from "./vista.ts";
 
 export const FILTROS = ["en_curso", "completado", "fallido", "cancelado"] as const;
@@ -21,6 +23,8 @@ export interface ServicioVideos {
   /** Continúa un video fallido o cancelado conservando lo terminado. */
   reintentar(id: string): VistaVideo;
   rehacerEscena(id: string, numero: number, que: "imagen" | "clip" | "ambos"): VistaVideo;
+  /** Cambia lo que se dice o se ve en una escena y rehace solo lo que depende de eso. Repetir el mismo cambio no hace nada. */
+  cambiarEscena(id: string, numero: number, cambio: { voz?: string; queSeVe?: string }): VistaVideo;
   borrar(id: string): Promise<void>;
 }
 
@@ -51,6 +55,11 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
     for (const foto of brief.fotosProducto) if (!(await existe(foto))) throw error(400, "No se encontró una de las fotos del producto. Súbela otra vez.");
     for (const kind of ["text", "voice", "image", "video"] as const)
       try { ctx.engines.resolve(kind, motor); } catch (e) { throw error(400, (e as Error).message); }
+  }
+
+  /** En el orden de las etapas: lo que depende de otro paso revive con él. */
+  function revivir(id: string) {
+    for (const t of Object.values(actuales(ctx, id).porEtapa).flat()) ctx.queue.retry(t.id);
   }
 
   /** Un pedido por video: los ángulos reemplazan a la cantidad. Las copias de una misma idea se numeran en todo el lote. */
@@ -121,13 +130,11 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
     },
     reintentar(id) {
       const v = buscar(id);
-      const a = actuales(ctx, id);
-      const { estado } = estadoDe(v, a);
+      const { estado } = estadoDe(v, actuales(ctx, id));
       if (estado === "fallido" || estado === "cancelado")
         tabla.atomico(() => {
           tabla.reanudar(id);
-          // En el orden de las etapas: lo que depende de otro paso revive con él.
-          for (const t of Object.values(a.porEtapa).flat()) ctx.queue.retry(t.id);
+          revivir(id);
         });
       return verId(id);
     },
@@ -142,6 +149,45 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
         // Una imagen nueva siempre trae su clip nuevo.
         ctx.services.escenas.repetir({ groupId: id, prefijo: id, numero, que: que === "clip" ? "clip" : "imagen" });
         encolarMontaje(ctx, id, v.guion!);
+        revivir(id);
+      });
+      return verId(id);
+    },
+    cambiarEscena(id, numero, { voz, queSeVe }) {
+      const v = buscar(id);
+      const { guion, pedido } = v;
+      const escena = guion?.escenas.find((e) => e.numero === numero);
+      if (guion && !escena) throw error(404, `No existe la escena ${numero}`);
+      if (!escena || !v.videoKey) throw error(409, "Podrás cambiar el guion cuando el video esté listo.");
+      if (voz !== undefined && !seDice(escena.voz)) throw error(400, "En esta escena nadie habla.");
+      if (voz !== undefined && !seDice(voz)) throw error(400, "Escribe lo que se dice en la escena.");
+      const nueva = { ...escena, ...(voz !== undefined && { voz }), ...(queSeVe !== undefined && { queSeVe }) };
+      const otraVoz = nueva.voz !== escena.voz;
+      if (!otraVoz && nueva.queSeVe === escena.queSeVe) return verId(id);
+      const { estado } = estadoDe(v, actuales(ctx, id));
+      if (estado !== "completado" && estado !== "fallido" && estado !== "cancelado") throw error(409, "Hay un cambio en marcha. Espera a que termine o cancélalo.");
+
+      const cambiado = conTiempos({ ...guion!, escenas: guion!.escenas.map((e) => (e === escena ? nueva : e)) });
+      const suyo = (a: string) => a.startsWith(`Escena ${numero}: `) || a.startsWith(`Imagen ${numero}: `);
+      const avisos = [...v.avisos.filter((a) => !suyo(a)), ...avisosDeGuion(cambiado, pedido.brief, { fuentes: fuentesDe(pedido) }).filter(suyo)];
+      tabla.atomico(() => {
+        const { speech } = ctx.services.escenas.vigentes(id, id).find((e) => e.numero === numero)!.clip.payload.escena;
+        const { segundos, text } = dicho(nueva.voz);
+        ctx.services.escenas.cambiar({
+          groupId: id, prefijo: id, numero,
+          escena: {
+            queSeVe: nueva.queSeVe,
+            ...(otraVoz && (speech ? { segundos, speech: { ...speech, text } } : {
+              vozJobId: ctx.services.audio.encolarVoz({
+                groupId: id, clave: String(numero), texto: nueva.voz, voz: pedido.item.voz, pais: pedido.brief.pais, motor: pedido.motor,
+              }),
+            })),
+          },
+        });
+        tabla.guardarGuion(id, cambiado, avisos);
+        tabla.reanudar(id);
+        encolarMontaje(ctx, id, cambiado);
+        revivir(id);
       });
       return verId(id);
     },
@@ -150,8 +196,11 @@ export function crearVideos(ctx: Ctx, tabla: Tabla): ServicioVideos {
       tabla.atomico(() => { tabla.borrar(id); ctx.queue.cancelGroup(id); });
       // Los que estaban en marcha sueltan sus archivos antes de borrarlos.
       const trabajos = await ctx.queue.idle(id, 10_000).catch(() => ctx.queue.group(id));
-      const claves = trabajos.flatMap((t) => (t.type === "voz.narracion"
-        ? ctx.services.audio.archivosDe(t.id) : [(t.result as { key?: string } | null)?.key]));
+      const claves = trabajos.flatMap((t) => {
+        if (t.type === "voz.narracion") return ctx.services.audio.archivosDe(t.id);
+        const r = t.result as { key?: string; original?: string } | null;
+        return [r?.key, r?.original];
+      });
       const ajenas = new Set([...pedido.brief.fotosProducto, pedido.item.referencia]);
       await Promise.all([...new Set(claves)].map((k) => k && !ajenas.has(k) && !tabla.enUsoPorOtro(id, k)
         && ctx.storage.delete(k).catch((e) => console.warn(`No se pudo borrar ${k}: ${(e as Error).message}`))));

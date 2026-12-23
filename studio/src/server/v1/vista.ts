@@ -5,7 +5,7 @@ import type { Ctx, Trabajo } from "../contracts.ts";
 import { TIPO_CLIP, TIPO_IMAGEN } from "../scenes/servicio.ts";
 import type { CargaClip, CargaImagen, ResultadoClipEscena, ResultadoImagenEscena } from "../scenes/tipos.ts";
 import type { Tabla } from "./tabla.ts";
-import { TIPO_GUION, TIPO_MONTAJE, TIPO_VOZ, type CargaMontaje, type FilaVideo, type ResultadoMontaje, type VistaVideo } from "./tipos.ts";
+import { TIPO_GUION, TIPO_MONTAJE, type CargaMontaje, type CargaVoz, type FilaVideo, type ResultadoMontaje, type VistaVideo } from "./tipos.ts";
 
 const PESO: Record<Etapa, number> = { guion: 0.1, voz: 0.1, imagenes: 0.3, clips: 0.35, montaje: 0.15 };
 
@@ -19,6 +19,9 @@ export function actuales(ctx: Ctx, id: string): Actuales {
   const montaje = de(TIPO_MONTAJE).at(-1) as Actuales["montaje"];
   const porId = new Map(grupo.map((t) => [t.id, t]));
   const clips = (montaje?.payload.escenas ?? []).map((e) => porId.get(e.clip) as Trabajo<CargaClip>);
+  // Cada voz va después de la narración de la que sale: al reintentar hay que empezar por ella.
+  const voces = [...(montaje?.payload.escenas ?? []).map((e) => e.voz), montaje?.payload.vozCierre]
+    .flatMap((v) => (v ? [(porId.get(v)!.payload as Partial<CargaVoz>).narracionId, v] : []));
   const imagenes = clips.map((c) => porId.get(c.payload.imagenJobId)!);
   const terminado = (tipo: string, usado: Trabajo, numero: number) => (usado.status === "listo" ? usado
     : grupo.findLast((t) => t.type === tipo && t.status === "listo" && (t.payload as CargaImagen).escena.numero === numero))?.result ?? undefined;
@@ -29,7 +32,7 @@ export function actuales(ctx: Ctx, id: string): Actuales {
   return {
     escenas, montaje,
     porEtapa: {
-      guion: de(TIPO_GUION), voz: de("voz.narracion", TIPO_VOZ),
+      guion: de(TIPO_GUION), voz: [...new Set(voces)].flatMap((v) => (v ? [porId.get(v)!] : [])),
       imagenes, clips, montaje: montaje ? [montaje] : [],
     },
   };

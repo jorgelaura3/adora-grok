@@ -36,7 +36,7 @@ export interface CargaGuion { videoId: string }
 export interface CargaVoz { narracionId: string; parte: string }
 export interface CargaMontaje {
   videoId: string;
-  /** Ids de los trabajos que dan cada pieza. */
+  /** Ids de los trabajos que dan cada pieza. La voz es `v1.voz` o, si se cambió el texto, `voz.escena`. */
   escenas: { numero: number; clip: string; voz?: string }[];
   vozCierre?: string;
 }
