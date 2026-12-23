@@ -73,8 +73,8 @@ function ajustarAlCatalogo(b: Borrador, cat: Catalogo): Borrador {
 export const paraOtroPedido = (b: Borrador): Borrador =>
   ({ ...b, paso: "tematica", tematicas: [], modo: "ia", guionPropio: "", clips: {}, angulos: [], vistos: [], consulta: null, cantidades: {} });
 
-/** Partir de un anuncio ajeno necesita antes subirlo y analizarlo (#20). */
-export const disponibles = (cat: Catalogo) => cat.tematicas.filter((t) => t.grupo !== "referencia");
+/** Quedan fuera las que aún no se producen: partir de un anuncio ajeno (#20) y las cantadas (#21). */
+export const disponibles = (cat: Catalogo) => cat.tematicas.filter((t) => t.grupo !== "referencia" && t.grupo !== "musical");
 export const elegidas = (b: Borrador, cat: Catalogo) => disponibles(cat).filter((t) => b.tematicas.includes(t.id));
 export const pasosDe = (b: Borrador) => PASOS.filter((p) => p.id !== "angulos" || b.modo === "ia");
 

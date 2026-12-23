@@ -71,7 +71,8 @@ test("recorrido completo: varias temáticas y ángulos, fotos, cantidades y avan
 
   await page.goto("/v1");
   await expect(page.getByText("Inspirado en un anuncio")).toHaveCount(0);
-  await page.getByRole("button", { name: "Música" }).click();
+  await expect(page.getByRole("button", { name: "Música" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Personas" }).click();
   await expect(page.getByRole("checkbox", { name: "Mundo tejido" })).toHaveCount(0);
   await elegirTematicas(page, "Mundo tejido", "Entrevista en la calle");
   await seguir(page);
