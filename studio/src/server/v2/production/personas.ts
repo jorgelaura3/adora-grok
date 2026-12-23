@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Guion } from "../../../shared/schemas.ts";
 import type { Ctx } from "../../contracts.ts";
+import { vaPorPartes } from "../../audio/voz.ts";
 import { ESTILOS } from "../../montage/styles/index.ts";
 import { segundosDeClip } from "../../scenes/pedidos.ts";
 import { TIPO_CLIP } from "../../scenes/servicio.ts";
@@ -145,12 +146,14 @@ export function crearProductorPersonas(ctx: Ctx, variante?: VarianteFormato): Pr
     },
     estimar(p, guion): Estimacion {
       const { visuales, narraciones, hablas, aspecto } = planDe(p, guion);
-      const imagenes = visuales.filter((v) => v.imagenDe === undefined).length, clips = visuales.length, voces = narraciones.length;
+      const imagenes = visuales.filter((v) => v.imagenDe === undefined).length, clips = visuales.length;
+      const aparte = narraciones.map(({ partes }) => vaPorPartes(ctx, partes, p.motor));
+      const voces = narraciones.reduce((n, { partes }, i) => n + (aparte[i] ? partes.length : 1), 0);
       const revisa = !!ctx.services.revisorImagen;
       const revisiones = revisa ? imagenes : 0;
       const minimo = imagenes + clips + voces + revisiones;
       // Si el audio no se puede cortar con seguridad, cada parte se pide aparte además de la narración completa.
-      const sueltas = narraciones.reduce((n, { partes }) => n + (partes.length > 1 ? partes.length : 0), 0);
+      const sueltas = narraciones.reduce((n, { partes }, i) => n + (!aparte[i] && partes.length > 1 ? partes.length : 0), 0);
       const { idioma } = catalogo.pais(p.datos.brief.pais);
       const detalleClips = visuales.map((v) => {
         const h = hablas.find((x) => x.numero === v.numero);

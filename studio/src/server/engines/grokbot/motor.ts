@@ -11,6 +11,8 @@ import { leerError, leerMedia, leerTexto } from "./resultado.ts";
 const ESPERA_WEBHOOK_MS = 10_000;
 /** Tope de ejecuciones por hora de una rutina. */
 const MAX_POR_HORA = 200;
+/** La rutina saca la voz y la música del sonido de un video, y ese es el más largo que hace. */
+const SEGUNDOS_AUDIO = 15;
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const VARIABLES_R2 = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET_NAME"];
 
@@ -68,6 +70,7 @@ export function crearMotorGrokBot({ env, almacen, limites, esperaWebhookMs = ESP
     id: "grokbot",
     nombre: "Grok Bot",
     kinds: ["text", "image", "video", "voice", "music"],
+    segundosAudio: Number(env.GROK_BOT_AUDIO_SEGUNDOS) || SEGUNDOS_AUDIO,
     falta,
 
     async start(pedido, signal) {

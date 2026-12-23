@@ -15,6 +15,7 @@ Grok Bot es el motor principal: hace los guiones, imágenes, clips, voces y mús
 | `GROK_BOT_SIGNING_SECRET` | El mismo de la app actual |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME` | Los del bucket |
 | `GROK_BOT_MAX_PER_HOUR` | Opcional. Máximo de pedidos por hora; 200 si se deja vacío |
+| `GROK_BOT_AUDIO_SEGUNDOS` | Opcional. Audio más largo que entrega la rutina; 15 si se deja vacío |
 | `ENGINE_TIMEOUT_MS` | Opcional. Espera máxima por pedido; 20 minutos si se deja vacío |
 
 Si falta alguna, `GET /api/engines` dice cuál.
@@ -32,6 +33,15 @@ npm run probar-motor -- --motor grokbot --tipo musica
 ```
 
 Sin `--tipo` prueba los cinco. Con `--prompt "…"` cambias el texto. Muestra el tiempo que tardó, el tamaño, la duración y el nombre del archivo en el bucket; nunca muestra claves ni direcciones firmadas. Con un solo tipo a la vez es más fácil ver qué sabe hacer tu bot. Las fotos de producto y el primer cuadro se prueban con la [lista de comprobación de la rutina](../../docs/grok-bot-studio-routine.md#validate-with-the-real-bot).
+
+## Voz y canciones
+
+La rutina no tiene una herramienta de voz: saca el audio de un video, que dura 15 segundos como máximo. Por eso:
+
+- Una narración más larga se pide **por escenas**, una ejecución por cada una. La voz puede cambiar un poco entre escenas: escucha el video entero antes de publicarlo.
+- Las temáticas con canción no están disponibles con Grok Bot, porque necesitan una sola canción para todo el video. El estudio lo avisa antes de gastar.
+
+Si tu rutina llega a entregar audios más largos, sube `GROK_BOT_AUDIO_SEGUNDOS`.
 
 ## Probar sin gastar
 

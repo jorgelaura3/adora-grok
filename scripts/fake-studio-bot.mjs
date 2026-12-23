@@ -34,6 +34,8 @@ const OUTPUTS = {
 
 const WORDS_PER_SECOND = 2.5;
 const MAX_SECONDS = 300;
+// The real bot takes voice and music from the sound of a clip, which lasts this at most.
+const MAX_AUDIO_SECONDS = 15;
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
 
 // ---------------------------------------------------------------- JSON sample
@@ -329,6 +331,7 @@ async function create(kind, job, dir, params, firstFrame) {
       const text = params.speech?.text ?? job.prompt;
       if (typeof text !== "string" || !text.trim()) throw new Error("voice: no text to speak");
       const duration = speechSeconds(text);
+      if (duration > MAX_AUDIO_SECONDS) throw new Error(`voice: the text does not fit in ${MAX_AUDIO_SECONDS} seconds`);
       const body = await ffmpeg(
         ["-f", "lavfi", "-i", `sine=frequency=220:duration=${duration}`, ...MP3],
         join(dir, "out.mp3"),
@@ -336,7 +339,7 @@ async function create(kind, job, dir, params, firstFrame) {
       return { body, meta: { duration, words: wordTimings(text, duration) } };
     }
     case "music": {
-      const duration = readSeconds(params.seconds, 15);
+      const duration = Math.min(readSeconds(params.seconds, 15), MAX_AUDIO_SECONDS);
       const body = await ffmpeg(
         ["-f", "lavfi", "-i", `sine=frequency=110:beep_factor=4:duration=${duration}`, ...MP3],
         join(dir, "out.mp3"),

@@ -35,9 +35,11 @@ Si los cuatro entregan un archivo, haz los videos en este orden, del más barato
 
 | Prueba | Ejecuciones, si todo sale a la primera | Qué comprueba |
 |---|---|---|
-| Paso a paso, «Historia dibujada» | 2 o 3, más las de la estrategia, los ángulos y los guiones | Guion, voz y montaje |
+| Paso a paso, «Historia dibujada» | 2, más una por cada escena con voz, y las de la estrategia, los ángulos y los guiones | Guion, voz y montaje |
 | Video rápido, con fotos del producto | Las que muestra el resumen antes de crear | Imágenes, clips y parecido del producto |
 | Paso a paso, «Persona con tu producto» | Unas 27, más las de los pasos anteriores | Cara y voz iguales en todas las escenas |
+
+Para la prueba del video rápido hay un producto inventado en [ejemplos/sumaq](ejemplos/sumaq): cuatro fotos y los datos en `pedido.json`. Necesita entre 21 y 42 ejecuciones.
 
 Una rutina de Grok Bot admite 200 ejecuciones por hora. Al llegar al límite, el estudio espera y sigue solo.
 

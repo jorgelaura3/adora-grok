@@ -1,5 +1,5 @@
 // De un trabajo encolado a los pedidos que hará. Usa las mismas funciones con que cada trabajo arma los suyos.
-import type { PedidoNarracion, PedidoVozEscena } from "../audio/voz.ts";
+import { vaPorPartes, type PedidoNarracion, type PedidoVozEscena } from "../audio/voz.ts";
 import type { Ctx, Trabajo } from "../contracts.ts";
 import { TIPO_CANCION } from "../music/module.ts";
 import { tramosPrevistos } from "../music/estimar.ts";
@@ -75,13 +75,14 @@ export function crearPrevision(ctx: Ctx) {
       }
       case "voz.narracion": {
         // Si el audio no se puede cortar con seguridad, cada parte se pide además por separado.
-        const { length } = (t.payload as PedidoNarracion).partes;
+        const { partes } = t.payload as PedidoNarracion, { length } = partes;
         // Si ya se empezó a pedir por separado, solo faltan las que no terminaron.
         const { sueltas, faltan } = porPartes.get(t.id) as { sueltas: number; faltan: number };
         if (sueltas) {
           const enviadas = Object.values((t.state as { partes?: Record<string, { id?: string } | null> } | null)?.partes ?? {}).filter((x) => x?.id).length;
           return [{ motor, pedido: VOZ, minimo: Math.max(0, faltan - enviadas), maximo: faltan }];
         }
+        if (!enviado(t) && vaPorPartes(ctx, partes, motor)) return [{ motor, pedido: VOZ, minimo: length, maximo: length }];
         return [{ motor, pedido: VOZ, minimo: enviado(t) ? 0 : 1, maximo: 1 + (length > 1 ? length : 0) }];
       }
       case "voz.escena": return [{ motor, pedido: VOZ, minimo: enviado(t) ? 0 : 1, maximo: 1 }];

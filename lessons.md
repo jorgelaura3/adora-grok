@@ -137,3 +137,9 @@ Empiezan en L36 porque se escribieron primero en otro repositorio; se conserva e
 - Root cause: the test pretended that an order was still running, but the simulated engine underneath obeyed the cancellation. On a slow machine the image was not finished yet, so it was really cut and asking for another was correct.
 - Rule: a fake that claims a state must hold it in every call, including cancel. Repeat tests that depend on time with a slowed-down FFmpeg.
 - Enforced by: `studio/tests/t26-motor-costo.test.ts`
+
+## L58 — Narrated videos could never finish with the real bot (#2)
+- Symptom: found before the first real video: the studio asked for the whole narration in one audio file, but the real routine takes voice from a clip of 15 seconds at most. It would be rejected three times and the video would fail after paying for images. Songs had the same limit.
+- Root cause: the fake bot could speak for any length, so every test passed, and the fallback to one voice per scene only started after a complete audio file arrived.
+- Rule: when the real service shows a limit, put it in the engine and in its fake on the same day, and check it before spending.
+- Enforced by: `studio/tests/t10-audio.test.ts`, `studio/tests/t21-musical.test.ts`

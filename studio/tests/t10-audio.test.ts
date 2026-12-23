@@ -29,11 +29,11 @@ async function sonido(ruta: string, tramos: number[], amplitud = 0.3) {
 
 interface Dicho { tramos: number[] | null; words?: Palabra[] }
 /** Motor de voz cuyo audio decide la prueba. `null` entrega un archivo que no es audio. */
-function locutor(ctx: Ctx, decir: (p: PedidoVoz, vez: number) => Dicho | { error: string } | "espera") {
+function locutor(ctx: Ctx, decir: (p: PedidoVoz, vez: number) => Dicho | { error: string } | "espera", segundosAudio?: number) {
   const pedidos: PedidoVoz[] = [];
   const consultados: string[] = [];
   const motor: Motor = {
-    id: "locutor", nombre: "Locutor", kinds: ["voice"], falta: () => null,
+    id: "locutor", nombre: "Locutor", kinds: ["voice"], segundosAudio, falta: () => null,
     async start(p) { pedidos.push(p as PedidoVoz); return { externalId: `v${pedidos.length}` }; },
     async poll(id, p): Promise<EstadoMotor> {
       consultados.push(id);
@@ -206,6 +206,25 @@ describe("narración completa", () => {
     const { r, pedidos } = await narrar((p) => (p.prompt.includes("\n") ? { tramos: [1.2, -0.5, 1, -0.5, 1, -0.5, 1.5] } : { tramos: [1.5] }));
     expect(r.modo).toBe("partes");
     expect(pedidos.map((p) => p.prompt).slice(1).sort()).toEqual(partes.map((p) => p.texto).sort());
+  });
+
+  it("si el motor no llega a decirla entera, pide cada parte desde el principio, y eso es lo que se estima", async () => {
+    const s = await appDePrueba(env);
+    const { pedidos } = locutor(s.ctx, () => ({ tramos: [1.5] }), 7);
+    const id = s.ctx.services.audio.encolarNarracion({ ...base, partes });
+    expect(s.ctx.services.costos.prever([s.ctx.queue.get(id)!])).toMatchObject([{ minimo: 3, maximo: 3 }]);
+    s.start();
+    expect((await uno<ResultadoNarracion>(s.ctx)).modo).toBe("partes");
+    expect(pedidos.map((p) => p.prompt).sort()).toEqual(partes.map((p) => p.texto).sort());
+  });
+
+  it("si cabe en lo que da el motor, sigue siendo un solo audio", async () => {
+    const s = await appDePrueba(env);
+    const { pedidos } = locutor(s.ctx, () => ({ tramos: [-0.5, 1.5, -0.9, 1, -0.2, 1, -0.9, 1.8, -0.5] }), 15);
+    s.ctx.services.audio.encolarNarracion({ ...base, partes });
+    s.start();
+    expect((await uno<ResultadoNarracion>(s.ctx)).modo).toBe("unica");
+    expect(pedidos).toHaveLength(1);
   });
 
   it("corta en la pausa entre las dos escenas, no en otra más larga que esté cerca", async () => {
