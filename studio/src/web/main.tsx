@@ -13,7 +13,7 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>
       <header className="top">
-        <strong>Jimmy Studio</strong>
+        <strong>Adora AI</strong>
         <nav aria-label="Principal">
           {paginas.filter((p) => p.label).map((p) => <NavLink key={p.path} to={p.path} end={p.path === "/"}>{p.label}</NavLink>)}
         </nav>
