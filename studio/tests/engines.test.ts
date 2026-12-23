@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { ErrorDefinitivo, type Almacen } from "../src/server/contracts.ts";
+import { Detencion, ErrorDefinitivo, type Almacen } from "../src/server/contracts.ts";
 import { ejemploDeEsquema } from "../src/server/engines/mock/esquema.ts";
 import { crearMotorMock } from "../src/server/engines/mock/motor.ts";
 import { registrarRespuestaMock } from "../src/server/engines/mock/respuestas.ts";
@@ -122,8 +122,45 @@ describe("run", () => {
     const g = motorGuiado("g");
     g.poll.mockRejectedValueOnce(new Error("red")).mockResolvedValueOnce({ status: "done", result: { key: "a.png" } });
     expect(await sinMotor({ MOTOR: "g" }, g).run(PEDIDOS.image)).toEqual({ key: "a.png", motor: "g" });
+  });
+
+  it("una caída larga no pierde el pedido antes del límite, y el error la menciona", async () => {
+    const g = motorGuiado("g");
+    for (let i = 0; i < 12; i++) g.poll.mockRejectedValueOnce(new Error("red caída"));
+    g.poll.mockResolvedValueOnce({ status: "done", result: { key: "a.png" } });
+    expect((await sinMotor({ MOTOR: "g" }, g).run(PEDIDOS.image)).key).toBe("a.png");
     g.poll.mockRejectedValue(new Error("red caída"));
-    await expect(sinMotor({ MOTOR: "g" }, g).run(PEDIDOS.image)).rejects.toThrow("red caída");
+    await expect(sinMotor({ MOTOR: "g", ENGINE_TIMEOUT_MS: "60" }, g).run(PEDIDOS.image)).rejects.toThrow(/no respondió.*red caída/);
+    g.poll.mockClear().mockRejectedValue(new ErrorDefinitivo("clave no válida"));
+    await expect(sinMotor({ MOTOR: "g" }, g).run(PEDIDOS.image)).rejects.toThrow("clave no válida");
+    expect(g.poll).toHaveBeenCalledOnce();
+  });
+
+  it("el límite cuenta desde que el pedido salió", async () => {
+    const g = motorGuiado("g", { start: () => new Promise((ok) => setTimeout(() => ok({ externalId: "g-1" }), 150)) });
+    g.poll.mockResolvedValueOnce({ status: "running" }).mockResolvedValue({ status: "done", result: { key: "a.png" } });
+    expect((await sinMotor({ MOTOR: "g", ENGINE_TIMEOUT_MS: "100" }, g).run(PEDIDOS.image)).key).toBe("a.png");
+  });
+
+  it("si un pedido retomado también agota el tiempo, lo olvida", async () => {
+    const g = motorGuiado("g");
+    const m = sinMotor({ MOTOR: "g", ENGINE_TIMEOUT_MS: "40" }, g);
+    let id = "";
+    const intento = () => m.run(PEDIDOS.image, { resumeId: id, onStart: (x) => { id = x; } }).catch((e) => e.message);
+    const vistos: string[] = [];
+    for (let i = 0; i < 3; i++) { expect(await intento()).toMatch(/no respondió/); vistos.push(id); }
+    expect(vistos).toEqual(["g-1", "", "g-1"]);
+    expect(g.start).toHaveBeenCalledTimes(2);
+  });
+
+  it("al apagar guarda el id de un pedido que se estaba enviando", async () => {
+    const g = motorGuiado("g", { start: () => new Promise((ok) => setTimeout(() => ok({ externalId: "tarde" }), 60)) });
+    const corte = new AbortController();
+    const onStart = vi.fn();
+    setTimeout(() => corte.abort(new Detencion("fin")), 10);
+    await expect(sinMotor({ MOTOR: "g" }, g).run(PEDIDOS.image, { signal: corte.signal, onStart })).rejects.toThrow(Detencion);
+    expect(onStart).toHaveBeenCalledExactlyOnceWith("tarde");
+    expect(g.cancel).not.toHaveBeenCalled();
   });
 
   it("si el pedido retomado ya había fallado, inicia uno nuevo", async () => {

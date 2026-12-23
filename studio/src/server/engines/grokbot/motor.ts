@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { Motor, PedidoMotor, TipoMotor } from "../../../shared/engine.ts";
 import { ErrorDefinitivo, type Almacen, type Config } from "../../contracts.ts";
 import type { Limites } from "../../jobs/limites.ts";
+import { enviarAviso } from "./aviso.ts";
 import { firmar } from "./firma.ts";
 import { leerError, leerMedia, leerTexto } from "./resultado.ts";
 
@@ -41,9 +42,10 @@ interface Dependencias {
   /** Se piden al usarlos porque los asignan otros módulos. */
   almacen(): Almacen;
   limites(): Limites;
+  esperaWebhookMs?: number;
 }
 
-export function crearMotorGrokBot({ env, almacen, limites }: Dependencias): Motor {
+export function crearMotorGrokBot({ env, almacen, limites, esperaWebhookMs = ESPERA_WEBHOOK_MS }: Dependencias): Motor {
   function falta(): string | null {
     const url = env.GROK_BOT_WEBHOOK_URL?.trim();
     if (url && !/^https?:$/.test(URL.parse(url)?.protocol ?? "")) return "GROK_BOT_WEBHOOK_URL no es una dirección web válida";
@@ -60,25 +62,6 @@ export function crearMotorGrokBot({ env, almacen, limites }: Dependencias): Moto
       if (!info) throw new ErrorDefinitivo(`No existe el archivo de entrada ${key}.`);
       return { role, label, url: await almacen().presignGet(key), content_type: info.contentType };
     }));
-  }
-
-  async function avisar(cuerpo: string) {
-    let res: Response;
-    try {
-      res = await fetch(env.GROK_BOT_WEBHOOK_URL!.trim(), {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Signature": firmar(env.GROK_BOT_SIGNING_SECRET!, cuerpo) },
-        body: cuerpo,
-        signal: AbortSignal.timeout(ESPERA_WEBHOOK_MS),
-      });
-    } catch (e) {
-      // Sin la causa original: puede incluir la dirección del webhook.
-      throw new Error((e as Error).name === "TimeoutError"
-        ? `Grok Bot no recibió el pedido en ${ESPERA_WEBHOOK_MS / 1000} segundos.`
-        : "No se pudo conectar con Grok Bot.");
-    }
-    await res.body?.cancel();
-    if (!res.ok) throw new Error(`Grok Bot rechazó el pedido (HTTP ${res.status}).`);
   }
 
   return {
@@ -102,10 +85,11 @@ export function crearMotorGrokBot({ env, almacen, limites }: Dependencias): Moto
         s.presignPut(`${id}.meta.json`, "application/json"),
       ]);
       signal?.throwIfAborted();
-      await avisar(JSON.stringify({
+      const cuerpo = JSON.stringify({
         job_id: id, kind: pedido.kind, prompt: pedido.prompt, params: parametros(pedido),
         inputs, output, upload_url, error_url, meta_url, created_at: new Date().toISOString(),
-      }));
+      });
+      await enviarAviso(env.GROK_BOT_WEBHOOK_URL!.trim(), cuerpo, firmar(env.GROK_BOT_SIGNING_SECRET!, cuerpo), esperaWebhookMs, signal);
       return { externalId: id };
     },
 
@@ -114,7 +98,7 @@ export function crearMotorGrokBot({ env, almacen, limites }: Dependencias): Moto
       const s = almacen();
       const key = `${id}.${SALIDA[pedido.kind].extension}`;
       const [resultado, error] = await Promise.all([s.head(key), s.head(`${id}.error.json`)]);
-      if (resultado) return pedido.kind === "text" ? leerTexto(s, id, key, pedido) : leerMedia(s, id, key, pedido.kind);
+      if (resultado) return pedido.kind === "text" ? leerTexto(s, id, key) : leerMedia(s, id, key, pedido.kind);
       return error ? leerError(s, `${id}.error.json`) : { status: "running" };
     },
   };

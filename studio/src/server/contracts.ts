@@ -65,7 +65,9 @@ export class ErrorDefinitivo extends Error {}
 export interface OpcionesMotor {
   motor?: string; signal?: AbortSignal;
   /** Para continuar tras un reinicio sin generar otra vez. */
-  resumeId?: string; onStart?(externalId: string): void;
+  resumeId?: string;
+  /** Guarda el id para `resumeId`. Llega vacío cuando el pedido retomado ya no sirve y hay que olvidarlo. */
+  onStart?(externalId: string): void;
 }
 export interface Motores {
   register(motor: Motor): void;
