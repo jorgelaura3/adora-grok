@@ -163,7 +163,8 @@ describe("run", () => {
     // No se sabe si terminó: se conserva para no pagar otro.
     expect(onStart).not.toHaveBeenCalled();
 
-    const sinAnular = motorGuiado("g", { cancel: nunca });
+    const sinAnular = motorGuiado("g");
+    sinAnular.cancel.mockImplementation(nunca);
     await expect(m(sinAnular).run(PEDIDOS.image, { resumeId: "viejo", onStart })).rejects.toThrow(/no respondió/);
     expect(onStart).toHaveBeenCalledExactlyOnceWith("");
   }, 3000);
