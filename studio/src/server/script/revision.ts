@@ -1,23 +1,28 @@
 // Avisos sobre un guion: lo que no cabe, cifras que nadie dio y palabras prohibidas.
-import type { Brief, Guion } from "../../shared/schemas.ts";
+import type { Brief, Escena, Guion } from "../../shared/schemas.ts";
 import { restosDe } from "./limpieza.ts";
 import { palabras } from "./reparto.ts";
 
 export const PALABRAS_POR_SEGUNDO = 2.4;
+/** Cantando se dicen menos palabras: las vocales se alargan. */
+export const PALABRAS_CANTADAS_POR_SEGUNDO = 1.8;
+const ritmoDe = (tipo?: Escena["tipo"]) => (tipo === "cancion" ? PALABRAS_CANTADAS_POR_SEGUNDO : PALABRAS_POR_SEGUNDO);
 export const SEGUNDOS_POR_ESCENA = 4;
 export const SEGUNDOS_CIERRE = 5;
 const MINIMO_ESCENA = 3;
 
 /** Palabras que se piden a la IA; se avisa solo al pasar de `tope`. */
-export const presupuesto = (segundos: number) => Math.floor(segundos * PALABRAS_POR_SEGUNDO);
-const tope = (segundos: number) => Math.ceil(segundos * PALABRAS_POR_SEGUNDO);
+export const presupuesto = (segundos: number, tipo?: Escena["tipo"]) => Math.floor(segundos * ritmoDe(tipo));
+const tope = (segundos: number, tipo?: Escena["tipo"]) => Math.ceil(segundos * ritmoDe(tipo));
+const tipoDe = (g: Guion) => g.escenas.find((e) => e.tipo !== "mudo")?.tipo;
 
 /** Tiempos previstos según lo que tarda en decirse cada texto. */
 export function conTiempos(g: Guion): Guion {
   let t = 0;
+  const ritmo = ritmoDe(tipoDe(g));
   const tramo = (voz: string, minimo: number) => {
     const inicio = t;
-    t = Math.round((t + Math.max(minimo, palabras(voz).length / PALABRAS_POR_SEGUNDO)) * 10) / 10;
+    t = Math.round((t + Math.max(minimo, palabras(voz).length / ritmo)) * 10) / 10;
     return { inicio, fin: t };
   };
   const escenas = g.escenas.map((e) => ({ ...e, ...tramo(e.voz, MINIMO_ESCENA) }));
@@ -163,9 +168,10 @@ export interface OpcionesRevision {
 }
 
 export function avisosDeGuion(g: Guion, brief: Brief, { segundosPorEscena = SEGUNDOS_POR_ESCENA, fuentes, orden = true }: OpcionesRevision = {}): string[] {
+  const tipo = tipoDe(g);
   const cabe = (lugar: string, voz: string, segundos: number) => {
     const n = palabras(voz).length;
-    return n > tope(segundos) ? [`${lugar}: tiene ${n} palabras y en ${segundos} s caben unas ${presupuesto(segundos)}; durará más.`] : [];
+    return n > tope(segundos, tipo) ? [`${lugar}: tiene ${n} palabras y en ${segundos} s caben unas ${presupuesto(segundos, tipo)}; durará más.`] : [];
   };
   const { cierre: c, copy, escenas } = g;
   const hablantes = [...new Set(escenas.map((e) => e.hablante))];
