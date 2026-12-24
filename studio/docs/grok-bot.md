@@ -68,6 +68,7 @@ Con el webhook en `localhost` no hace falta R2: los archivos quedan en `studio/d
 | `Grok Bot rechazó el pedido (HTTP 401)` | El secreto no es el de la rutina, o la hora del equipo está mal |
 | `No se pudo conectar con Grok Bot` | La dirección del webhook y tu conexión |
 | `no respondió en 1200 segundos` | Mira la ejecución en Grok Bot. Si no subió nada, revisa que el prompt tenga tu `<ACCOUNT_ID>` y tu bucket |
+| `aceptó el pedido, pero no respondió en 6 minutos` | Algunas ejecuciones no entregan nada. El estudio ya lo pidió dos veces por intento; mira el motivo en el historial de la rutina y pulsa «Reintentar» |
 | `unsupported: …` | El bot no sabe hacer ese tipo. No se reintenta: usa otro motor para eso |
 | `refused: …` | El bot rechazó el contenido. No se reintenta: cambia el texto o las fotos |
 | `No se pudo ejecutar ffprobe` | Instala FFmpeg en el equipo del estudio |

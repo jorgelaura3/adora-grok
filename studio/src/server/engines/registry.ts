@@ -104,6 +104,7 @@ export function crearMotores(config: Pick<Config, "env">): Motores {
 
     let id = opts.resumeId;
     let retomado = !!id;
+    let repetido = false;
     try {
       if (id) contar(); else id = await iniciar();
       let espera = intervalo;
@@ -121,7 +122,10 @@ export function crearMotores(config: Pick<Config, "env">): Motores {
         if (estado.status === "done") return { ...estado.result, motor: motor.id };
         if (estado.status === "failed") {
           if (estado.retryable === false && !(retomado && estado.anulado)) throw new ErrorDefinitivo(`${motor.nombre}: ${estado.error}`);
-          if (!retomado) throw new Error(`${motor.nombre}: ${estado.error}`);
+          // Un pedido perdido se repite una vez aquí mismo: no todos los que piden tienen reintentos propios.
+          const repetir = !!estado.perdido && !repetido;
+          if (!retomado && !repetir) throw new Error(`${motor.nombre}: ${estado.error}`);
+          repetido ||= !retomado;
           // El pedido guardado ya había fallado o se había anulado: seguir consultándolo no serviría, se pide de nuevo.
           retomado = false;
           espera = intervalo;

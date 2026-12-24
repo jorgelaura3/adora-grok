@@ -182,6 +182,19 @@ describe("aviso al webhook", () => {
     expect(m.mensajes).toHaveLength(0);
   });
 
+  it("da por perdido un pedido aceptado que no entrega nada, pero usa lo que llegue tarde", async () => {
+    const m = await conWebhook();
+    const motor = crearMotorGrokBot({ env: m.config.env, almacen: () => m.almacen, limites: () => m.services.limites, esperaRespuestaMs: 60 });
+    const { externalId: id } = await motor.start(PEDIDOS.text);
+    expect(await motor.poll(id, PEDIDOS.text)).toEqual({ status: "running" });
+    await new Promise((ok) => setTimeout(ok, 80));
+    expect(await motor.poll(id, PEDIDOS.text)).toMatchObject({ status: "failed", perdido: true });
+    // Tras un reinicio no se sabe cuándo salió: se le da la espera completa.
+    expect(await motor.poll(randomUUID(), PEDIDOS.text)).toEqual({ status: "running" });
+    await m.almacen.put(`${id}.json`, bytes({ titular: "Hola" }), "");
+    expect(await motor.poll(id, PEDIDOS.text)).toMatchObject({ status: "done" });
+  });
+
   it("respeta el tope por hora y no envía un pedido que ya nadie espera", async () => {
     const m = await conWebhook(200, { GROK_BOT_MAX_PER_HOUR: "2" });
     await m.motor.start(PEDIDOS.image);

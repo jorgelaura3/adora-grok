@@ -16,6 +16,8 @@ const SEGUNDOS_AUDIO = 15;
 /** El bot ve los primeros 4000 caracteres del mensaje, más o menos, y pierde el resto sin avisar. */
 const MAX_MENSAJE = 3500;
 const PEDIDO_ADJUNTO = 'The full job does not fit in this message. Download the input labelled "job": it is a JSON file with the real `prompt`, `params` and `inputs` of this job. Use those three exactly as if they were in this message, and download every url in its `inputs`.';
+/** Algunas ejecuciones aceptadas no entregan nada, ni un error. Lo más lento que respondió tardó 161 s. */
+const ESPERA_RESPUESTA_MS = 6 * 60_000;
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const VARIABLES_R2 = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET_NAME"];
 
@@ -48,9 +50,12 @@ interface Dependencias {
   almacen(): Almacen;
   limites(): Limites;
   esperaWebhookMs?: number;
+  esperaRespuestaMs?: number;
 }
 
-export function crearMotorGrokBot({ env, almacen, limites, esperaWebhookMs = ESPERA_WEBHOOK_MS }: Dependencias): Motor {
+export function crearMotorGrokBot({ env, almacen, limites, esperaWebhookMs = ESPERA_WEBHOOK_MS, esperaRespuestaMs = ESPERA_RESPUESTA_MS }: Dependencias): Motor {
+  /** Desde cuándo se espera cada pedido. Tras un reinicio se cuenta desde la primera consulta. */
+  const desde = new Map<string, number>();
   function falta(): string | null {
     const url = env.GROK_BOT_WEBHOOK_URL?.trim();
     if (url && !/^https?:$/.test(URL.parse(url)?.protocol ?? "")) return "GROK_BOT_WEBHOOK_URL no es una dirección web válida";
@@ -102,6 +107,7 @@ export function crearMotorGrokBot({ env, almacen, limites, esperaWebhookMs = ESP
         signal?.throwIfAborted();
       }
       await enviarAviso(env.GROK_BOT_WEBHOOK_URL!.trim(), cuerpo, firmar(env.GROK_BOT_SIGNING_SECRET!, cuerpo), esperaWebhookMs, signal);
+      desde.set(id, Date.now());
       return { externalId: id };
     },
 
@@ -111,7 +117,10 @@ export function crearMotorGrokBot({ env, almacen, limites, esperaWebhookMs = ESP
       const key = `${id}.${SALIDA[pedido.kind].extension}`;
       const [resultado, error] = await Promise.all([s.head(key), s.head(`${id}.error.json`)]);
       if (resultado) return pedido.kind === "text" ? leerTexto(s, id, key) : leerMedia(s, id, key, pedido.kind);
-      return error ? leerError(s, `${id}.error.json`) : { status: "running" };
+      if (error) return leerError(s, `${id}.error.json`);
+      if (!desde.has(id)) desde.set(id, Date.now());
+      if (Date.now() - desde.get(id)! < esperaRespuestaMs) return { status: "running" };
+      return { status: "failed", perdido: true, error: `aceptó el pedido, pero no respondió en ${Math.round(esperaRespuestaMs / 60_000)} minutos` };
     },
   };
 }
