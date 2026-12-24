@@ -13,6 +13,9 @@ const ESPERA_WEBHOOK_MS = 10_000;
 const MAX_POR_HORA = 200;
 /** La rutina saca la voz y la música del sonido de un video, y ese es el más largo que hace. */
 const SEGUNDOS_AUDIO = 15;
+/** El bot ve los primeros 4000 caracteres del mensaje, más o menos, y pierde el resto sin avisar. */
+const MAX_MENSAJE = 3500;
+const PEDIDO_ADJUNTO = 'The full job does not fit in this message. Download the input labelled "job": it is a JSON file with the real `prompt`, `params` and `inputs` of this job. Use those three exactly as if they were in this message, and download every url in its `inputs`.';
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const VARIABLES_R2 = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET_NAME"];
 
@@ -87,10 +90,17 @@ export function crearMotorGrokBot({ env, almacen, limites, esperaWebhookMs = ESP
         s.presignPut(`${id}.meta.json`, "application/json"),
       ]);
       signal?.throwIfAborted();
-      const cuerpo = JSON.stringify({
-        job_id: id, kind: pedido.kind, prompt: pedido.prompt, params: parametros(pedido),
-        inputs, output, upload_url, error_url, meta_url, created_at: new Date().toISOString(),
-      });
+      // Las direcciones de entrega van primero: si el mensaje se corta, el bot todavía puede responder.
+      const entrega = { job_id: id, kind: pedido.kind, output, upload_url, error_url, meta_url, created_at: new Date().toISOString() };
+      const contenido = { prompt: pedido.prompt, params: parametros(pedido), inputs };
+      let cuerpo = JSON.stringify({ ...entrega, ...contenido });
+      if (Buffer.byteLength(cuerpo) > MAX_MENSAJE) {
+        const key = `${id}.job.json`;
+        await s.put(key, new TextEncoder().encode(JSON.stringify(contenido)), "application/json");
+        const adjunto = { role: "media", label: "job", url: await s.presignGet(key), content_type: "application/json" };
+        cuerpo = JSON.stringify({ ...entrega, prompt: PEDIDO_ADJUNTO, params: {}, inputs: [adjunto] });
+        signal?.throwIfAborted();
+      }
       await enviarAviso(env.GROK_BOT_WEBHOOK_URL!.trim(), cuerpo, firmar(env.GROK_BOT_SIGNING_SECRET!, cuerpo), esperaWebhookMs, signal);
       return { externalId: id };
     },

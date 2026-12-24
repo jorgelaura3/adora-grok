@@ -37,6 +37,8 @@ Reject the delivery if the signature is missing, stale, or does not match. The r
 
 For `voice`, the text to speak is `params.speech.text`; without it, `prompt` is spoken. `params.speech.language` and `params.speech.voice` win over `params.language` and `params.voice`. Times in `words` are seconds.
 
+**Length.** The bot only sees about the first 4000 characters of a message (measured on 2026-12-23) and loses the rest without an error. So the delivery fields go first, and a job over 3500 bytes is sent in a file: `inputs` then has a single `media` input labelled `job`, a JSON with the real `prompt`, `params` and `inputs`.
+
 Replace `<ACCOUNT_ID>` in the prompt with the Cloudflare account ID that owns the bucket, and `grok-videos` if the bucket has another name.
 
 ---
@@ -102,6 +104,7 @@ You are a media-generation worker. A webhook just delivered one job. Do the foll
    - `first_frame`: the opening frame of the clip.
    - `style`: a reference for look, light and colour only. Do not copy its objects or text.
    - `media`: material to look at or listen to, for analysis.
+   - `media` with `label` "job": not material. It is a JSON file with the real `prompt`, `params` and `inputs` of this job, used when they do not fit in the message. Use them as if they were in the message, with the same checks and rules, and download each of its `inputs`.
 
 6. Make the file for the `kind`, using only the tools you already have. Do not use an API key, sign up for anything, or use a paid outside service.
 

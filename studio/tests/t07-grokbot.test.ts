@@ -97,6 +97,24 @@ describe("aviso al webhook", () => {
     });
   });
 
+  it("un pedido que no cabe en el mensaje viaja en un archivo, y el bot lo completa", async () => {
+    const m = await conWebhook();
+    await m.almacen.put("foto.jpg", bytes("x"), "image/jpeg");
+    const pedido: PedidoMotor = { ...PEDIDOS.text, prompt: "ñ".repeat(3000), inputs: [{ role: "product", key: "foto.jpg" }] };
+    const { externalId: id } = await m.motor.start(pedido);
+    const { raw, body } = m.mensajes[0]!;
+    expect(raw.length).toBeLessThan(3500);
+    // Si aun así se cortara, el bot ya tiene dónde entregar o avisar del error.
+    expect(raw.indexOf('"meta_url"')).toBeLessThan(raw.indexOf('"prompt"'));
+    expect(body.inputs).toEqual([{ role: "media", label: "job", url: await m.almacen.presignGet(`${id}.job.json`), content_type: "application/json" }]);
+    expect(JSON.parse(new TextDecoder().decode(await m.almacen.get(`${id}.job.json`)))).toEqual({
+      prompt: pedido.prompt, params: { json_schema: (pedido as { jsonSchema: unknown }).jsonSchema },
+      inputs: [{ role: "product", url: await m.almacen.presignGet("foto.jpg"), content_type: "image/jpeg" }],
+    });
+    const real = await conBot();
+    expect((await real.engines.run({ ...PEDIDOS.text, prompt: "x".repeat(6000) })).json).toBeTruthy();
+  });
+
   it("manda el acento de la voz aparte del texto que se lee", async () => {
     const m = await conWebhook();
     await m.motor.start({ kind: "voice", prompt: "Hola, Lima", language: "es-MX", voice: "mujer", style: "acento peruano" });

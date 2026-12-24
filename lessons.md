@@ -143,3 +143,9 @@ Empiezan en L36 porque se escribieron primero en otro repositorio; se conserva e
 - Root cause: the fake bot could speak for any length, so every test passed, and the fallback to one voice per scene only started after a complete audio file arrived.
 - Rule: when the real service shows a limit, put it in the engine and in its fake on the same day, and check it before spending.
 - Enforced by: `studio/tests/t10-audio.test.ts`, `studio/tests/t21-musical.test.ts`
+
+## L59 — The first real video hung on its script because the message was cut (#27)
+- Symptom: Grok Bot accepted the script job (HTTP 200), then delivered neither a result nor an error for 20 minutes. Short jobs worked.
+- Root cause: the bot sees about 4000 characters of a webhook message. The upload and error URLs came after a 6000-character prompt, so it had nowhere to answer. The limit is not documented, and the fake bot read messages of any length.
+- Rule: put the delivery fields first and send long content as a file. When a real service goes silent, probe it with a trivial job of the same size before touching the content.
+- Enforced by: `studio/tests/t07-grokbot.test.ts`, `MAX_VISIBLE_CHARS` in `scripts/fake-studio-bot.mjs`
