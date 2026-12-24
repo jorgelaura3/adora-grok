@@ -149,3 +149,9 @@ Empiezan en L36 porque se escribieron primero en otro repositorio; se conserva e
 - Root cause: the bot sees about 4000 characters of a webhook message. The upload and error URLs came after a 6000-character prompt, so it had nowhere to answer. The limit is not documented, and the fake bot read messages of any length.
 - Rule: put the delivery fields first and send long content as a file. When a real service goes silent, probe it with a trivial job of the same size before touching the content.
 - Enforced by: `studio/tests/t07-grokbot.test.ts`, `MAX_VISIBLE_CHARS` in `scripts/fake-studio-bot.mjs`
+
+## L60 — One silent job froze a whole video for an hour (#27)
+- Symptom: in the first real video, 4 of 19 accepted Grok Bot jobs never delivered a result or an error. One was a voice, so the video failed after 62 minutes with every image ready.
+- Root cause: a silent job was waited for 20 minutes, then resumed for another 20 before asking again. That protects paid engines, but Grok Bot answers in under 3 minutes or never.
+- Rule: set each engine's patience from measured times, and treat silence as a lost job: ask again at once, a limited number of times.
+- Enforced by: `studio/tests/engines.test.ts`, `studio/tests/t07-grokbot.test.ts`

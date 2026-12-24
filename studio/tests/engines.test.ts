@@ -235,6 +235,18 @@ describe("run", () => {
     expect(g.cancel).not.toHaveBeenCalled();
   });
 
+  it("un pedido perdido se repite una vez en el momento, y si se pierde otra vez falla", async () => {
+    const perdido = { status: "failed", error: "no respondió", perdido: true } as const;
+    const g = motorGuiado("g");
+    g.poll.mockResolvedValueOnce(perdido).mockResolvedValueOnce({ status: "done", result: { key: "b.png" } });
+    const m = sinMotor({ MOTOR: "g" }, g);
+    expect((await m.run(PEDIDOS.image)).key).toBe("b.png");
+    expect(g.start).toHaveBeenCalledTimes(2);
+    g.poll.mockResolvedValue(perdido);
+    await expect(m.run(PEDIDOS.image)).rejects.toThrow("no respondió");
+    expect(g.start).toHaveBeenCalledTimes(4);
+  });
+
   it("si el pedido retomado ya había fallado, inicia uno nuevo", async () => {
     const g = motorGuiado("g");
     g.poll.mockImplementation(async (id) => id === "viejo" ? { status: "failed", error: "x" } : { status: "done", result: { key: "b.png" } });

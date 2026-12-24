@@ -33,7 +33,7 @@ export interface ResultadoMotor {
 export type EstadoMotor =
   | { status: "running" }
   | { status: "done"; result: ResultadoMotor }
-  | { status: "failed"; error: string; /** false = repetir no sirve */ retryable?: boolean; /** Lo anuló la persona o el estudio: retomarlo es pedir otro. */ anulado?: true };
+  | { status: "failed"; error: string; /** false = repetir no sirve */ retryable?: boolean; /** Lo anuló la persona o el estudio: retomarlo es pedir otro. */ anulado?: true; /** El servicio lo aceptó y no dio señales: se pide otra vez. */ perdido?: true };
 
 export interface Motor {
   id: string;
