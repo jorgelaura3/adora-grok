@@ -51,4 +51,8 @@ export interface Motor {
   cancel?(externalId: string): Promise<void>;
   /** Costo estimado en USD, o null si no se conoce. Lanza ErrorDefinitivo si no admite el pedido. Sin este método, no cobra por pedido. */
   costo?(pedido: PedidoMotor): number | null;
+  /** Solo en un motor que reparte su trabajo: quién hace y cobra ese pedido. */
+  quien?(pedido: PedidoMotor): { id: string; nombre: string };
+  /** Solo en un motor que reparte su trabajo: él mismo, con el nombre, los topes y lo que falta para ese tipo. */
+  para?(kind: TipoMotor): Motor;
 }
