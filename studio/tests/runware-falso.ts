@@ -47,6 +47,8 @@ export async function falsoRunware(respuestas: Partial<Record<Paso, Respuesta | 
     if (paso === "crear") {
       const esquema = (esquemas as Record<string, any>)[tarea.model];
       const mal = esquema ? incumple(esquema, tarea) : [`modelo desconocido ${tarea.model}`];
+      // El servicio real lo exige aunque su esquema publicado no lo diga.
+      if (tarea.outputFormat === "JSON" && tarea.jsonSchema?.strict !== false) mal.push("Missing required parameter: 'jsonSchema'");
       if (mal.length) return responder(res, { status: 400, json: fallo("invalidParameter", mal.join("; "), { taskUUID: id }) });
       if (hechas.has(id)) return responder(res, { status: 400, json: fallo("conflictTaskUUID", "Task UUID already in use", { taskUUID: id }) });
       hechas.set(id, tarea);

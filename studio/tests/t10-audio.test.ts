@@ -12,6 +12,8 @@ import { contradice } from "../src/server/audio/fidelidad.ts";
 import type { Ctx } from "../src/server/contracts.ts";
 import type { EstadoMotor, Motor, PedidoVoz } from "../src/shared/engine.ts";
 import type { Palabra } from "../src/shared/schemas.ts";
+import { cortesPorSilencio } from "../src/server/audio/cortes.ts";
+import type { Onda } from "../src/server/audio/sonido.ts";
 import { appDePrueba } from "./helpers.ts";
 
 const correr = promisify(execFile);
@@ -202,8 +204,27 @@ describe("narración completa", () => {
     [1.7, 2.4, 2].forEach((d, i) => expect(r.partes[i]!.seconds).toBeCloseTo(d, 1));
   });
 
+  it("si una escena tiene su propia pausa larga, corta donde el ritmo encaja", () => {
+    // Medido en una narración real de Gemini 3.8 Flash TTS: la pausa tras «bolivianos.» dura casi lo mismo que las que separan escenas.
+    const textos = ["¿Sales con frío y tu mate se enfría antes de llegar?", "Con SUMAQ, pones tus hierbas y agua caliente en casa.", "La infusión se hace sola mientras caminas.",
+      "Su doble pared de acero mantiene el calor doce horas, y la tapa no derrama.", "Llévatelo a ciento ochenta y nueve bolivianos. Escríbenos por WhatsApp."];
+    const casos: [habla: number, fin: number, silencios: [number, number][], cortes: number[]][] = [
+      [0.2, 16.6, [[2.56, 3.08], [3.71, 3.81], [5.87, 6.32], [7.89, 8.4], [11.06, 11.28], [12.2, 12.8], [14.92, 15.39]], [2.82, 6.1, 8.15, 12.5]],
+      // La coma de la cuarta escena también encaja por ritmo, pero su pausa es mucho más corta.
+      [0.1, 18.4, [[1.26, 1.39], [3.21, 4.05], [4.58, 4.87], [6.6, 7.14], [9.25, 9.72], [12.44, 12.82], [13.86, 14.73], [17, 17.32]], [3.63, 6.87, 9.49, 14.3]],
+      // Un chasquido parte en dos la pausa que sigue a la tercera.
+      [0.22, 17.7, [[3.21, 3.8], [4.68, 4.88], [6.88, 7.32], [9.3, 9.5], [9.6, 9.74], [11.73, 11.85], [12.69, 12.97], [14.09, 14.6], [16.25, 16.64]], [3.51, 7.1, 9.52, 14.35]],
+    ];
+    for (const [inicio, fin, silencios, cortes] of casos) {
+      const r = cortesPorSilencio(textos, { duracion: fin + 0.1, habla: { inicio, fin }, silencios: silencios.map(([a, b]) => ({ inicio: a, fin: b })) } as Onda);
+      expect(r).toHaveLength(4);
+      cortes.forEach((t, i) => expect(r![i]).toBeCloseTo(t, 1));
+    }
+  });
+
+  // El trozo corto puede ser el final de la primera parte o el principio de la segunda.
   it("con pausas ambiguas pide una voz por parte", async () => {
-    const { r, pedidos } = await narrar((p) => (p.prompt.includes("\n") ? { tramos: [1.2, -0.5, 1, -0.5, 1, -0.5, 1.5] } : { tramos: [1.5] }));
+    const { r, pedidos } = await narrar((p) => (p.prompt.includes("\n") ? { tramos: [1.5, -0.5, 0.3, -0.5, 1.9, -0.5, 1.5] } : { tramos: [1.5] }));
     expect(r.modo).toBe("partes");
     expect(pedidos.map((p) => p.prompt).slice(1).sort()).toEqual(partes.map((p) => p.texto).sort());
   });

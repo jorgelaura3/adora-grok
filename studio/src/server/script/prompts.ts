@@ -42,7 +42,10 @@ const reglasDeImagen = (marca: string, estilo: string) => `# Cómo escribir \`qu
 - Sin texto en pantalla, letreros, subtítulos, interfaces ni logotipos.
 - Nombra siempre el producto igual: «${marca}» seguido de qué objeto es, su forma y color. Elige esa descripción una vez y repítela con las mismas palabras. Si hay fotos adjuntas, descríbelo tal como se ve en ellas. Si es un servicio, muestra a la persona usándolo.
 - No cambies su forma, tamaño ni piezas, y no agregues objetos que nadie mencionó.
-- Si un personaje aparece en varias escenas, repite su edad aproximada, pelo y ropa.${estilo && `
+- Muestra un solo ejemplar del producto en cada escena. Si está de pie sobre una superficie, nadie más lo sostiene ni lo toca.
+- La marca impresa se ve entera y de frente, o no se ve. Si la escena corta el producto para enseñar su interior, descríbelo por la cara que no lleva marca ni letras.
+- Si un personaje aparece en varias escenas, descríbelo en todas con las mismas palabras: quién es, edad aproximada, pelo y ropa. También si es un muñeco o un dibujo.
+- En las escenas del problema, si todavía no se presenta el producto, no lo nombres en \`queSeVe\`.${estilo && `
 - Estilo de todo el video: ${estilo}. No hace falta repetirlo en cada escena, pero no lo contradigas.`}`;
 
 const QUIEN_HABLA: Record<Escena["tipo"], string> = {

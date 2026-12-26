@@ -32,7 +32,7 @@ export function crearApi(url: string, clave: () => string) {
 export function errorDeCuenta({ status, errors }: Respuesta): string | undefined {
   const codigo = errors[0]?.code ?? "";
   // Un pedido rechazado o fallido puede llegar con cualquier código HTTP.
-  if (/^(rejected|failed|timedOut|unavailable)/.test(codigo)) return;
+  if (/^(rejected|sensitive|invalidProvider|failed|timedOut|unavailable)/.test(codigo)) return;
   if (status === 401 || /apikey/i.test(codigo)) return "Runware no aceptó la clave. Revisa RUNWARE_API_KEY.";
   if (status === 402 || /insufficient(credit|balance|fund)/i.test(codigo)) return "No hay saldo en Runware. Recarga la cuenta y vuelve a intentarlo.";
   if (status === 403) return "La clave de Runware no tiene permiso para este pedido. Debe tener el permiso «inference».";

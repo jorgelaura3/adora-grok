@@ -180,7 +180,9 @@ export function crearProductorPersonas(ctx: Ctx, variante?: VarianteFormato): Pr
           variante ? variante.detalle?.(p.proyecto) : DETALLE[datos.formato as FormatoPersonas]].filter(Boolean).join(". "),
         producto: { nombre: brief.marca, descripcion: [brief.queVende, brief.comoFunciona].filter(Boolean).join("\n"), fotos: brief.fotosProducto },
       };
-      const escenas = plan.visuales.map(({ quien: _q, nombre: _n, ...v }): EscenaVisual => {
+      const escenas = plan.visuales.map(({ quien: _q, nombre: _n, ...visual }): EscenaVisual => {
+        // Al contar el problema, la persona aún no tiene el producto: con sus fotos delante, el modelo lo pondría en la mesa.
+        const v = datos.formato === "ugc-con-producto" && visual.objetivo === "problema" ? { ...visual, nombraProducto: true } : visual;
         const h = hablaDe.get(v.numero);
         if (h) return {
           ...v, tono: `${vozDe(h.quien).prompt} Español ${habla}. Es siempre la misma voz, propia de su edad y aspecto.`,

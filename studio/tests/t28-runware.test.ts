@@ -179,10 +179,14 @@ describe("errores", () => {
   });
 
   it("un contenido rechazado no se repite; un tropiezo del proveedor sí se puede", async () => {
-    const { motores, rw } = await preparar({ consultar: { status: 403, json: fallo("rejectedContent", "Policy") } });
-    const e = await error(motores.run(PEDIDOS.image));
-    expect(e).toBeInstanceOf(ErrorDefinitivo);
-    expect(e.message).toMatch(/refused: Policy/);
+    const { motores, rw } = await preparar();
+    // El último es el que da Seedance cuando no acepta una cara.
+    for (const codigo of ["rejectedContent", "sensitiveContentDetected", "invalidProviderContent"]) {
+      rw.respuestas.consultar = { status: 403, json: fallo(codigo, "Policy") };
+      const e = await error(motores.run(PEDIDOS.image));
+      expect(e, codigo).toBeInstanceOf(ErrorDefinitivo);
+      expect(e.message).toMatch(/refused: Policy/);
+    }
     rw.respuestas.consultar = { status: 500, json: fallo("unavailableProvider", "Down", { retryable: true }) };
     expect(await error(motores.run(PEDIDOS.image))).not.toBeInstanceOf(ErrorDefinitivo);
   });

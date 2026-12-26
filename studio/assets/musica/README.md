@@ -8,4 +8,7 @@ Copia aquí los archivos MP3, WAV o M4A que quieras ofrecer como fondo. Aparecen
 - Mejor sin voz cantada y de 30 segundos o más. Si es más corta que el video, se repite.
 - El volumen se ajusta solo para que la voz se entienda.
 
-La carpeta viene vacía a propósito. Sin música, los videos se crean igual.
+Los videos rápidos usan la primera por orden alfabético. Sin música, se crean igual. Para usar otra carpeta, define `MUSICA_DIR`.
+
+## Las que vienen incluidas
+`animada`, `calida` y `moderna` son instrumentales de 60 s creadas para este proyecto con ACE-Step 1.5 en Runware el 26-12-2026. No copian ninguna canción.

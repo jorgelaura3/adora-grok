@@ -207,6 +207,10 @@ it("los ocho formatos salen completos, con las personas en cada escena y cada l�
     if (/Caso (ugc|pantalla|moda|voz)/.test(p.prompt)) expect(suyas).toEqual(refs[0]);
     if (p.prompt.includes("Caso sketch")) expect(suyas).toEqual([...refs[0]!, ...refs[1]!]);
   }
+  // Mientras cuenta el problema todavía no tiene el producto: esa escena va sin sus fotos.
+  const conFoto = s.de("image").filter((p) => p.prompt.includes("Caso ugc-con-producto"))
+    .map((p) => [p.prompt.match(/escena (\d)/)![1], !!p.inputs?.some((e) => e.role === "product")]);
+  expect(Object.fromEntries(conFoto)).toMatchObject({ 1: true, 2: false, 3: true });
   for (const p of s.de("video").filter((x) => x.speech)) {
     expect(p.speech!.language).toBe("es-MX");
     expect(p.prompt).toContain("Español peruano");
