@@ -184,10 +184,10 @@ describe("aviso al webhook", () => {
 
   it("da por perdido un pedido aceptado que no entrega nada, pero usa lo que llegue tarde", async () => {
     const m = await conWebhook();
-    const motor = crearMotorGrokBot({ env: m.config.env, almacen: () => m.almacen, limites: () => m.services.limites, esperaRespuestaMs: 60 });
+    const motor = crearMotorGrokBot({ env: m.config.env, almacen: () => m.almacen, limites: () => m.services.limites, esperaRespuestaMs: 1000 });
     const { externalId: id } = await motor.start(PEDIDOS.text);
     expect(await motor.poll(id, PEDIDOS.text)).toEqual({ status: "running" });
-    await new Promise((ok) => setTimeout(ok, 80));
+    await new Promise((ok) => setTimeout(ok, 1050));
     expect(await motor.poll(id, PEDIDOS.text)).toMatchObject({ status: "failed", perdido: true });
     // Tras un reinicio no se sabe cuándo salió: se le da la espera completa.
     expect(await motor.poll(randomUUID(), PEDIDOS.text)).toEqual({ status: "running" });

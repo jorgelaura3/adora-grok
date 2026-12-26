@@ -1,0 +1,17 @@
+.modelos-titulo { font-size: 1.2rem; }
+.modelos-aviso { min-height: 1.5em; margin: 8px 0 0; color: var(--accent); }
+.panel.modelos-falta { border-color: var(--danger); margin: 8px 0; }
+.modelos-tabla { width: 100%; border-collapse: collapse; }
+.modelos-tabla th { text-align: left; font-weight: 550; }
+.modelos-tabla thead th { color: var(--muted); font-size: .9rem; }
+.modelos-tabla :is(th, td) { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.modelos-tabla .modelos-grupo th { padding-top: 22px; font-weight: 700; }
+.modelos-tabla small { color: var(--accent); white-space: nowrap; }
+.modelos-tabla td:last-child { font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) {
+  .modelos-tabla thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .modelos-tabla tr { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .modelos-tabla :is(th, td), .modelos-tabla .modelos-grupo th { padding: 0; border: 0; }
+  .modelos-tabla .modelos-grupo { padding-top: 22px; }
+}
+.modelos-usos .panel { align-content: start; }

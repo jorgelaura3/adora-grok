@@ -6,6 +6,7 @@ import { COMPLETO, motorPorDefecto, SIMULADO } from "../engines/registry.ts";
 function motorDelId(id: unknown): string | undefined {
   if (typeof id !== "string") return;
   if (/^fal-|#/.test(id)) return "fal";
+  if (id.startsWith("runware-")) return "runware";
   if (id.startsWith("mock-")) return SIMULADO;
   return /^[a-z0-9]{20,64}(\.\w+)?$/i.test(id) ? "replicate" : undefined;
 }

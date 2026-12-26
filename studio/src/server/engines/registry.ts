@@ -54,10 +54,11 @@ export function crearMotores(config: Pick<Config, "env">): Motores {
     const cual = pedido ? "El motor" : "El motor por defecto";
     if (!elegido) throw new ErrorDefinitivo(`${cual} «${id}» no existe. Disponibles: ${[...motores.keys()].join(", ") || "ninguno"}.`);
     const porDefecto = motores.get(motorPorDefecto(env));
-    const motor = [elegido, porDefecto?.id === SIMULADO ? undefined : porDefecto, motores.get(COMPLETO)].find((m) => m?.kinds.includes(kind));
-    if (!motor) throw new ErrorDefinitivo(`${cual} ${elegido.nombre} no genera ${NOMBRE_TIPO[kind]}. Elige otro motor.`);
+    const hallado = [elegido, porDefecto?.id === SIMULADO ? undefined : porDefecto, motores.get(COMPLETO)].find((m) => m?.kinds.includes(kind));
+    if (!hallado) throw new ErrorDefinitivo(`${cual} ${elegido.nombre} no genera ${NOMBRE_TIPO[kind]}. Elige otro motor.`);
+    const motor = hallado.para?.(kind) ?? hallado;
     const falta = motor.falta();
-    if (falta !== null && motor !== elegido) throw new ErrorDefinitivo(`${elegido.nombre} no genera ${NOMBRE_TIPO[kind]} y ${motor.nombre}, que lo haría, no está listo: ${falta}`);
+    if (falta !== null && hallado !== elegido) throw new ErrorDefinitivo(`${elegido.nombre} no genera ${NOMBRE_TIPO[kind]} y ${motor.nombre}, que lo haría, no está listo: ${falta}`);
     if (falta !== null) throw new ErrorDefinitivo(`${cual} ${motor.nombre} no está listo: ${falta}`);
     return motor;
   };
