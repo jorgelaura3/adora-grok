@@ -155,3 +155,9 @@ Empiezan en L36 porque se escribieron primero en otro repositorio; se conserva e
 - Root cause: a silent job was waited for 20 minutes, then resumed for another 20 before asking again. That protects paid engines, but Grok Bot answers in under 3 minutes or never.
 - Rule: set each engine's patience from measured times, and treat silence as a lost job: ask again at once, a limited number of times.
 - Enforced by: `studio/tests/engines.test.ts`, `studio/tests/t07-grokbot.test.ts`
+
+## L61 — A 60 ms margin made a test fail only on a busy machine (#62)
+- Symptom: a Grok Bot test failed when the whole suite ran in parallel with the browser tests, and passed alone.
+- Root cause: the test gave a job 60 ms before it counted as lost, and expected the first check to happen earlier. A busy machine took longer.
+- Rule: a test that waits for a deadline needs at least one second between "not yet" and "already", or a fake clock.
+- Enforced by: `studio/tests/t07-grokbot.test.ts`

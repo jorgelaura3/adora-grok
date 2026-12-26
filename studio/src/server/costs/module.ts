@@ -42,7 +42,7 @@ export default {
       if (!grupo) return;
       let usd: number | null = null;
       try { usd = motor.costo?.(pedido) ?? null; } catch { /* ya salió: se cuenta aunque no se sepa su precio */ }
-      q.anotar.run(motor.id, externo, grupo, pedido.kind, usd, new Date().toISOString());
+      q.anotar.run(motor.quien?.(pedido).id ?? motor.id, externo, grupo, pedido.kind, usd, new Date().toISOString());
     });
 
     ctx.services.costos = {
@@ -52,8 +52,9 @@ export default {
         for (const { motor: elegido, pedido, minimo, maximo } of previstos) {
           if (!maximo && !minimo) continue;
           const motor = ctx.engines.resolve(pedido.kind, elegido), precio = precioDe(motor, pedido);
-          const f = filas.get(motor.id) ?? { motor: motor.id, nombre: motor.nombre, pedidos: { minimo: 0, maximo: 0 }, usd: { minimo: 0, maximo: 0 } };
-          filas.set(motor.id, f);
+          const { id, nombre } = motor.quien?.(pedido) ?? motor;
+          const f = filas.get(id) ?? { motor: id, nombre, pedidos: { minimo: 0, maximo: 0 }, usd: { minimo: 0, maximo: 0 } };
+          filas.set(id, f);
           f.pedidos.minimo += minimo;
           f.pedidos.maximo += maximo;
           f.usd.minimo += minimo * precio;

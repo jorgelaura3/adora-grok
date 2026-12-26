@@ -2,7 +2,7 @@
 
 Crea videos verticales de marketing con IA. Escribes qué vendes y el estudio hace el guion, las imágenes, los clips, la voz, los subtítulos y el montaje.
 
-Grok Bot hace todo el trabajo de IA. fal.ai y Replicate son opcionales y de pago. No se usa la API de xAI.
+Runware hace el trabajo de IA con una sola clave, de pago por uso. En la página **Modelos** eliges qué modelo se usa y con qué proveedor; fal.ai, Replicate y Grok Bot quedan de respaldo. No se usa la API de xAI.
 
 ## Instalar
 
@@ -16,9 +16,13 @@ npm run build
 npm start
 ```
 
-Abre http://localhost:8790. Sin cambiar nada más usa el **motor simulado**: recorre todos los pasos sin gastar, con imágenes de colores y tonos en lugar de voces.
+Abre http://localhost:8790. Para probar sin gastar pon `MOTOR=mock` en `.env`: el **motor simulado** recorre todos los pasos con imágenes de colores y tonos en lugar de voces.
 
-## Conectar Grok Bot
+## Conectar Runware
+
+Pon tu clave en `RUNWARE_API_KEY`, deja `MOTOR=modelos` y reinicia el estudio. Los pasos, modelos y precios están en [docs/runware.md](docs/runware.md).
+
+## Conectar Grok Bot (respaldo)
 
 Sigue [docs/grok-bot.md](docs/grok-bot.md): reemplaza el prompt de la rutina, completa `.env` y reinicia el estudio.
 
@@ -89,4 +93,4 @@ npm run typecheck
 
 Fallos ya corregidos y cómo no repetirlos: [lessons.md](../lessons.md).
 
-Motores de pago: [fal.ai](docs/fal.md) y [Replicate](docs/replicate.md). Cómo funciona el original que se tomó como modelo: [docs/patio-creativo](../docs/patio-creativo/README.md).
+Motores de pago: [Runware](docs/runware.md), [fal.ai](docs/fal.md) y [Replicate](docs/replicate.md). Cómo funciona el original que se tomó como modelo: [docs/patio-creativo](../docs/patio-creativo/README.md).
