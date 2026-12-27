@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import type { Costo, Uso } from "../../server/costs/tipos.ts";
 import { api } from "../api.ts";
-import { contarPiezas, dolares, pedidosDe, veces } from "./costo.ts";
+import { contarPiezas, dolares, enumerar, pedidosDe, veces } from "./costo.ts";
 import "./engines.css";
 
 const Fila = ({ nombre, principal, detalle }: { nombre: string; principal: string; detalle?: string }) => (
@@ -62,10 +62,12 @@ export function UsoMotores({ grupo, motor, refrescar }: PropsUsoMotores) {
     return () => corte.abort();
   }, [grupo, refrescar]);
   if (!uso || (!motor && !uso.motores.length)) return null;
+  // El que reparte no trabaja él: se nombra a quienes lo hicieron.
+  const hechoCon = motor?.id === "modelos" ? enumerar(uso.motores.map((m) => m.nombre)) : motor?.nombre;
   return (
     <section className="panel motor-costo" aria-labelledby={id}>
       <h3 id={id}>Motor y gasto</h3>
-      {motor && <p>Hecho con {motor.nombre}.</p>}
+      {hechoCon && <p>Hecho con {hechoCon}.</p>}
       {uso.motores.length ? (
         <>
           <dl>

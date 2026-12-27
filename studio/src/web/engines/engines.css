@@ -15,6 +15,8 @@
 .motor-opcion.motor-opcion[data-apagado] { cursor: not-allowed; border-style: dashed; }
 .motor-opcion[data-apagado] strong { color: var(--muted); }
 .motor-opcion.motor-opcion .motor-motivo { color: var(--text); }
+.motor-grupo summary { cursor: pointer; color: var(--muted); padding: 4px 0; width: fit-content; }
+.motor-otros { display: grid; gap: 10px; margin-top: 8px; }
 
 .motor-costo h3 { font-size: 1.05rem; margin: 0; }
 .motor-costo h3 small { font-weight: 400; }
