@@ -26,6 +26,8 @@ const ENVIOS = 3;
 const ESPERA_CUPO_MAX_SEG = 60;
 /** Consultas seguidas en las que falta el pedido o su archivo antes de darlo por perdido. */
 const MAX_AUSENCIAS = 5;
+/** Lo rechazó un filtro de contenido, de Runware o de quien hizo el modelo: repetirlo no sirve. */
+const RECHAZO = /^(rejectedContent|sensitiveContentDetected|invalidProviderContent)$/;
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const SALIDA = { image: ["imageURL", "png"], video: ["videoURL", "mp4"], voice: ["audioURL", "wav"], music: ["audioURL", "mp3"] } as const;
 
@@ -111,7 +113,7 @@ export function crearMotorRunware({ env, db, almacen, url = API, esperas = {} }:
       sql.borrar.run(id);
       const cuenta = errorDeCuenta(r);
       if (cuenta) throw esDeCupo(r) ? new Error(cuenta) : new ErrorDefinitivo(cuenta);
-      throw new ErrorDefinitivo(`Runware: ${codigo === "rejectedContent" ? "refused: " : ""}${explicar(r.errors[0], r.status)}`);
+      throw new ErrorDefinitivo(`Runware: ${RECHAZO.test(codigo) ? "refused: " : ""}${explicar(r.errors[0], r.status)}`);
     }
   }
 
@@ -159,7 +161,7 @@ export function crearMotorRunware({ env, db, almacen, url = API, esperas = {} }:
       if (r.status >= 500) throw new Error(`Runware tiene un problema temporal (HTTP ${r.status}).`);
       return ausente(id, `Runware no encuentra el pedido ${id}. Comprueba que RUNWARE_API_KEY sea de la misma cuenta antes de volver a intentarlo.`);
     }
-    if (codigo === "rejectedContent") return fallo(`refused: ${explicar(e, r.status)}`);
+    if (RECHAZO.test(codigo)) return fallo(`refused: ${explicar(e, r.status)}`);
     return fallo(explicar(e, r.status), e.retryable ?? /timeout|timedOut|provider|unavailable|overload|failed/i.test(codigo));
   }
   const esEstado = (r: Record<string, unknown> | EstadoMotor): r is EstadoMotor => r.status === "failed";

@@ -83,7 +83,9 @@ export function crearTarea(m: Modelo, pedido: PedidoMotor, adjuntos: Adjunto[]):
     return {
       taskType: "textInference", ...comun, outputFormat: "JSON", settings: { maxTokens: 16_384, thinkingLevel: "low" },
       ...(adjuntos.length && { inputs }),
-      // El esquema va en el texto: los proveedores solo admiten una parte de JSON Schema, y quien pide revisa la respuesta.
+      // Obligatorio con salida JSON. Sin `strict: false` Runware exige el modo estricto, que no admite nuestros esquemas y devuelve un JSON roto.
+      jsonSchema: { name: "respuesta", strict: false, schema: pedido.jsonSchema },
+      // También va en el texto: sin modo estricto el esquema solo orienta, y quien pide revisa la respuesta.
       messages: [{ role: "user", content: conTope([
         prompt, guia.length && `Archivos adjuntos: ${guia.join("; ")}.`,
         `Responde solo con un JSON que cumpla este esquema, sin explicaciones:\n${JSON.stringify(pedido.jsonSchema)}`,
@@ -127,8 +129,8 @@ export function crearTarea(m: Modelo, pedido: PedidoMotor, adjuntos: Adjunto[]):
   };
 }
 
-/** Lo que ocupa un guion típico: el texto que se pide no dice cuánto se responderá. */
-const TOKENS_TEXTO = { entrada: 3000, salida: 2500 };
+/** Lo que ocupa un guion típico: el texto que se pide no dice cuánto se responderá. Los reales costaron entre 0,04 y 0,05 USD con Gemini 3.5 Flash, que cobra también lo que piensa. */
+const TOKENS_TEXTO = { entrada: 3000, salida: 5000 };
 /** Una narración típica, para cuando se pregunta el precio sin tener aún el texto. */
 const CARACTERES_VOZ = 300;
 export function costoDe(m: Modelo, pedido: PedidoMotor): number {

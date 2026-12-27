@@ -1,0 +1,90 @@
+---
+name: aprendizajes
+description: Lo aprendido en Adora AI (el estudio de videos con IA de este repo) - correcciones de la persona dueña, cómo se comportan de verdad Runware, Grok Bot, Replicate y fal.ai, y cómo probar sin gastar de más. Úsalo antes de tocar `studio/`, un motor, un modelo, un costo o una prueba real, y actualízalo cada vez que descubras algo o te corrijan.
+---
+
+# Aprendizajes de Adora AI
+
+## Cómo mantenerlo
+- **Descubres algo** que no dice el código ni la documentación oficial: agrégalo aquí en el mismo PR, con la fecha y cómo se comprobó.
+- **Te corrigen:** agrega la regla en «Correcciones», con el motivo.
+- **Fue un fallo ya arreglado:** va en [`lessons.md`](../../../lessons.md), con la prueba que lo vigila. Aquí solo se enlaza (`L62`).
+- Corrige o borra lo que deje de ser cierto. Una línea por idea. Nunca claves, datos personales ni enlaces firmados.
+
+## Correcciones de la persona dueña
+- **Nada de la API de xAI.** Grok se usa solo mediante la rutina de Grok Bot, que ya está pagada.
+- **Runware es el proveedor por defecto** de todos los modelos (26-12-2026). Replicate, fal.ai y Grok Bot quedan como respaldo y se eligen en la página «Modelos».
+- **Antes de gastar, di el costo y espera el sí.** Lo aprobado tiene tope: si te vas a pasar, para y pregunta.
+- **`studio/.env` se usa, no se lee.** Pásalo con `node --env-file` y comprueba solo si una variable existe.
+- **El producto se llama Adora AI**, no por el nombre del repo.
+- **Que funcione primero.** No sumes funciones de seguridad que nadie pidió.
+- **La app de la raíz no se toca:** lo nuevo va en `studio/`.
+- **La espera importa:** la generación debe sentirse inmediata. Si algo tarda, mide qué y dilo con números.
+- **Las lecciones viven en el repo donde ocurrió el fallo.**
+- **Al pedirle un paso, da la ruta completa** del archivo y de la carpeta: hay varias copias del repo y se confunden.
+
+## Runware: lo que se vio con pedidos reales
+Reglas y precios publicados: [`studio/docs/runware.md`](../../../studio/docs/runware.md).
+- `outputFormat: "JSON"` **exige** `jsonSchema`, aunque el esquema publicado no lo diga. Va envuelto: `{ name, strict: false, schema }`. Suelto se aplica el modo estricto, y con nuestro esquema devolvió texto que no era JSON (26-12-2026, un intento de cada forma).
+- `includeCost: true` devuelve en `cost` lo cobrado de verdad, también en los pedidos asíncronos.
+- Un pedido rechazado al validar no se cobra.
+- Medido el 26-12-2026, un pedido de cada tipo:
+
+| Pedido | Modelo | Espera | Cobro (USD) |
+|---|---|---|---|
+| Texto corto | Gemini 3.5 Flash | 4 s | 0,0063 |
+| Imagen | Nano Banana 2 | 13 s | 0,0690 |
+| Clip de 6 s | Seedance 1 Pro Fast | 44 s | 0,1244 |
+| Voz de una frase | Gemini 3.8 Flash TTS | 8–10 s | 0,0022 |
+| Música de 30 s | ACE-Step 1.5 | 8 s | 0,0023 |
+
+- Un guion completo cuesta 0,04–0,05: Gemini cobra también lo que piensa. Revisar una imagen, unos 0,026.
+- La moderación de ByteDance puede rechazar un clip (`invalidProviderContent`): le pasó a Seedance 2.0 Mini con una persona realista. No se cobra y repetirlo igual no sirve (L66).
+- Gemini rechazó dos videos de 16 y 23 MB («invalid argument») y aceptó uno de 11 MB y los mismos dos reducidos a 540 px (1–2 MB). El estudio no envía videos enteros; quien lo haga, que los reduzca antes.
+
+Biblioteca del 26-12-2026, un intento por modelo. Los clips duran 4 s y parten de la misma imagen; en la muestra todos conservaron bien el termo y su marca:
+
+| Modelo | Espera | Cobro (USD) | Nota |
+|---|---|---|---|
+| Nano Banana 2 (imagen) | 20 s | 0,070 | La marca y el lugar, exactos |
+| Seedream 4.5 (imagen) | 38 s | 0,040 | Buena marca; cambió un poco la tapa |
+| Seedance 1 Pro Fast | 40 s | 0,083 | Sin sonido |
+| H3 Lite | 28 s | 0,080 | Con sonido; el más rápido |
+| PixVerse V7 | 68 s | 0,280 | Habla con sonido propio |
+| HappyWan | 177 s | 0,404 | Habla con sonido propio; el más lento y caro |
+| Seedance 2.0 Mini | – | 0 | Rechazado por moderación |
+| MiniMax Speech 2.8 (voz) | 10 s | 0,0044 | |
+
+Videos completos:
+
+| Video | Espera | Cobro aproximado (USD) |
+|---|---|---|
+| Rápido, 5 escenas narradas, 17 s | 2 min 38 s | 0,96 |
+| Paso a paso, 8 escenas con persona que habla, 30 s | 3 min 40 s de producción | 4,1 (3,5 de producción) |
+
+Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo que encarece.
+
+## Cómo pedir imágenes, clips y voz
+- **Las fotos del producto solo van a las escenas donde sale.** Si las recibe, el modelo lo pone aunque el texto hable de otra cosa (L65).
+- **Un solo ejemplar por escena**, y nadie lo toca si está apoyado: si no, aparece duplicado.
+- **La marca, entera y de frente, o que no se vea.** Un encuadre que la corta la convierte en otra palabra («SUN»).
+- **Pide que sobre los objetos no aparezcan letras ni dibujos nuevos.** Un clip mudo de crochet llenó el termo de símbolos falsos a mitad de la toma.
+- **Repite la descripción de cada personaje con las mismas palabras**, también si es un muñeco: en el video de crochet cambió de una escena a otra.
+- **Una narración es un solo pedido de voz.** Escena por escena, la misma voz varió entre 125 y 200 Hz; en una toma, entre 137 y 148 (L64). En los clips hablados con una persona de referencia varió poco (174–205 Hz).
+
+## Lo que el estudio todavía no hace
+- Revisa las imágenes, no los clips: un defecto que nace al animar llega al video final. Mira los clips antes de entregar.
+- Los subtítulos pueden tapar la marca, porque van siempre a la misma altura.
+- El tiempo de cada palabra del subtítulo es estimado.
+
+## Grok Bot: por qué no es el camino principal
+- Ve unos 4000 caracteres del aviso, entrega audios de 15 s como máximo y a veces acepta un pedido y no responde nunca (L58, L59, L60).
+- Tiene una cuota semanal, y las pruebas de diciembre de 2026 la agotaron.
+
+## Cómo probar
+- Un simulador más permisivo que el servicio real esconde fallos. Cuando el servicio rechace algo, haz que `studio/tests/runware-falso.ts` lo rechace el mismo día (L58, L59, L62).
+- Un motor nuevo se prueba también por la puerta de entrada: presupuestar y crear un video de cada temática, no solo pedidos sueltos (L63).
+- Un pedido real de cada tipo: `npm run probar-motor -- --motor runware --tipo texto` (con `--solo-costo` no gasta).
+- Para saber lo que cobra una prueba, agrega `includeCost: true` a cada tarea, suma `cost` por id de tarea y corta al llegar al tope.
+- Pedirle a Gemini que revise un video sirve para transcribir y encontrar textos rotos, pero ve dedos deformes donde no los hay. Confirma cada defecto en el cuadro.
+- El estudio necesita un servidor siempre encendido, con FFmpeg y disco: no puede publicarse en Cloudflare Pages.

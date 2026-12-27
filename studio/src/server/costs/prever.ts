@@ -11,9 +11,9 @@ import { palabras } from "../script/reparto.ts";
 import { PALABRAS_POR_SEGUNDO } from "../script/revision.ts";
 import type { Previsto } from "./tipos.ts";
 
-/** El precio de un texto o una voz no depende de lo que dice. */
+/** El precio de un texto o una voz no depende de lo que dice. La voz debe existir: hay motores que rechazan una desconocida. */
 export const TEXTO: Previsto["pedido"] = { kind: "text", prompt: "-", jsonSchema: {} };
-export const VOZ: Previsto["pedido"] = { kind: "voice", prompt: "-", language: "es", voice: "-" };
+export const VOZ: Previsto["pedido"] = { kind: "voice", prompt: "-", language: "es", voice: "cercano" };
 
 /** Lo que dura una voz: medido si ya se grabó; si no, según su texto. */
 function segundosDeVoz(ctx: Ctx, id: string): number {

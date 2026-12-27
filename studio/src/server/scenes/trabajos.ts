@@ -2,7 +2,7 @@
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx } from "../contracts.ts";
 import type { PedidoMotor, ResultadoMotor } from "../../shared/engine.ts";
 import { ArchivoInvalido, validarClip, validarHabla, validarImagen } from "./medios.ts";
-import { pedidoClip, pedidoImagen } from "./pedidos.ts";
+import { muestraProducto, pedidoClip, pedidoImagen } from "./pedidos.ts";
 import type { CargaClip, CargaImagen, EstadoClip, EstadoImagen, ResultadoClipEscena, ResultadoImagenEscena } from "./tipos.ts";
 
 const MAX_CORRECCIONES = 2;
@@ -16,7 +16,7 @@ export function crearTrabajos(ctx: Ctx) {
     return r as T;
   }
   const fotosDe = (c: CargaImagen | CargaClip) =>
-    c.producto.fotos.length || !c.referenciaJobId ? c.producto.fotos
+    !muestraProducto(c) ? [] : c.producto.fotos.length || !c.referenciaJobId ? c.producto.fotos
       : [resultado<ResultadoImagenEscena>(c.referenciaJobId, "la imagen de referencia").key];
 
   /** `guardar(undefined)` olvida el pedido externo: si su entrega no sirve, el reintento debe pedir otra. */

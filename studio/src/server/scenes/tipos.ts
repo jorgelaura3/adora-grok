@@ -23,6 +23,8 @@ export interface EscenaVisual {
   fotograma?: string;
   /** Número de otra escena cuya imagen inicial se usa también aquí, p. ej. el mismo plano de un estudio. */
   imagenDe?: number;
+  /** true si `queSeVe` siempre llama al producto por su nombre: donde no lo nombra, no se envían sus fotos, porque el modelo lo pondría igual. */
+  nombraProducto?: boolean;
   /** Imagen inicial ya encargada en otro pedido del mismo grupo: se anima esa y no se crea otra. */
   imagenJobId?: string;
 }

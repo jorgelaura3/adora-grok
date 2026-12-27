@@ -157,7 +157,7 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla): { encolarPiezas: Enco
     else if (partes.length)
       repartir(audio.encolarNarracion({ groupId: id, clave: "v1", partes, voz: item.voz, pais: brief.pais, motor }), partes.map((p) => p.id));
     const visual = ({ numero, queSeVe, objetivo, tipo, voz, hablante, inicio = 0, fin = 0 }: Guion["escenas"][number]): EscenaVisual => {
-      const base = { numero, queSeVe, objetivo };
+      const base = { numero, queSeVe, objetivo, nombraProducto: true };
       const vozJobId = voces.get(String(numero));
       if (vozJobId) return { ...base, vozJobId };
       if (tipo === "mudo" || !seDice(voz)) return { ...base, segundos: Math.max(SEGUNDOS_MUDA, fin - inicio) };

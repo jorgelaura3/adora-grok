@@ -24,22 +24,43 @@ export function cortesPorPalabras(partes: string[], palabras: Palabra[], onda: O
   return crecientes(cortes) ? cortes : null;
 }
 
-/** Sin tiempos: solo si hay justo una pausa clara por límite y las partes salen con un ritmo parecido. */
-export function cortesPorSilencio(partes: string[], onda: Onda): number[] | null {
-  const faltan = partes.length - 1;
-  if (!onda.habla) return null;
-  const orden = [...onda.silencios].sort((a, b) => largo(b) - largo(a));
-  const elegidas = orden.slice(0, faltan);
-  if (elegidas.length < faltan) return null;
-  const menor = largo(elegidas.at(-1)!), siguiente = orden[faltan] ? largo(orden[faltan]) : 0;
-  if (menor < 0.3 || siguiente > menor * 0.65) return null;
-  const pausas = elegidas.sort((a, b) => a.inicio - b.inicio);
-  const ritmos = partes.map((p, i) => {
-    const desde = i ? pausas[i - 1]!.fin : onda.habla!.inicio;
-    const hasta = i < faltan ? pausas[i]!.inicio : onda.habla!.fin;
-    return pesoTexto(p) / (hasta - desde);
-  });
-  const total = partes.reduce((s, p) => s + pesoTexto(p), 0) / (largo(onda.habla) - pausas.reduce((s, p) => s + largo(p), 0));
-  if (ritmos.some((r) => r < total * 0.6 || r > total * 1.6)) return null;
-  return pausas.map(medio);
+/** Una pausa entre escenas dura al menos esto. */
+const PAUSA_MINIMA = 0.3;
+/** Un chasquido más corto que esto no separa dos pausas. */
+const RUIDO = 0.15;
+/** Un reparto así de peor que el mejor no hace dudar. En 8 narraciones reales el bueno dio de 0,01 a 0,17. */
+const VENTAJA = 0.5;
+/** Si dos repartos quedan cerca, decide la pausa solo cuando es así de larga frente a la otra. */
+const MAS_LARGA = 1.5;
+
+/** Sin tiempos: elige las pausas con las que todas las partes salen con un ritmo parecido. null si otro reparto sería casi igual de bueno y sus pausas también. */
+export function cortesPorSilencio(partes: string[], { habla, silencios }: Onda): number[] | null {
+  if (!habla) return null;
+  const dentro: Tramo[] = [];
+  for (const s of silencios.filter((x) => x.inicio > habla.inicio && x.fin < habla.fin).sort((a, b) => a.inicio - b.inicio)) {
+    const previo = dentro.at(-1);
+    if (previo && s.inicio - previo.fin <= RUIDO) previo.fin = s.fin;
+    else dentro.push({ ...s });
+  }
+  const pausas = dentro.filter((s) => largo(s) >= PAUSA_MINIMA);
+  if (pausas.length < partes.length - 1) return null;
+  const hablado = (desde: number, hasta: number) => hasta - desde - dentro.reduce((n, s) => n + Math.max(0, Math.min(hasta, s.fin) - Math.max(desde, s.inicio)), 0);
+  const ritmo = partes.reduce((n, p) => n + pesoTexto(p), 0) / hablado(habla.inicio, habla.fin);
+  /** Cuánto se aleja del ritmo general; Infinity si es imposible que la parte ocupe ese tramo. */
+  const desvio = (parte: string, desde: number, hasta: number) => {
+    const r = pesoTexto(parte) / hablado(desde, hasta) / ritmo;
+    return r > 0.6 && r < 1.6 ? Math.log(r) ** 2 : Infinity;
+  };
+  // Los mejores repartos que terminan en cada pausa, parte por parte.
+  type Reparto = { error: number; cortes: Tramo[] };
+  const mejores = (r: Reparto[]) => r.filter((x) => x.error < Infinity).sort((a, b) => a.error - b.error).slice(0, 4);
+  const seguir = (previos: Reparto[], parte: string, hasta: number, corte?: Tramo) => mejores(previos.map(({ error, cortes }) => ({
+    error: error + desvio(parte, cortes.at(-1)?.fin ?? habla.inicio, hasta), cortes: corte ? [...cortes, corte] : cortes,
+  })));
+  let hasta: Reparto[][] = pausas.map((p) => seguir([{ error: 0, cortes: [] }], partes[0]!, p.inicio, p));
+  for (const parte of partes.slice(1, -1)) hasta = pausas.map((p, i) => seguir(hasta.slice(0, i).flat(), parte, p.inicio, p));
+  const [mejor, ...otros] = seguir(hasta.flat(), partes.at(-1)!, habla.fin);
+  const dudoso = otros.some((o) => o.error - mejor!.error < VENTAJA
+    && o.cortes.some((c, i) => c !== mejor!.cortes[i] && largo(mejor!.cortes[i]!) < largo(c) * MAS_LARGA));
+  return mejor && !dudoso ? mejor.cortes.map(medio) : null;
 }

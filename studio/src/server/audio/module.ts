@@ -76,7 +76,7 @@ export default {
   order: 10,
   schema: `CREATE TABLE IF NOT EXISTS musica (key TEXT PRIMARY KEY, nombre TEXT NOT NULL); ${TABLA_PARTES}`,
   setup(ctx) {
-    const audio = crearAudio(ctx);
+    const audio = crearAudio(ctx, ctx.config.env.MUSICA_DIR || undefined);
     ctx.services.audio = audio;
     ctx.queue.register("voz.escena", vozEscena(ctx), { concurrency: 8 });
     ctx.queue.register("voz.narracion", narracion(ctx), { concurrency: 8 });

@@ -10,7 +10,7 @@ afterEach(async () => { for (const c of abiertos.splice(0)) await c(); });
 /** App aislada, con motor simulado y carpeta temporal que se borra al terminar. */
 export async function appDePrueba(env: Record<string, string> = {}, dataDir?: string) {
   const dir = dataDir ?? mkdtempSync(join(tmpdir(), "studio-"));
-  const studio = await crearApp({ dataDir: dir, port: 0, env: { MOTOR: "mock", ...env } });
+  const studio = await crearApp({ dataDir: dir, port: 0, env: { MOTOR: "mock", MUSICA_DIR: join(dir, "sin-musica"), ...env } });
   let cerrado = false;
   const cerrar = async () => { if (!cerrado) { cerrado = true; await studio.close(); } };
   abiertos.push(async () => { await cerrar(); if (!dataDir) rmSync(dir, { recursive: true, force: true }); });

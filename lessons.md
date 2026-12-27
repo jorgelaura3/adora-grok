@@ -161,3 +161,33 @@ Empiezan en L36 porque se escribieron primero en otro repositorio; se conserva e
 - Root cause: the test gave a job 60 ms before it counted as lost, and expected the first check to happen earlier. A busy machine took longer.
 - Rule: a test that waits for a deadline needs at least one second between "not yet" and "already", or a fake clock.
 - Enforced by: `studio/tests/t07-grokbot.test.ts`
+
+## L62 — Runware rejected every script request (#62)
+- Symptom: the first real text request failed with `Missing required parameter: 'jsonSchema'`. All tests passed.
+- Root cause: with `outputFormat: "JSON"` the service requires `jsonSchema`, but its published schema does not say so, and the fake checked requests only against that schema. Sent bare, the schema also turns on strict mode, which returned broken JSON for ours.
+- Rule: a published schema is not proof that a request is valid. Before calling an engine ready, send one real cheap request of each type, and make the fake reject what the service rejects.
+- Enforced by: `studio/tests/runware-falso.ts`, `studio/tests/t28-runware.test.ts`
+
+## L63 — No narrated video could be created with Runware (#62)
+- Symptom: estimating a video failed with "no tiene una voz para «-»". Creating one runs the same estimate, so it would fail too.
+- Root cause: the estimate asked for the price of a voice named "-". The older engines ignored the name; the new one checks it. The engine was tested with single requests, never by estimating a whole video.
+- Rule: a placeholder in an estimate must be a valid value. Test a new engine by pricing one video of each theme.
+- Enforced by: `studio/tests/t28-modelos.test.ts`
+
+## L64 — Each scene of the narrator sounded like a different person (#62)
+- Symptom: the first SUMAQ video had one voice per scene, with a median pitch from 125 to 200 Hz, and one scene added a word of its own.
+- Root cause: the narration is recorded in one take and cut at its pauses. The cutter gave up on good takes when a pause was split by a click or two pauses were close, and fell back to recording scene by scene.
+- Rule: text to speech changes from one request to the next even with the same voice, so one narration is one request. Test the cutter with pauses measured in real takes.
+- Enforced by: `studio/tests/t10-audio.test.ts`
+
+## L65 — The product stood in the scenes about not having it (#62)
+- Symptom: in the quick video and in the on-camera one, the thermos appeared next to a person complaining about cold tea.
+- Root cause: every scene got the product photos. An image model draws what it is given, whatever the text says.
+- Rule: send a reference image only to the scenes that show that thing, and say in the others that it is absent.
+- Enforced by: `studio/tests/t28-modelos.test.ts`, `studio/tests/t22-produccion.test.ts`
+
+## L66 — A clip refused by moderation counted as a passing failure (#62)
+- Symptom: Seedance 2.0 Mini failed with `invalidProviderContent`, and the engine would have tried again.
+- Root cause: only `rejectedContent` was treated as a refusal. The model makers and the older models use other codes.
+- Rule: list every refusal code the provider documents, and never repeat a refused request as it is.
+- Enforced by: `studio/tests/t28-runware.test.ts`

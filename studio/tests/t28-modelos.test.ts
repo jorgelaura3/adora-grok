@@ -5,6 +5,8 @@ import { crearMotorModelos, crearTabla } from "../src/server/engines/modelos/mot
 import { crearMotores } from "../src/server/engines/registry.ts";
 import type { Motor, PedidoMotor, TipoMotor } from "../src/shared/engine.ts";
 import { PEDIDOS } from "./engine-contract.ts";
+import { muestraProducto, pedidoImagen } from "../src/server/scenes/pedidos.ts";
+import type { CargaImagen } from "../src/server/scenes/tipos.ts";
 import { appDePrueba } from "./helpers.ts";
 
 const TIPOS: TipoMotor[] = ["text", "image", "video", "voice", "music"];
@@ -112,4 +114,25 @@ it("el costo se muestra a nombre de quien cobra", async () => {
   ]);
   expect(motores.map((m) => [m.motor, m.pedidos.maximo]).sort()).toEqual([["replicate", 3], ["runware", 1]]);
   for (const m of motores) expect(m.usd!.maximo).toBeGreaterThan(0);
+});
+
+it("cada temática se puede presupuestar con los modelos reales, y sin eso no se crea", async () => {
+  const s = await appDePrueba(CLAVES);
+  const { tematicas } = (await (await s.app.request("/api/catalog")).json()) as { tematicas: { id: string; grupo: string }[] };
+  const ids = tematicas.filter((t) => t.grupo !== "referencia").map((t) => t.id);
+  expect(ids.length).toBeGreaterThan(5);
+  for (const tematica of ids) {
+    const r = await s.json("/api/costos/videos", { brief: { marca: "Licuo", queVende: "Licuadora portátil", publico: "Familias", dolor: "Poco tiempo", oferta: "Bs 99" }, carrito: [{ tematica, clips: 4 }] });
+    expect(r.status, `${tematica}: ${await r.clone().text()}`).toBe(200);
+  }
+});
+
+it("en un video rápido, las fotos del producto solo van a las escenas que lo nombran", () => {
+  const carga = (queSeVe: string, nombraProducto?: boolean) => ({
+    escena: { numero: 1, queSeVe, objetivo: "problema", nombraProducto }, producto: { nombre: "SÚMAQ", descripcion: "Termo", fotos: ["a.png"] }, personas: [], aspecto: "9:16", estiloVisual: "",
+  }) as unknown as CargaImagen;
+  expect(muestraProducto(carga("Un muñeco con frío", true))).toBe(false);
+  expect(muestraProducto(carga("El termo Sumaq sobre la mesa", true))).toBe(true);
+  expect(muestraProducto(carga("Viste las prendas de las fotos"))).toBe(true);
+  expect(pedidoImagen(carga("Un muñeco con frío", true), [], []).prompt).not.toContain("Termo");
 });

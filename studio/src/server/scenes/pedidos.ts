@@ -1,5 +1,6 @@
 // Textos y entradas que recibe el motor para la imagen y el clip de una escena.
 import type { Entrada, PedidoImagen, PedidoVideo } from "../../shared/engine.ts";
+import { plano } from "../script/revision.ts";
 import type { CargaClip, CargaImagen, PersonaVisual, ProductoVisual } from "./tipos.ts";
 
 const CAMARA: Record<string, string> = {
@@ -10,10 +11,16 @@ const CAMARA: Record<string, string> = {
   oferta: "casi fija, con un acercamiento muy leve",
 };
 
+export const muestraProducto = ({ escena, producto }: Pick<CargaImagen, "escena" | "producto">) =>
+  !escena.nombraProducto || !producto.nombre || plano(escena.queSeVe).includes(plano(producto.nombre));
+
 /** Se repite idéntico en todas las escenas: es lo que mantiene igual al producto. */
 const fichaProducto = ({ nombre, descripcion }: ProductoVisual) =>
   `PRODUCTO: ${nombre}. ${descripcion}
 El producto es siempre el mismo objeto: no cambies su forma, proporciones, colores, materiales ni piezas; no le agregues ni le quites partes. Si la escena no lo muestra, no lo añadas.`;
+
+const producto = (c: Pick<CargaImagen, "escena" | "producto">) =>
+  muestraProducto(c) ? fichaProducto(c.producto) : "En esta escena todavía no aparece el producto que se anuncia: no lo muestres ni pongas nada con su marca.";
 
 const fichaPersonas = (personas: PersonaVisual[]) =>
   personas.length ? `PERSONAS:\n${personas.map((p) => `- Persona ${p.label}: ${p.descripcion}`).join("\n")}` : "";
@@ -30,7 +37,7 @@ export function pedidoImagen(c: CargaImagen, fotos: string[], correcciones: stri
       `Fotograma de un anuncio en formato ${c.aspecto}, a sangre, sin bordes.`,
       `ESCENA: ${c.escena.queSeVe}`,
       `ESTILO: ${c.estiloVisual}`,
-      fichaProducto(c.producto),
+      producto(c),
       fotos.length ? "Las imágenes de producto adjuntas mandan sobre cómo es el producto; no copies su fondo ni su encuadre." : "",
       fichaPersonas(c.personas),
       c.personas.length ? "Cada persona conserva la cara, el pelo y el cuerpo de sus imágenes adjuntas." : "",
@@ -70,10 +77,10 @@ export function pedidoClip(c: CargaClip, imagen: string, fotos: string[], segund
       `CÁMARA: ${escena.camara || CAMARA[escena.objetivo] || "movimiento lento y estable"}.`,
       `ESTILO: ${c.estiloVisual}`,
       habla,
-      fichaProducto(c.producto),
+      producto(c),
       fichaPersonas(c.personas),
       c.personas.length ? "Cada persona conserva en todo el clip la cara, el pelo y el cuerpo de sus imágenes adjuntas; la imagen inicial manda sobre la ropa, el lugar y el encuadre." : "",
-      "Movimiento coherente con el estilo y con la escena; nada se deforma sin motivo. No aparecen objetos, manos ni personas que no estén en la escena. Sin texto ni subtítulos.",
+      "Movimiento coherente con el estilo y con la escena; nada se deforma sin motivo. Sobre los objetos no aparecen letras ni dibujos nuevos, y los que ya tienen no cambian. No aparecen objetos, manos ni personas que no estén en la escena. Sin texto ni subtítulos.",
       corregir(rechazos),
     ),
     inputs: [{ role: "first_frame", key: imagen }, ...entradasProducto(fotos.filter((f) => f !== imagen)), ...entradasPersonas(c.personas)],
