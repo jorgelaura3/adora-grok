@@ -34,8 +34,10 @@ const OUTPUTS = {
 
 const WORDS_PER_SECOND = 2.5;
 const MAX_SECONDS = 300;
-// The real bot takes voice and music from the sound of a clip, which lasts this at most.
-const MAX_AUDIO_SECONDS = 15;
+// The real bot takes music from the sound of a clip, which lasts this at most.
+const MAX_MUSIC_SECONDS = 15;
+// Voice comes from a text-to-speech program. The longest one checked with the real bot, with the margin of an estimate.
+const MAX_VOICE_SECONDS = 35;
 /** The real bot loses the rest of a longer message, without any error. Measured on 2026-12-23. */
 const MAX_VISIBLE_CHARS = 4000;
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
@@ -333,7 +335,7 @@ async function create(kind, job, dir, params, firstFrame) {
       const text = params.speech?.text ?? job.prompt;
       if (typeof text !== "string" || !text.trim()) throw new Error("voice: no text to speak");
       const duration = speechSeconds(text);
-      if (duration > MAX_AUDIO_SECONDS) throw new Error(`voice: the text does not fit in ${MAX_AUDIO_SECONDS} seconds`);
+      if (duration > MAX_VOICE_SECONDS) throw new Error(`voice: the text does not fit in ${MAX_VOICE_SECONDS} seconds`);
       const body = await ffmpeg(
         ["-f", "lavfi", "-i", `sine=frequency=220:duration=${duration}`, ...MP3],
         join(dir, "out.mp3"),
@@ -341,7 +343,7 @@ async function create(kind, job, dir, params, firstFrame) {
       return { body, meta: { duration, words: wordTimings(text, duration) } };
     }
     case "music": {
-      const duration = Math.min(readSeconds(params.seconds, 15), MAX_AUDIO_SECONDS);
+      const duration = Math.min(readSeconds(params.seconds, 15), MAX_MUSIC_SECONDS);
       const body = await ffmpeg(
         ["-f", "lavfi", "-i", `sine=frequency=110:beep_factor=4:duration=${duration}`, ...MP3],
         join(dir, "out.mp3"),

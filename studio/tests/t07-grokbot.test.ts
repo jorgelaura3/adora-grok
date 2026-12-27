@@ -7,7 +7,8 @@ import { serve } from "@hono/node-server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { crearMotorGrokBot } from "../src/server/engines/grokbot/motor.ts";
 import { firmar } from "../src/server/engines/grokbot/firma.ts";
-import type { PedidoMotor } from "../src/shared/engine.ts";
+import { topeAudio, type PedidoMotor } from "../src/shared/engine.ts";
+import { vaPorPartes } from "../src/server/audio/voz.ts";
 import { ErrorDefinitivo } from "../src/server/contracts.ts";
 import { PEDIDOS, probarMotor } from "./engine-contract.ts";
 import { appDePrueba } from "./helpers.ts";
@@ -193,6 +194,41 @@ describe("aviso al webhook", () => {
     expect(await motor.poll(randomUUID(), PEDIDOS.text)).toEqual({ status: "running" });
     await m.almacen.put(`${id}.json`, bytes({ titular: "Hola" }), "");
     expect(await motor.poll(id, PEDIDOS.text)).toMatchObject({ status: "done" });
+  });
+
+  it("a la voz la espera 15 minutos y a lo demás 6", async () => {
+    // La voz más lenta que llegó tardó 14 minutos; con 6 se pedía dos veces.
+    const m = await conWebhook();
+    const reloj = vi.spyOn(Date, "now");
+    try {
+      const inicio = 1_800_000_000_000;
+      for (const [pedido, minutos] of [[PEDIDOS.voice, 15], [PEDIDOS.image, 6], [PEDIDOS.video, 6], [PEDIDOS.text, 6]] as const) {
+        const id = randomUUID();
+        const a = (min: number) => { reloj.mockReturnValue(inicio + min * 60_000); return m.motor.poll(id, pedido); };
+        expect(await a(0)).toEqual({ status: "running" });
+        expect(await a(minutos - 0.1)).toEqual({ status: "running" });
+        expect(await a(minutos)).toMatchObject({ status: "failed", perdido: true, error: `aceptó el pedido, pero no respondió en ${minutos} minutos` });
+      }
+    } finally { reloj.mockRestore(); }
+  });
+
+  it("la voz y la música tienen topes distintos, salvo que se configure uno", async () => {
+    const topes = async (env: Record<string, string>) => {
+      const { motor } = await conWebhook(200, env);
+      return [topeAudio(motor, "voice"), topeAudio(motor, "music")];
+    };
+    expect(await topes({})).toEqual([35, 15]);
+    expect(await topes({ GROK_BOT_AUDIO_SEGUNDOS: "20" })).toEqual([20, 20]);
+  });
+
+  it("pide de una sola vez una narración como la del video de SUMAQ", async () => {
+    const m = await conBot();
+    const partes = ["¿Sales con frío y tu mate se enfría antes de llegar?", "Con SUMAQ, pones tus hierbas y agua caliente en casa.", "La infusión se hace sola mientras caminas.",
+      "Su doble pared de acero mantiene el calor doce horas, y la tapa no derrama.", "Llévatelo a ciento ochenta y nueve bolivianos. Escríbenos por WhatsApp."].map((texto) => ({ texto }));
+    expect(vaPorPartes(m.ctx, partes, "grokbot")).toBe(false);
+    expect(vaPorPartes(m.ctx, [...partes, ...partes], "grokbot")).toBe(true);
+    const r = await m.engines.run({ ...PEDIDOS.voice, prompt: partes.map((p) => p.texto).join("\n\n") }, { motor: "grokbot" });
+    expect(r.duration).toBeGreaterThan(15);
   });
 
   it("respeta el tope por hora y no envía un pedido que ya nadie espera", async () => {

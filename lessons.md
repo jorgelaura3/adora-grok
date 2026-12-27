@@ -191,3 +191,9 @@ Empiezan en L36 porque se escribieron primero en otro repositorio; se conserva e
 - Root cause: only `rejectedContent` was treated as a refusal. The model makers and the older models use other codes.
 - Rule: list every refusal code the provider documents, and never repeat a refused request as it is.
 - Enforced by: `studio/tests/t28-runware.test.ts`
+
+## L67 — Five Grok Bot voices were declared lost and paid for twice (#67)
+- Symptom: in the first full video with Grok Bot, the 5 voices sent together took 8 to 14 minutes. The studio gave up at 6, asked for all 5 again, and the voice step lasted 14 minutes and used 10 runs.
+- Root cause: one patience for every kind of job, measured before any voice had been timed. The 15-second voice limit was also outdated: the routine now uses a text-to-speech program, so the narration did not need one run per scene.
+- Rule: measure patience and limits per kind of job, with the parallel load of a real video, and measure them again when the service changes how it works.
+- Enforced by: `studio/tests/t07-grokbot.test.ts`, `studio/tests/t28-modelos.test.ts`

@@ -35,6 +35,10 @@ export type EstadoMotor =
   | { status: "done"; result: ResultadoMotor }
   | { status: "failed"; error: string; /** false = repetir no sirve */ retryable?: boolean; /** Lo anuló la persona o el estudio: retomarlo es pedir otro. */ anulado?: true; /** El servicio lo aceptó y no dio señales: se pide otra vez. */ perdido?: true };
 
+/** El audio más largo de ese tipo que entrega un motor de una vez; undefined si no tiene tope. */
+export const topeAudio = (m: Pick<Motor, "segundosAudio" | "segundosVoz">, kind: TipoMotor) =>
+  (kind === "voice" ? m.segundosVoz : undefined) ?? m.segundosAudio;
+
 export interface Motor {
   id: string;
   nombre: string;
@@ -42,6 +46,8 @@ export interface Motor {
   kinds: readonly TipoMotor[];
   /** El audio más largo que entrega de una vez, hablado o cantado. Sin esto, no tiene tope. */
   segundosAudio?: number;
+  /** Lo mismo solo para la voz, cuando su tope es otro que el de la música. */
+  segundosVoz?: number;
   /** null si está listo; si no, qué falta configurar (sin valores secretos). */
   falta(): string | null;
   /** `signal` avisa que ya no se espera el pedido: no lo envíes si aún no salió.
