@@ -79,7 +79,10 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 - El tiempo de cada palabra del subtítulo es estimado.
 
 ## Grok Bot: límites
-- Ve unos 4000 caracteres del aviso, entrega audios de 15 s como máximo y a veces acepta un pedido y no responde nunca (L58, L59, L60).
+- Ve unos 4000 caracteres del aviso, entrega música de 15 s como máximo y a veces acepta un pedido y no responde nunca (L58, L59, L60).
+- La voz la hace con Piper (`es_MX-claude-high`, automática y mexicana), no con el sonido de un video. No tiene la voz «cercano» ni una boliviana (27-12-2026).
+- Pide la narración entera en una ejecución: 24 s de voz llegaron en 103 s. Cinco voces a la vez tardaron entre 6 y 14 minutos (L67).
+- El primer video completo (SUMAQ, 5 escenas) tardó 18 min y usó 26 ejecuciones: 5 imágenes, 6 textos, 5 clips y 10 voces, 5 de ellas repetidas por no esperar. Con una sola narración serían unas 17.
 - Tiene una cuota semanal, y las pruebas de diciembre de 2026 la agotaron.
 
 ## Cómo probar

@@ -18,7 +18,7 @@ async function montar() {
   const s = await appDePrueba();
   const pedidos: [string, PedidoMotor][] = [], consultas: [string, string, string | undefined][] = [];
   const falso = (id: string, falta: string | null = null): Motor => ({
-    id, nombre: id.toUpperCase(), kinds: TIPOS, falta: () => falta, costo: () => (id === "runware" ? 1 : 2), ...(id === "grokbot" && { segundosAudio: 15 }),
+    id, nombre: id.toUpperCase(), kinds: TIPOS, falta: () => falta, costo: () => (id === "runware" ? 1 : 2), ...(id === "grokbot" && { segundosAudio: 15, segundosVoz: 35 }),
     async start(p) { pedidos.push([id, p]); return { externalId: `${id}#a|b` }; },
     async poll(x, p) { consultas.push([id, x, p.model]); return { status: "done", result: { key: `${id}.png` } }; },
   });
@@ -95,6 +95,9 @@ describe("reparto", () => {
     expect(motores.resolve("music").segundosAudio).toBeUndefined();
     tabla.fijarUso("music", "grok");
     expect(motores.resolve("music")).toMatchObject({ id: "modelos", nombre: "GROKBOT", segundosAudio: 15 });
+    expect(motores.resolve("voice").segundosAudio).toBeUndefined();
+    tabla.fijarUso("voice", "grok");
+    expect(motores.resolve("voice")).toMatchObject({ nombre: "GROKBOT", segundosAudio: 35 });
   });
 
   it("lo guardado que ya no existe no rompe nada", async () => {

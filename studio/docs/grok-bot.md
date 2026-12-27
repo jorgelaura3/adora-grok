@@ -15,7 +15,7 @@ Grok Bot es una de las dos opciones para hacer un video, junto con Runware: se e
 | `GROK_BOT_SIGNING_SECRET` | El mismo de la app actual |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME` | Los del bucket |
 | `GROK_BOT_MAX_PER_HOUR` | Opcional. Máximo de pedidos por hora; 200 si se deja vacío |
-| `GROK_BOT_AUDIO_SEGUNDOS` | Opcional. Audio más largo que entrega la rutina; 15 si se deja vacío |
+| `GROK_BOT_AUDIO_SEGUNDOS` | Opcional. Audio más largo que entrega la rutina, para voz y música. Vacío: 35 la voz y 15 la música |
 | `ENGINE_TIMEOUT_MS` | Opcional. Espera máxima por pedido; 20 minutos si se deja vacío |
 
 Si falta alguna, `GET /api/engines` dice cuál.
@@ -36,12 +36,12 @@ Sin `--tipo` prueba los cinco. Con `--prompt "…"` cambias el texto. Muestra el
 
 ## Voz y canciones
 
-La rutina no tiene una herramienta de voz: saca el audio de un video, que dura 15 segundos como máximo. Por eso:
+La voz la hace un programa que lee texto (Piper), con una voz automática mexicana (`es_MX-claude-high`). No sigue el tono que se elige en el estudio.
 
-- Una narración más larga se pide **por escenas**, una ejecución por cada una. La voz puede cambiar un poco entre escenas: escucha el video entero antes de publicarlo.
-- Las temáticas con canción no están disponibles con Grok Bot, porque necesitan una sola canción para todo el video. El estudio lo avisa antes de gastar.
-
-Si tu rutina llega a entregar audios más largos, sube `GROK_BOT_AUDIO_SEGUNDOS`.
+- La narración se pide **entera, en una sola ejecución**, y el estudio la corta por escenas. El 27-12-2026 la rutina entregó así 24 segundos en 103 segundos.
+- Si el estudio calcula que la narración pasa de 35 segundos, la pide **por escenas**, una ejecución por cada una. El cálculo deja margen: para esos 24 segundos dio 32. Más largo no se ha probado; si tu rutina lo entrega, sube `GROK_BOT_AUDIO_SEGUNDOS`. Ese valor también cambia el tope de la música.
+- Cinco voces pedidas a la vez tardaron entre 6 y 14 minutos. Por eso el estudio espera 15 minutos una voz, y 6 lo demás.
+- La música sale del sonido de un video, que dura 15 segundos como máximo. Las temáticas con canción no están disponibles con Grok Bot, porque necesitan una sola canción para todo el video. El estudio lo avisa antes de gastar.
 
 ## Probar sin gastar
 
@@ -68,7 +68,7 @@ Con el webhook en `localhost` no hace falta R2: los archivos quedan en `studio/d
 | `Grok Bot rechazó el pedido (HTTP 401)` | El secreto no es el de la rutina, o la hora del equipo está mal |
 | `No se pudo conectar con Grok Bot` | La dirección del webhook y tu conexión |
 | `no respondió en 1200 segundos` | Mira la ejecución en Grok Bot. Si no subió nada, revisa que el prompt tenga tu `<ACCOUNT_ID>` y tu bucket |
-| `aceptó el pedido, pero no respondió en 6 minutos` | Algunas ejecuciones no entregan nada. El estudio ya lo pidió dos veces por intento; mira el motivo en el historial de la rutina y pulsa «Reintentar» |
+| `aceptó el pedido, pero no respondió en 6 minutos` (15 si es una voz) | Algunas ejecuciones no entregan nada. El estudio ya lo pidió dos veces por intento; mira el motivo en el historial de la rutina y pulsa «Reintentar» |
 | `unsupported: …` | El bot no sabe hacer ese tipo. No se reintenta: usa otro motor para eso |
 | `refused: …` | El bot rechazó el contenido. No se reintenta: cambia el texto o las fotos |
 | `No se pudo ejecutar ffprobe` | Instala FFmpeg en el equipo del estudio |

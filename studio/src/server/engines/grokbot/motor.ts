@@ -11,13 +11,17 @@ import { leerError, leerMedia, leerTexto } from "./resultado.ts";
 const ESPERA_WEBHOOK_MS = 10_000;
 /** Tope de ejecuciones por hora de una rutina. */
 const MAX_POR_HORA = 200;
-/** La rutina saca la voz y la música del sonido de un video, y ese es el más largo que hace. */
-const SEGUNDOS_AUDIO = 15;
+/** La rutina saca la música del sonido de un video, y ese es el más largo que hace. */
+const SEGUNDOS_MUSICA = 15;
+/** La voz sale de un programa que lee texto. Es lo más largo que se ha comprobado, contando la holgura con que se estima. */
+const SEGUNDOS_VOZ = 35;
 /** El bot ve los primeros 4000 caracteres del mensaje, más o menos, y pierde el resto sin avisar. */
 const MAX_MENSAJE = 3500;
 const PEDIDO_ADJUNTO = 'The full job does not fit in this message. Download the input labelled "job": it is a JSON file with the real `prompt`, `params` and `inputs` of this job. Use those three exactly as if they were in this message, and download every url in its `inputs`.';
-/** Algunas ejecuciones aceptadas no entregan nada, ni un error. Lo más lento que respondió tardó 161 s. */
+/** Algunas ejecuciones aceptadas no entregan nada, ni un error. Lo más lento que respondió tardó 161 s, salvo la voz: 14 minutos. */
 const ESPERA_RESPUESTA_MS = 6 * 60_000;
+/** Menos que los 20 minutos de ENGINE_TIMEOUT_MS: si no, el pedido se retoma en vez de repetirse. */
+const ESPERA_VOZ_MS = 15 * 60_000;
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const VARIABLES_R2 = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET_NAME"];
 
@@ -50,10 +54,13 @@ interface Dependencias {
   almacen(): Almacen;
   limites(): Limites;
   esperaWebhookMs?: number;
+  /** Para todos los tipos. Sin esto, la voz espera más que el resto. */
   esperaRespuestaMs?: number;
 }
 
-export function crearMotorGrokBot({ env, almacen, limites, esperaWebhookMs = ESPERA_WEBHOOK_MS, esperaRespuestaMs = ESPERA_RESPUESTA_MS }: Dependencias): Motor {
+export function crearMotorGrokBot({ env, almacen, limites, esperaWebhookMs = ESPERA_WEBHOOK_MS, esperaRespuestaMs }: Dependencias): Motor {
+  const paciencia = (kind: TipoMotor) => esperaRespuestaMs ?? (kind === "voice" ? ESPERA_VOZ_MS : ESPERA_RESPUESTA_MS);
+  const segundos = Number(env.GROK_BOT_AUDIO_SEGUNDOS);
   /** Desde cuándo se espera cada pedido. Tras un reinicio se cuenta desde la primera consulta. */
   const desde = new Map<string, number>();
   function falta(): string | null {
@@ -78,7 +85,8 @@ export function crearMotorGrokBot({ env, almacen, limites, esperaWebhookMs = ESP
     id: "grokbot",
     nombre: "Grok Bot",
     kinds: ["text", "image", "video", "voice", "music"],
-    segundosAudio: Number(env.GROK_BOT_AUDIO_SEGUNDOS) || SEGUNDOS_AUDIO,
+    segundosAudio: segundos || SEGUNDOS_MUSICA,
+    segundosVoz: segundos || SEGUNDOS_VOZ,
     falta,
 
     async start(pedido, signal) {
@@ -119,8 +127,9 @@ export function crearMotorGrokBot({ env, almacen, limites, esperaWebhookMs = ESP
       if (resultado) return pedido.kind === "text" ? leerTexto(s, id, key) : leerMedia(s, id, key, pedido.kind);
       if (error) return leerError(s, `${id}.error.json`);
       if (!desde.has(id)) desde.set(id, Date.now());
-      if (Date.now() - desde.get(id)! < esperaRespuestaMs) return { status: "running" };
-      return { status: "failed", perdido: true, error: `aceptó el pedido, pero no respondió en ${Math.round(esperaRespuestaMs / 60_000)} minutos` };
+      const espera = paciencia(pedido.kind);
+      if (Date.now() - desde.get(id)! < espera) return { status: "running" };
+      return { status: "failed", perdido: true, error: `aceptó el pedido, pero no respondió en ${Math.round(espera / 60_000)} minutos` };
     },
   };
 }

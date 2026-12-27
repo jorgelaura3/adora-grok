@@ -2,7 +2,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PedidoVoz } from "../../shared/engine.ts";
+import { topeAudio, type PedidoVoz } from "../../shared/engine.ts";
 import type { Palabra } from "../../shared/schemas.ts";
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx } from "../contracts.ts";
 import { ArchivoNoEncontrado } from "../storage/claves.ts";
@@ -54,7 +54,7 @@ const HOLGURA = 1.25;
 export function vaPorPartes(ctx: Ctx, partes: { texto: string }[], motor?: string): boolean {
   if (partes.length < 2) return false;
   let tope: number | undefined;
-  try { tope = ctx.engines.resolve("voice", motor).segundosAudio; } catch { /* sin motor listo, el pedido dirá qué falta */ }
+  try { tope = topeAudio(ctx.engines.resolve("voice", motor), "voice"); } catch { /* sin motor listo, el pedido dirá qué falta */ }
   if (!tope) return false;
   const habla = partes.reduce((n, { texto }) => n + palabrasDe(texto).length, 0) / PALABRAS_POR_SEGUNDO;
   return habla * HOLGURA + (partes.length - 1) * PAUSA_SEGUNDOS > tope;
