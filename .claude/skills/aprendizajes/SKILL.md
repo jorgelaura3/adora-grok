@@ -13,7 +13,8 @@ description: Lo aprendido en Adora AI (el estudio de videos con IA de este repo)
 
 ## Correcciones de la persona dueña
 - **Nada de la API de xAI.** Grok se usa solo mediante la rutina de Grok Bot, que ya está pagada.
-- **Runware es el proveedor por defecto** de todos los modelos (26-12-2026). Replicate, fal.ai y Grok Bot quedan como respaldo y se eligen en la página «Modelos».
+- **Runware es el proveedor por defecto** de todos los modelos (26-12-2026). Replicate y fal.ai quedan como respaldo.
+- **Cada video se puede hacer con Grok Bot o con Runware** (26-12-2026). Grok Bot con R2 no se quita: ya está pagado y se usa mientras haya cuota.
 - **Antes de gastar, di el costo y espera el sí.** Lo aprobado tiene tope: si te vas a pasar, para y pregunta.
 - **`studio/.env` se usa, no se lee.** Pásalo con `node --env-file` y comprueba solo si una variable existe.
 - **El producto se llama Adora AI**, no por el nombre del repo.
@@ -77,7 +78,7 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 - Los subtítulos pueden tapar la marca, porque van siempre a la misma altura.
 - El tiempo de cada palabra del subtítulo es estimado.
 
-## Grok Bot: por qué no es el camino principal
+## Grok Bot: límites
 - Ve unos 4000 caracteres del aviso, entrega audios de 15 s como máximo y a veces acepta un pedido y no responde nunca (L58, L59, L60).
 - Tiene una cuota semanal, y las pruebas de diciembre de 2026 la agotaron.
 

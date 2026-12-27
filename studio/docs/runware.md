@@ -22,7 +22,7 @@ npm run probar-motor -- --motor modelos --tipo imagen
 - Si el proveedor elegido no tiene clave, el estudio lo dice antes de crear. **No cambia solo a otro**, para no cobrarte donde no lo esperas.
 - Los costos y gastos de cada video salen a nombre de quien cobra.
 
-En un video también puedes elegir un solo motor (Runware, fal.ai, Replicate o Grok Bot) en lugar de «Modelos elegidos». fal.ai y Replicate solo hacen imágenes y clips; lo demás lo hace entonces lo que diga la tabla.
+En un video también puedes elegir un solo motor (Runware, fal.ai, Replicate o Grok Bot) en «Con qué se hace». La opción que dice «Runware» sigue la tabla; si la tabla reparte entre varios proveedores, se llama «Modelos elegidos». fal.ai y Replicate solo hacen imágenes y clips; lo demás lo hace entonces lo que diga la tabla.
 
 El catálogo está en [`catalogo.ts`](../src/server/engines/modelos/catalogo.ts).
 

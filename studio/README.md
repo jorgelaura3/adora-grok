@@ -2,7 +2,12 @@
 
 Crea videos verticales de marketing con IA. Escribes qué vendes y el estudio hace el guion, las imágenes, los clips, la voz, los subtítulos y el montaje.
 
-Runware hace el trabajo de IA con una sola clave, de pago por uso. En la página **Modelos** eliges qué modelo se usa y con qué proveedor; fal.ai, Replicate y Grok Bot quedan de respaldo. No se usa la API de xAI.
+En cada video eliges con qué se hace:
+
+- **Runware:** rápido y de pago por uso. Es lo que viene marcado, y en la página **Modelos** eliges qué modelo hace cada parte.
+- **Grok Bot:** sin pago por uso, mientras tu cuenta tenga cuota. Tarda más y necesita un bucket R2.
+
+fal.ai y Replicate quedan en «Otros motores». No se usa la API de xAI.
 
 ## Instalar
 
@@ -22,9 +27,11 @@ Abre http://localhost:8790. Para probar sin gastar pon `MOTOR=mock` en `.env`: e
 
 Pon tu clave en `RUNWARE_API_KEY`, deja `MOTOR=modelos` y reinicia el estudio. Los pasos, modelos y precios están en [docs/runware.md](docs/runware.md).
 
-## Conectar Grok Bot (respaldo)
+## Conectar Grok Bot
 
-Sigue [docs/grok-bot.md](docs/grok-bot.md): reemplaza el prompt de la rutina, completa `.env` y reinicia el estudio.
+Sigue [docs/grok-bot.md](docs/grok-bot.md): reemplaza el prompt de la rutina, completa `.env` y reinicia el estudio. Puede estar conectado a la vez que Runware; no hace falta cambiar `MOTOR`.
+
+Un video termina con el motor con el que empezó. Si se acaba la cuota de Grok Bot a la mitad, espera a que se renueve y pulsa «Reintentar», o crea otro con Runware.
 
 Prueba cada tipo por separado antes de hacer un video. Cada comando gasta una ejecución:
 
@@ -73,10 +80,11 @@ docker run -d --name adora-ai --restart unless-stopped -p 127.0.0.1:8790:8790 \
   --env-file studio/.env -e DATA_DIR=/data -v adora-datos:/data adora-ai
 ```
 
-- **No tiene usuarios ni contraseña.** Quien pueda abrir la página puede gastar tus ejecuciones y ver tus videos. Ponla detrás de un acceso con contraseña, por ejemplo [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/), antes de darle una dirección pública.
+- **Contraseña.** Escríbela en `ESTUDIO_CLAVE` (12 caracteres o más) antes de darle una dirección pública: quien entre puede gastar tu saldo y ver tus videos. La sesión dura 30 días; al cambiar la contraseña se cierran todas. En Railway el estudio no abre sin ella.
+- **Railway.** Usa la carpeta `studio` como raíz, monta un volumen en `/data` y pon `/api/health` como comprobación de salud.
 - **Memoria.** Montar dos videos de 33 segundos a la vez llegó a usar unos 4,7 GB. Usa un servidor de 8 GB.
 - **Copias.** Todo lo que no está en R2 vive en `/data`: proyectos, videos y base de datos. Cópialo con el estudio detenido.
-- **Limpieza en R2.** Si tu bucket borra archivos a los 7 días, como aconseja la guía de la app original, también borrará los videos del estudio. Quita esa regla o usa otro bucket.
+- **Limpieza en R2.** Si tu bucket borra archivos a los 7 días, como aconseja la guía de la app original, también borrará los videos del estudio, sean de Grok Bot o de Runware. Quita esa regla antes de publicar.
 
 ## Si algo falla
 

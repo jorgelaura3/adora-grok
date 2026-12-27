@@ -1,6 +1,6 @@
 # Usar Grok Bot en el estudio
 
-Grok Bot es el motor principal: hace los guiones, imágenes, clips, voces y música. El estudio envía un aviso firmado por cada pedido, la rutina genera el archivo y lo sube al bucket R2, y el estudio lo recoge ahí. No se usa ninguna API de pago por uso.
+Grok Bot es una de las dos opciones para hacer un video, junto con Runware: se elige en «Con qué se hace». Hace los guiones, imágenes, clips y voces. El estudio envía un aviso firmado por cada pedido, la rutina genera el archivo y lo sube al bucket R2, y el estudio lo recoge ahí. No se usa ninguna API de pago por uso.
 
 ## Preparación
 
@@ -10,7 +10,7 @@ Grok Bot es el motor principal: hace los guiones, imágenes, clips, voces y mús
 
 | Variable | Valor |
 |---|---|
-| `MOTOR` | `grokbot` |
+| `MOTOR` | `modelos` deja marcado Runware; `grokbot` deja marcado Grok Bot. En cada video puedes elegir el otro |
 | `GROK_BOT_WEBHOOK_URL` | El mismo de la app actual |
 | `GROK_BOT_SIGNING_SECRET` | El mismo de la app actual |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME` | Los del bucket |

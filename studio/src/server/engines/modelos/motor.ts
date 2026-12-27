@@ -85,7 +85,7 @@ export function crearMotorModelos(tabla: Tabla, motores: () => Motor[]): Motor {
       const motores = [...new Set(usosDe(kind).map((u) => elegido(u).motor))];
       const topes = motores.flatMap((m) => m.segundosAudio ?? []);
       return {
-        ...base, falta: () => falta([kind]),
+        ...base, falta: () => falta([kind]), nombres: motores.map((m) => m.nombre),
         ...(motores.length === 1 && { nombre: motores[0]!.nombre }),
         ...(topes.length && { segundosAudio: Math.min(...topes) }),
       };

@@ -34,7 +34,11 @@ for (const [pantalla, width] of [["escritorio", 1280], ["movil", 375]] as const)
     await page.setViewportSize({ width, height: 812 });
     await hastaResumen(page);
     await expect(page.getByRole("radio", { name: "Simulado" })).toBeChecked();
+    await expect(page.getByRole("radio", { name: "Runware" })).toHaveCount(1);
+    await expect(page.getByRole("radio", { name: "Grok Bot" })).toBeVisible();
     const fal = page.getByRole("radio", { name: /fal/i });
+    await expect(fal).toBeHidden();
+    await page.getByText("Otros motores").click();
     await expect(fal).toBeDisabled();
     await expect(fal).toHaveAccessibleDescription(/No disponible: falta.*FAL_KEY/);
     await expect(costo(page)).toContainText(/\d+ a \d+ ejecuciones/);
@@ -79,6 +83,7 @@ for (const [pantalla, width] of [["escritorio", 1280], ["movil", 375]] as const)
     await hastaResumen(page);
     await expect(page.getByRole("radio").first()).toHaveAccessibleName("Grok Bot");
     await expect(costo(page)).toContainText("14 a 36 ejecuciones");
+    await page.getByText("Otros motores").click();
     // Con el teclado: la que no está lista se salta.
     await page.getByRole("radio", { name: "Grok Bot" }).focus();
     await page.keyboard.press("ArrowDown");
@@ -98,6 +103,34 @@ for (const [pantalla, width] of [["escritorio", 1280], ["movil", 375]] as const)
     expect(pedido!.motor).toBe("fal");
   });
 }
+
+for (const [pantalla, width] of [["escritorio", 1280], ["movil", 375]] as const)
+  test(`${pantalla}: se elige entre Runware y Grok Bot`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 812 });
+    const kinds = ["text", "image", "video", "voice", "music"], listo = { kinds, disponible: true, falta: null, porDefecto: false };
+    await page.route("**/api/engines", (r) => r.fulfill({ json: [
+      { ...listo, id: "fal", nombre: "fal.ai" }, { ...listo, id: "grokbot", nombre: "Grok Bot" }, { ...listo, id: "runware", nombre: "Runware" },
+      { ...listo, id: "modelos", nombre: "Modelos elegidos", porDefecto: true, reparte: ["Runware"] },
+    ] }));
+    let motor: string | undefined;
+    await page.route(/\/api\/videos(\?|$)/, (r) => {
+      if (r.request().method() !== "POST") return r.fallback();
+      motor = r.request().postDataJSON().motor;
+      return r.fulfill({ status: 503, json: { error: "Prueba terminada" } });
+    });
+    await hastaResumen(page);
+    const grupo = page.getByRole("group", { name: "Con qué se hace" });
+    await expect(grupo.getByRole("radio")).toHaveCount(2);
+    await expect(grupo.getByRole("radio", { name: "Runware" })).toBeChecked();
+    await expect(grupo.getByRole("radio", { name: "Runware" })).toHaveAccessibleDescription(/Se paga por uso/);
+    await grupo.getByRole("radio", { name: "Grok Bot" }).check();
+    await expect(grupo.getByRole("radio", { name: "Grok Bot" })).toHaveAccessibleDescription(/gasta la cuota/);
+    await cabe(page);
+    await captura(page, `dos-motores-${pantalla}`);
+    await page.getByRole("button", { name: /^Crear/ }).click();
+    await expect(page.getByText("Prueba terminada")).toBeVisible();
+    expect(motor).toBe("grokbot");
+  });
 
 for (const [pantalla, width] of [["escritorio", 1280], ["movil", 375]] as const)
   test(`${pantalla}: continuar un video cancelado dice antes lo que cuesta, y sin el cálculo también se puede`, async ({ page }) => {
