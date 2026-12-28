@@ -89,7 +89,7 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 
 - **Hombre o mujer no se elige:** en Crear video cada tono trae uno fijo (`defecto` en `runware/modelos.ts`: Enérgica y Cercana, hombre; Cálida y Alegre, mujer). En Paso a paso sale de la descripción de la persona. En los videos cantados el tono solo va como indicación en el pedido de la canción; canta otra voz (leído en el código, 28-12-2026).
 - **Las muestras de voz** (`audio/muestras.ts`) se guardan como `muestra-voz-*` y no se borran. La clave sale del pedido exacto y de `locutor` (modelo y voz), así que cambiar la frase, el tono, el país o el modelo crea otra. Su gasto queda en el grupo del mismo nombre, no en el de un video.
-- **Un sonido que tarda en crearse se pide con la dirección en `<audio>` y `play()` en el mismo clic.** Si primero se espera a la respuesta, Safari en el celular puede negarse a reproducirlo.
+- **Un sonido que tarda en crearse se pide con la dirección en `<audio>` y `play()` en el mismo clic.** Si primero se espera a la respuesta, el navegador del celular puede negarse a reproducirlo. Falta probarlo en un teléfono real (28-12-2026).
 
 ## Lo que el estudio todavía no hace
 - La revisión de clips (L71) aún no se ha probado con clips reales: hasta entonces, míralos antes de entregar.
