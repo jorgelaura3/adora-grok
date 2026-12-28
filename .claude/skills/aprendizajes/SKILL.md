@@ -94,6 +94,11 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 - Sin uso se durmió a los 7 minutos, y la primera visita lo despertó en 3,3 s. Falta comprobar que no se duerma a mitad de un video.
 - Las copias de seguridad automáticas del volumen exigen el plan Pro; con el Hobby no hay.
 
+## Página «Ejemplos» (28-12-2026)
+- La lista está en `studio/src/server/ejemplos/lista.ts` y los archivos, en el bucket R2 con claves `ejemplo-*`. No van en el repo, que es público. Sin R2 la página sale vacía.
+- Para sumar uno: sube el archivo al bucket (videos en H.264 con `+faststart`, y una portada JPG) y agrega su línea. Solo se muestran los que tienen archivo.
+- Pon solo tiempos y costos medidos; si falta el dato, déjalo fuera.
+
 ## Cómo probar
 - Un simulador más permisivo que el servicio real esconde fallos. Cuando el servicio rechace algo, haz que `studio/tests/runware-falso.ts` lo rechace el mismo día (L58, L59, L62).
 - Un motor nuevo se prueba también por la puerta de entrada: presupuestar y crear un video de cada temática, no solo pedidos sueltos (L63).
