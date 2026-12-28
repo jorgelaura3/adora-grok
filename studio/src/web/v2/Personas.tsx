@@ -7,7 +7,8 @@ import { UsoMotores } from "../engines/Costo.tsx";
 import { Campo } from "../v1/campos.tsx";
 import { useAccion, useSeguir } from "../v1/seguir.ts";
 import { Fotos, type Foto } from "./Archivos.tsx";
-import { pasoDe, useCarga, useDevolverFoco, type PropsPaso } from "./comun.ts";
+import { useMuestras } from "../voz/Muestra.tsx";
+import { datosDe, pasoDe, useCarga, useDevolverFoco, type PropsPaso } from "./comun.ts";
 import { Pie } from "./Pie.tsx";
 
 type C = PropsPaso<"avatar">;
@@ -31,14 +32,14 @@ export function PasoPersonas(c: C) {
     <>
       <p className="muted">{personas.length > 1 ? "Este formato necesita dos personas distintas." : "Será la misma persona en todos los videos de este proyecto."} Son caras creadas por IA, salvo que uses tus propias fotos.</p>
       {personas.map((x) => (
-        <Papel key={x.etiqueta} c={c} letra={x.etiqueta} nombre={nombre(x)} persona={elegida(x.etiqueta)} avisar={(e) => setEstados((a) => (a[x.etiqueta] === e ? a : { ...a, [x.etiqueta]: e }))} />
+        <Papel key={x.etiqueta} c={c} letra={x.etiqueta} nombre={nombre(x)} persona={elegida(x.etiqueta)} lista={estados[x.etiqueta] === "listo"} avisar={(e) => setEstados((a) => (a[x.etiqueta] === e ? a : { ...a, [x.etiqueta]: e }))} />
       ))}
       <Pie c={c} falta={pendientes.length ? `Falta elegir: ${pendientes.join(" y ")}.` : undefined} />
     </>
   );
 }
 
-function Papel({ c, letra, nombre, persona, avisar }: { c: C; letra: Letra; nombre: string; persona?: PersonaProyecto; avisar(estado?: string): void }) {
+function Papel({ c, letra, nombre, persona, lista, avisar }: { c: C; letra: Letra; nombre: string; persona?: PersonaProyecto; /** Ya se sabe cómo es quien habla. */ lista: boolean; avisar(estado?: string): void }) {
   const { bor, editable, paso } = c;
   // Lo último que se pidió para este papel, por si no sale o hay que cambiar algo. No es un borrador: no impide aprobar.
   const ultima = `pedida.${letra}`;
@@ -61,10 +62,22 @@ function Papel({ c, letra, nombre, persona, avisar }: { c: C; letra: Letra; nomb
             {c.cat.voces.map((v) => <option key={v.id} value={v.id}>{v.nombre}{v.descripcion && `: ${v.descripcion}`}</option>)}
           </select>
           {c.error(`voz-${letra}`) && <p role="alert" className="error">{c.error(`voz-${letra}`)}</p>}
+          {lista && <Tonos c={c} persona={persona} />}
         </div>
       )}
       {editable && persona && !nueva && <button type="button" data-editar={clave} aria-label={`Cambiar de persona: ${nombre}`} disabled={c.ocupado} onClick={() => bor.poner(clave, bor.de<Nueva>(ultima) ?? NUEVA)}>Cambiar de persona</button>}
     </section>
+  );
+}
+
+function Tonos({ c, persona }: { c: C; persona: PersonaProyecto }) {
+  const muestras = useMuestras({ motor: c.p.motor?.id, pais: datosDe(c.p).brief.pais, persona: persona.avatarId, opcion: persona.opcion });
+  return (
+    <>
+      <ul className="voz-lista" aria-label="Muestras de cada tono">{c.cat.voces.map((v) => <li key={v.id}>{v.nombre}{muestras.boton(v)}</li>)}</ul>
+      {muestras.estado}
+      <p className="muted v1-ayuda">{muestras.hay && "Es la voz que narra, de hombre o de mujer según la descripción de la persona. "}Cuando habla a cámara, su voz la crea el video y puede sonar distinta.</p>
+    </>
   );
 }
 

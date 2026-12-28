@@ -59,6 +59,8 @@ export interface Motor {
   costo?(pedido: PedidoMotor): number | null;
   /** Solo en un motor que reparte su trabajo: quién hace y cobra ese pedido. */
   quien?(pedido: PedidoMotor): { id: string; nombre: string };
+  /** Con qué modelo y con cuál de sus voces se leería ese pedido: si cambia, suena distinto. Sin este método cuenta solo el motor. */
+  locutor?(pedido: PedidoVoz): string;
   /** Solo en un motor que reparte su trabajo: él mismo, con el nombre, los topes y lo que falta para ese tipo. */
   para?(kind: TipoMotor): Motor & { /** Quiénes hacen ese tipo. */ nombres?: string[] };
 }

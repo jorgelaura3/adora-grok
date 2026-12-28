@@ -87,6 +87,10 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 - **Repite la descripción de cada personaje con las mismas palabras**, también si es un muñeco: en el video de crochet cambió de una escena a otra.
 - **Una narración es un solo pedido de voz.** Escena por escena, la misma voz varió entre 125 y 200 Hz; en una toma, entre 137 y 148 (L64). En los clips hablados con una persona de referencia varió poco (174–205 Hz).
 
+- **Hombre o mujer no se elige:** en Crear video cada tono trae uno fijo (`defecto` en `runware/modelos.ts`: Enérgica y Cercana, hombre; Cálida y Alegre, mujer). En Paso a paso sale de la descripción de la persona. En los videos cantados el tono solo va como indicación en el pedido de la canción; canta otra voz (leído en el código, 28-12-2026).
+- **Las muestras de voz** (`audio/muestras.ts`) se guardan como `muestra-voz-*` y no se borran. La clave sale del pedido exacto y de `locutor` (modelo y voz), así que cambiar la frase, el tono, el país o el modelo crea otra. Su gasto queda en el grupo del mismo nombre, no en el de un video.
+- **Un sonido que tarda en crearse se pide con la dirección en `<audio>` y `play()` en el mismo clic.** Si primero se espera a la respuesta, Safari en el celular puede negarse a reproducirlo.
+
 ## Lo que el estudio todavía no hace
 - La revisión de clips (L71) aún no se ha probado con clips reales: hasta entonces, míralos antes de entregar.
 - Los subtítulos pueden tapar la marca, porque van siempre a la misma altura.
