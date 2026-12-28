@@ -53,7 +53,7 @@ export function pedidoImagen(c: CargaImagen, fotos: string[], correcciones: stri
       fotos.length ? "Las imágenes de producto adjuntas mandan sobre cómo es el producto; no copies su fondo ni su encuadre." : "",
       fichaPersonas(c.personas),
       conservar(c.personas),
-      "Un solo plano, con objetos posibles y manos correctas. Sin texto, subtítulos, logotipos añadidos ni marcas de agua.",
+      "Un solo plano, con objetos posibles y manos correctas. Sin texto, subtítulos, logotipos añadidos ni marcas de agua. Los letreros, carteles y fachadas del fondo van lisos o desenfocados, sin letras que se lean; solo llevan texto el producto y las pantallas que pida la ESCENA.",
       corregir(correcciones),
     ),
     inputs: [
@@ -96,7 +96,7 @@ export function pedidoClip(c: CargaClip, imagen: string, fotos: string[], segund
       // La imagen inicial ya las muestra: describirlas solo hace falta para saber quién habla, y algunos modelos admiten poco texto.
       fichaPersonas(speech ? c.personas : c.personas.filter((p) => p.keys.length)),
       c.personas.some((p) => p.keys.length) ? "Cada persona conserva en todo el clip la cara, el pelo y el cuerpo de sus imágenes adjuntas; la imagen inicial manda sobre la ropa, el lugar y el encuadre." : "",
-      "Movimiento coherente con el estilo y con la escena; nada se deforma sin motivo. Las personas y los personajes terminan con la misma cara, piel, pelo y ropa con que empiezan. Sobre los objetos no aparecen letras ni dibujos nuevos, y los que ya tienen no cambian. No aparecen objetos, manos ni personas que no estén en la escena. Sin texto ni subtítulos.",
+      "Movimiento coherente con el estilo y con la escena; nada se deforma sin motivo. Las personas y los personajes terminan con la misma cara, piel, pelo y ropa con que empiezan. Sobre los objetos no aparecen letras ni dibujos nuevos, y los que ya tienen no cambian. No aparecen objetos, manos ni personas que no estén en la escena. Los letreros del fondo siguen lisos o desenfocados, sin letras. Sin texto ni subtítulos.",
       corregir(rechazos),
     ),
     inputs: [{ role: "first_frame", key: imagen }, ...entradasProducto(fotos.filter((f) => f !== imagen)), ...entradasPersonas(c.personas)],

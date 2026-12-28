@@ -10,7 +10,7 @@ import { ErrorDefinitivo, type ContextoTrabajo, type Ctx } from "../../contracts
 import type { Calidad } from "../../../shared/schemas.ts";
 import { ffmpeg, sondear } from "../../montage/ffmpeg.ts";
 import { lienzoDe } from "../../montage/lienzo.ts";
-import type { EntradaMontaje } from "../../montage/montar.ts";
+import type { EntradaMontaje, EscenaMontaje } from "../../montage/montar.ts";
 import type { ResultadoClipEscena, ResultadoImagenEscena } from "../../scenes/tipos.ts";
 import type { VideoTerminado } from "./tipos.ts";
 
@@ -27,7 +27,7 @@ export interface CargaToma {
   segundos?: number;
   calidad?: Calidad;
 }
-export interface ResultadoToma { key: string; seconds: number; avisos: string[] }
+export interface ResultadoToma { key: string; seconds: number; avisos: string[]; /** Si se ve un solo clip, las suyas. */ zonas?: EscenaMontaje["zonas"] }
 export interface CargaMontaje {
   escenas: { texto: string; /** Trabajo que da la imagen: un clip o una toma. */ clip: string; /** Voz del catálogo; sin ella suena la toma. */ voz?: string; muda?: boolean }[];
   /** Trabajo con el sonido de la tarjeta final. */
@@ -132,7 +132,8 @@ export function registrarTrabajos(ctx: Ctx) {
       const salida = join(dir, "toma.mp4");
       await ffmpeg([...entradas, "-filter_complex", filtros.join(";"), "-map", "[v]", ...(voz ? ["-map", "[a]", "-c:a", "aac", "-b:a", "192k"] : []),
         "-frames:v", String(cuadros), "-t", dura.toFixed(4), "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", "-movflags", "+faststart", salida], signal);
-      return await guardar("mp4", "video/mp4", salida, dura);
+      const { zonas } = c.cuadros.length === 1 ? resultado<ResultadoClipEscena>(c.cuadros[0]!, "un clip") : {};
+      return { ...await guardar("mp4", "video/mp4", salida, dura), ...(zonas && { zonas }) };
     } finally { await rm(dir, { recursive: true, force: true }); }
   }, { concurrency: 3 });
 
@@ -141,7 +142,8 @@ export function registrarTrabajos(ctx: Ctx) {
     const pista = c.musica ? audio.listarMusica().find((m) => m.origen === "carpeta") : undefined;
     const entrada: EntradaMontaje = {
       escenas: c.escenas.map((e) => {
-        const base = { clipKey: resultado<{ key: string }>(e.clip, "un clip").key, texto: e.texto };
+        const { key: clipKey, zonas } = resultado<Pick<ResultadoClipEscena, "key" | "zonas">>(e.clip, "un clip");
+        const base = { clipKey, zonas, texto: e.texto };
         if (!e.voz) return { ...base, usarAudioClip: !e.muda };
         const voz = resultado<AudioVoz>(e.voz, "una voz");
         return { ...base, vozKey: voz.key, words: voz.words };

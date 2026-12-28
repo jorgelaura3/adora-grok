@@ -2,6 +2,7 @@
 import { z } from "zod";
 import type { Entrada } from "../../shared/engine.ts";
 import type { Ctx } from "../contracts.ts";
+import type { Zona } from "../montage/franja.ts";
 import type { RevisorImagen } from "../scenes/tipos.ts";
 import { entradasPersonas } from "../scenes/pedidos.ts";
 import { bloque, pedirJson } from "../script/pedir.ts";
@@ -20,8 +21,16 @@ export const Revision = z.object({
   })),
   motivo: z.string(),
   puntaje: z.number().min(0).max(10),
+  /** Solo decide dónde van los subtítulos: si llega mal, no vale la pena pedir otra revisión. */
+  zonas: z.array(z.object({ que: z.enum(["marca", "producto", "cara"]), desde: z.number(), hasta: z.number() })).catch([]),
 });
-export type Revision = z.infer<typeof Revision>;
+export type Revision = Omit<z.infer<typeof Revision>, "zonas"> & { zonas?: Zona[] };
+
+const ALTO_ZONAS = 1000;
+/** En fracciones del alto. Lo que no tiene sentido se descarta. */
+const leerZonas = (zonas: Zona[]): Zona[] => zonas
+  .filter((z) => z.desde >= 0 && z.hasta <= ALTO_ZONAS && z.hasta - z.desde >= ALTO_ZONAS / 100)
+  .map(({ que, desde, hasta }) => ({ que, desde: desde / ALTO_ZONAS, hasta: hasta / ALTO_ZONAS }));
 
 /** Vacío o no válido = 2; 0 = sin revisión. */
 export function maxCorrecciones(valor: string | undefined): number {
@@ -68,6 +77,7 @@ ${deOtraEscena.length ? "- La misma persona lleva otra ropa u otro peinado que e
 # Variación normal, no es un problema
 - Otro ángulo, distancia, encuadre, fondo, luz, reflejos o sombras que en la referencia; partes tapadas por una mano o fuera de cuadro.
 - El producto abierto, en uso, con contenido o visto por dentro, si la escena lo pide.
+- Letreros, carteles o rótulos lejanos del fondo que no se leen o llevan letras sin sentido: no los cuentes como problema ni bajes la nota. Solo importan si están cerca, en primer plano o pegados al producto.
 - Estilos como lana, plastilina, dibujo o miniatura: cambian el material, la textura y los detalles finos. Basta con que el producto se reconozca y conserve su forma, sus piezas principales y sus colores.
 ${conFotos.length ? `- La cara no se ve o no se distingue: planos de manos o de detalle, de espaldas, muy de lejos, tapada o fuera de cuadro. Entonces no hay nada que comparar: no lo cuentes como problema ni bajes la nota.
 - En la misma persona, otro gesto, ángulo${deOtraEscena.length ? " o luz" : ", luz, ropa, peinado o maquillaje"} que en sus fotos.
@@ -76,6 +86,7 @@ ${conFotos.length ? `- La cara no se ve o no se distingue: planos de manos o de 
 - \`problemas\`: solo los que se ven de verdad, uno por elemento y concretos: en \`detalle\`, qué se ve y cómo debería ser. Vacío si no hay.
 - \`motivo\`: una frase corta en español con lo más importante que hay que corregir. Vacío si no hay nada.
 - \`puntaje\`: de 0 a 10. 9 o 10, sin defectos; 7 u 8, detalles menores que casi nadie notaría; 4 a 6, un defecto claro, como texto añadido o una escena que no es la pedida; 0 a 3, hay un problema grave o la imagen no sirve. Con menos de ${PUNTAJE_MINIMO}, o con un problema grave, la imagen se hace otra vez.
+- \`zonas\`: dónde están la marca que se lee en el producto (\`marca\`), el producto entero (\`producto\`) y cada cara de quienes protagonizan la escena (\`cara\`). \`desde\` y \`hasta\` son su borde de arriba y su borde de abajo, de 0 (arriba de la imagen) a ${ALTO_ZONAS} (abajo). Sirve para no taparlos con los subtítulos y no cambia la nota. Omite lo que no se vea.
 Devuelve solo un JSON que cumpla el esquema indicado, sin explicaciones ni Markdown.`;
 }
 
@@ -91,7 +102,7 @@ export function crearRevisor(ctx: Pick<Ctx, "engines">): RevisorImagen {
     });
     const grave = r.problemas.some((p) => p.grave);
     const aprobada = r.puntaje >= PUNTAJE_MINIMO && !grave;
-    return { aprobada, puntaje: grave ? Math.min(r.puntaje, TOPE_CON_GRAVE) : r.puntaje, motivo: motivoCompleto(r, aprobada) };
+    return { aprobada, puntaje: grave ? Math.min(r.puntaje, TOPE_CON_GRAVE) : r.puntaje, motivo: motivoCompleto(r, aprobada), zonas: leerZonas(r.zonas) };
   };
 }
 

@@ -1,6 +1,7 @@
 import type { Aspecto, PedidoVideo } from "../../shared/engine.ts";
 import type { Calidad } from "../../shared/schemas.ts";
 import type { OpcionesMotor, Trabajo } from "../contracts.ts";
+import type { Zona } from "../montage/franja.ts";
 
 export interface EscenaVisual {
   numero: number;
@@ -68,9 +69,9 @@ export interface PedidoCambio {
   escena: Partial<Pick<EscenaVisual, "queSeVe" | "vozJobId" | "segundos" | "speech">>;
 }
 
-export interface ResultadoImagenEscena { key: string; avisos: string[] }
+export interface ResultadoImagenEscena { key: string; avisos: string[]; /** Lo que vio la revisión; sin ella no se sabe. */ zonas?: Zona[] }
 /** `seconds` es la duración medida del archivo. */
-export interface ResultadoClipEscena { key: string; seconds: number; keyImagen: string; avisos: string[]; /** Lo que la revisión vio mal. */ defectos?: string[] }
+export interface ResultadoClipEscena { key: string; seconds: number; keyImagen: string; avisos: string[]; /** Lo que la revisión vio mal. */ defectos?: string[]; /** Las de su imagen inicial. */ zonas?: Zona[] }
 
 interface CargaComun {
   prefijo: string; version: number; escena: EscenaVisual; producto: ProductoVisual; estiloVisual: string;
@@ -101,7 +102,7 @@ export interface EstadoClip {
 }
 
 /** `puntaje` es null si no se pudo revisar. */
-export interface IntentoImagen { key: string; aprobada: boolean; puntaje: number | null; motivo: string }
+export interface IntentoImagen { key: string; aprobada: boolean; puntaje: number | null; motivo: string; zonas?: Zona[] }
 export interface EstadoImagen {
   externalId?: string;
   /** Imagen válida que aún no pasó por el revisor. */
@@ -140,7 +141,7 @@ export interface Escenas {
  */
 export type RevisorImagen = (args: OpcionesMotor & {
   key: string; escena: EscenaVisual; estiloVisual: string; producto: ProductoVisual; personas: PersonaVisual[]; signal: AbortSignal;
-}) => Promise<{ aprobada: boolean; puntaje: number; motivo: string }>;
+}) => Promise<{ aprobada: boolean; puntaje: number; motivo: string; zonas?: Zona[] }>;
 
 /** Devuelve los problemas graves, vacío si no hay. */
 export type RevisorClip = (args: {

@@ -243,9 +243,10 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla): { encolarPiezas: Enco
         const { voz, tipo } = guion!.escenas.find((x) => x.numero === e.numero)!;
         const audio = e.voz ? resultado<AudioVoz>(e.voz, `la voz de la escena ${e.numero}`) : undefined;
         // Con canción, el texto es lo que suena en ese tramo: puede no coincidir justo con el verso de la escena.
-        if (cancion) return { clipKey: clips[i]!.key, texto: audio!.words.map((w) => w.text).join(" "), words: audio!.words, seconds: audio!.seconds };
+        const { key: clipKey, zonas } = clips[i]!;
+        if (cancion) return { clipKey, zonas, texto: audio!.words.map((w) => w.text).join(" "), words: audio!.words, seconds: audio!.seconds };
         return {
-          clipKey: clips[i]!.key, texto: voz,
+          clipKey, zonas, texto: voz,
           ...(audio ? { vozKey: audio.key, words: audio.words } : { usarAudioClip: tipo !== "mudo" }),
         };
       }),

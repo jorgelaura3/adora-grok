@@ -234,7 +234,31 @@ Empiezan en L36 porque se escribieron primero en otro repositorio; se conserva e
 - Rule: waits for a state use a generous limit set once for the whole suite. They still return as soon as the state is reached.
 - Enforced by: `studio/vitest.config.ts`
 
-## L74 — The lowest price in the estimate was above the real cost
+## L74 — Subtitles covered the brand on the product (#85)
+- Symptom: in the TORTILÍN video the subtitles sat on the product, touching its name, in two of three scenes.
+- Root cause: every scene used the same height, although the image review had already looked at the picture and knew where the product was.
+- Rule: the image review also reports where the brand, the product and the faces are, and each scene picks one free band inside the safe zone. When it is not known, the usual height stays. A bad value there never costs another review.
+- Enforced by: `studio/tests/t85-errores.test.ts`
+
+## L75 — Shop signs in the background had made-up words (#85)
+- Symptom: a sign read "TIENDIARONDEJDA" behind the people for the whole video.
+- Root cause: the request said "no added text", which a street full of shops does not trigger. Nothing said how the signs should look.
+- Rule: say what to draw instead of the unwanted thing: background signs are plain or out of focus. The reviewer does not reject an image for distant signs, since each correction is another paid image.
+- Enforced by: `studio/tests/t85-errores.test.ts`
+
+## L76 — The clip review reported a hand that was fine (#85)
+- Symptom: it said "fused fingers" for a hand that, frame by frame, only moves and then closes loosely with four separate fingers.
+- Root cause: any problem marked as serious became a warning, with no certainty, no place and no need to appear twice. Vision models see deformed fingers in motion blur and closed hands.
+- Rule: a warning needs high certainty and the same defect in two of the three frames, and says where it is. The last two frames are close together so that damage at the end still counts.
+- Enforced by: `studio/tests/t31-revisar-clips.test.ts`
+
+## L77 — The reporter never asked anything in the street interview (#85)
+- Symptom: the interviewee said all three lines.
+- Root cause: with three scenes, the question and the answer were merged into one scene, where only one person may speak. Nothing checked who spoke.
+- Rule: the question has its own scene, and the code checks that the reporter asks first and the other person answers. A script written by the user is not checked.
+- Enforced by: `studio/tests/t11-guion.test.ts`
+
+## L78 — The lowest price in the estimate was above the real cost
 - Symptom: a three-scene street interview was quoted at 1.61 to 2.37 USD and cost 1.0855.
 - Root cause: the minimum priced every short review as a full script and every spoken clip at its assumed length, not at the shorter length real lines have.
 - Rule: the minimum uses what was measured on real orders, the maximum keeps the worst case, and every measured order becomes a test that must fall inside the range.

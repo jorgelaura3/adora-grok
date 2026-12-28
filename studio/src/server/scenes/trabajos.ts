@@ -7,7 +7,7 @@ import { revisaClips } from "../review/clip.ts";
 import { conCalidadPosible } from "./calidad.ts";
 import { ArchivoInvalido, validarClip, validarHabla, validarImagen } from "./medios.ts";
 import { muestraProducto, pedidoClip, pedidoImagen } from "./pedidos.ts";
-import type { CargaClip, CargaImagen, EstadoClip, EstadoImagen, ResultadoClipEscena, ResultadoImagenEscena } from "./tipos.ts";
+import type { CargaClip, CargaImagen, EstadoClip, EstadoImagen, IntentoImagen, ResultadoClipEscena, ResultadoImagenEscena } from "./tipos.ts";
 
 const MAX_CORRECCIONES = 2;
 
@@ -82,7 +82,7 @@ export function crearTrabajos(ctx: Ctx) {
           return revisar();
         });
         signal.throwIfAborted();
-        guardar({ intentos: [...intentos, { key, aprobada: r.aprobada, puntaje: r.puntaje, motivo: r.motivo }] });
+        guardar({ intentos: [...intentos, { key, aprobada: r.aprobada, puntaje: r.puntaje, motivo: r.motivo, ...(r.zonas?.length && { zonas: r.zonas }) }] });
       } catch (e) {
         if (signal.aborted) throw e;
         avisos.push(`Escena ${c.escena.numero}: no se pudo revisar la imagen${intentos.length ? " corregida y se usa sin revisar" : ""} (${mensaje(e)})`);
@@ -91,19 +91,20 @@ export function crearTrabajos(ctx: Ctx) {
       }
     }
 
+    const entregar = ({ key, zonas }: IntentoImagen) => ({ key, avisos, ...(zonas && { zonas }) });
     const ultimo = estado.intentos.at(-1)!;
     // Sin revisar, la corrección sigue siendo mejor apuesta que una imagen ya rechazada.
-    if (ultimo.aprobada || ultimo.puntaje === null) return { key: ultimo.key, avisos };
+    if (ultimo.aprobada || ultimo.puntaje === null) return entregar(ultimo);
     // A igual puntaje gana la más reciente, que ya lleva las correcciones.
     const mejor = estado.intentos.reduce((a, b) => (b.puntaje! >= a.puntaje! ? b : a));
     avisos.push(`Escena ${c.escena.numero}: la imagen no pasó la revisión: ${mejor.motivo}`);
-    return { key: mejor.key, avisos };
+    return entregar(mejor);
   }
 
   async function clip(c: CargaClip, { job, signal, progress, save }: ContextoTrabajo): Promise<ResultadoClipEscena> {
     const reemplazado = ctx.services.escenas.vigentes(job.groupId, c.prefijo).some((e) => e.numero === c.escena.numero && e.clip.id !== job.id);
     if (reemplazado) throw new ErrorDefinitivo(`Este clip de la escena ${c.escena.numero} ya fue reemplazado por otro`);
-    const keyImagen = resultado<ResultadoImagenEscena>(c.imagenJobId, "la imagen de la escena").key;
+    const { key: keyImagen, zonas } = resultado<ResultadoImagenEscena>(c.imagenJobId, "la imagen de la escena");
     const { vozJobId } = c.escena;
     const segundos = vozJobId ? resultado<{ seconds?: number }>(vozJobId, "la voz").seconds : c.escena.segundos;
     if (!segundos || !(segundos > 0)) throw new ErrorDefinitivo(`La escena ${c.escena.numero} no tiene una duración válida`);
@@ -139,7 +140,7 @@ export function crearTrabajos(ctx: Ctx) {
       });
     }
     return {
-      key, seconds, keyImagen, ...(defectos.length && { defectos }),
+      key, seconds, keyImagen, ...(zonas && { zonas }), ...(defectos.length && { defectos }),
       avisos: [...avisosDe(seconds), ...avisoCalidad, ...(defectos.length ? [`Escena ${c.escena.numero}: mira el clip antes de publicar: ${defectos.join("; ")}. Puedes rehacer solo ese clip.`] : [])],
     };
   }
