@@ -11,7 +11,7 @@ export interface Gasto {
   sinPrecio: number;
 }
 export interface GastoDetalle extends Gasto {
-  /** Grupo de la cola; las consultas del guion van juntas, con el id vacío. */
+  /** Grupo de la cola; las consultas del guion y las muestras de voz van juntas, con el id vacío. */
   id: string; tipo: TipoRecurso | null; titulo: string;
   /** ISO, del último pedido. */
   ultimo: string;

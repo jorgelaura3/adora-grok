@@ -9,7 +9,7 @@ export function rango(p: Periodo, hoy = new Date()): { desde?: string; hasta?: s
 export const usd = (n: number) => (n > 0 && n < 0.005 ? "menos de US$ 0.01" : `US$ ${n.toFixed(2)}`);
 
 const TIPO: Record<NonNullable<GastoDetalle["tipo"]>, string> = {
-  video: "Video", proyecto: "Paso a paso", persona: "Persona", analisis: "Anuncio analizado", consulta: "Guion", musica: "Música",
+  video: "Video", proyecto: "Paso a paso", persona: "Persona", analisis: "Anuncio analizado", consulta: "Guion", muestra: "Voz", musica: "Música",
 };
 export const tipoDe = (d: GastoDetalle) => (d.tipo ? TIPO[d.tipo] : "Otro");
 

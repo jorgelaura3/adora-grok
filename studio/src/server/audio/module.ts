@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ErrorDefinitivo, type Ctx, type Modulo } from "../contracts.ts";
 import { tipoPorClave } from "../storage/claves.ts";
+import { rutasMuestras } from "./muestras.ts";
 import { crearMusica, generarMusica, NuevaPista, type PedidoMusicaFondo, type Pista } from "./musica.ts";
 import { normalizarArchivo } from "./sonido.ts";
 import { archivosDeNarracion, narracion, pedidoVoz, TABLA_PARTES, vozEscena, type PedidoNarracion, type PedidoVozEscena } from "./voz.ts";
@@ -83,6 +84,7 @@ export default {
     ctx.queue.register("musica.generar", generarMusica(ctx));
     const { recursos } = ctx.services;
     ctx.app.get("/api/musica", (c) => c.json(audio.listarMusica().filter((p) => p.origen === "carpeta" || recursos.esVisible(p.id))));
+    rutasMuestras(ctx);
     ctx.app.post("/api/musica", async (c) => {
       const pista = await audio.musica.agregar(NuevaPista.parse(await c.req.json()));
       if (pista) recursos.anotar(pista.id, "musica", pista.nombre);

@@ -14,7 +14,7 @@ import { ArchivoInvalido, validarClip, validarImagen } from "../../scenes/medios
 import { tipoPorClave } from "../../storage/claves.ts";
 import { leerMedia } from "../grokbot/resultado.ts";
 import { API, crearApi, errorDeCuenta, esDeCupo, SinRespuesta, type ErrorRunware, type Respuesta } from "./api.ts";
-import { comprobar, costoDe, crearTarea, entradasDe, modeloPara, type Adjunto } from "./tarea.ts";
+import { comprobar, costoDe, crearTarea, entradasDe, locutorDe, modeloPara, type Adjunto } from "./tarea.ts";
 
 const MB = 1024 * 1024;
 const MAX_RESULTADO = 500 * MB;
@@ -174,6 +174,7 @@ export function crearMotorRunware({ env, db, almacen, url = API, esperas = {} }:
     kinds: ["text", "image", "video", "voice", "music"],
     falta: () => (clave() ? null : "falta configurar RUNWARE_API_KEY"),
     costo: (pedido) => costoDe(modeloPara(pedido), pedido),
+    locutor: locutorDe,
 
     async start(pedido, signal) {
       const modelo = modeloPara(pedido);

@@ -1,5 +1,5 @@
 // Convierte un pedido del estudio en la tarea que espera cada modelo de Runware.
-import type { Entrada, PedidoMotor, PedidoVideo } from "../../../shared/engine.ts";
+import type { Entrada, PedidoMotor, PedidoVideo, PedidoVoz } from "../../../shared/engine.ts";
 import { ErrorDefinitivo } from "../../contracts.ts";
 import { MODELOS, type Modelo, type ModeloVideo, type ModeloVoz } from "./modelos.ts";
 
@@ -31,15 +31,22 @@ const describir = (e: Pick<Entrada, "role" | "label">) => `${QUE_ES[e.role]}${e.
 
 const MUJER = /(?<!\p{L})(mujer|chica|señora|señorita|joven ella|niña|abuela|madre|mamá)(?!\p{L})/iu;
 const HOMBRE = /(?<!\p{L})(hombre|chico|señor|niño|abuelo|padre|papá|varón)(?!\p{L})/iu;
+/** null si la descripción no lo dice. */
+export function generoDe(quien: string): "hombre" | "mujer" | null {
+  const mujer = quien.search(MUJER), hombre = quien.search(HOMBRE);
+  if (mujer < 0 && hombre < 0) return null;
+  // Si nombra a los dos, cuenta el primero: es quien se describe.
+  return hombre < 0 || (mujer >= 0 && mujer < hombre) ? "mujer" : "hombre";
+}
 /** Quien habla se describe en el estilo: la voz debe corresponderle. */
 function vozDe(m: ModeloVoz, voz: string, estilo = ""): string {
   const v = m.voces[voz];
   if (!v) throw noAdmite(m, `no tiene una voz para «${voz}»`);
-  const quien = estilo.split("Es la voz de esta persona:")[1] ?? "";
-  const mujer = quien.search(MUJER), hombre = quien.search(HOMBRE);
-  if (mujer < 0 && hombre < 0) return v[v.defecto];
-  // Si nombra a los dos, cuenta el primero: es quien se describe.
-  return hombre < 0 || (mujer >= 0 && mujer < hombre) ? v.mujer : v.hombre;
+  return v[generoDe(estilo.split("Es la voz de esta persona:")[1] ?? "") ?? v.defecto];
+}
+export function locutorDe(pedido: PedidoVoz): string {
+  const m = modeloPara(pedido) as ModeloVoz;
+  return `${m.id}:${vozDe(m, pedido.voice, pedido.style)}`;
 }
 
 /** Lanza ErrorDefinitivo si el modelo no puede con el pedido. No mira los archivos. */

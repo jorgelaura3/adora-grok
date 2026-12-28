@@ -43,7 +43,7 @@ export default {
         const lista = porPersona.get(f.persona) ?? [];
         porPersona.set(f.persona, lista);
         const gasto = { usd: redondo(f.cobrado + f.estimado), cobrado: redondo(f.cobrado), estimado: redondo(f.estimado), sinPrecio: f.sinPrecio };
-        const suelto = f.tipo === "consulta" || f.tipo === null;
+        const suelto = f.tipo === "consulta" || f.tipo === "muestra" || f.tipo === null;
         const juntas = suelto && lista.find((d) => d.tipo === f.tipo);
         if (juntas) Object.assign(juntas, sumar([juntas, gasto]));
         else lista.push({

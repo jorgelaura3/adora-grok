@@ -195,7 +195,9 @@ describe("un invitado no se entera de con qué se hace", () => {
 
     const ids: [RegExp, string[]][] = [[/^\/videos\/:/, [bueno, malo]], [/^\/proyectos\/:/, [proyecto]], [/^\/avatares\/:/, [persona]], [/^\/consultas\/:/, [consulta]], [/^\/referencias\/:/, [anuncio]], [/^\/usos\/:/, [bueno, malo, proyecto, `avatar-${persona}`]]];
     const vistas: string[] = [], malas: string[] = [];
-    const rutas = [...new Set(s.app.routes.filter((r) => r.method === "GET" && r.path.startsWith("/api/")).map((r) => r.path.slice(4)))].filter((r) => r !== "/*" && !r.startsWith("/files/"));
+    const rutas = [...new Set(s.app.routes.filter((r) => r.method === "GET" && r.path.startsWith("/api/")).map((r) => r.path.slice(4)))]
+      // Estas no responden JSON: se miran en «las muestras de voz son de todos» y abajo.
+      .filter((r) => r !== "/*" && !r.startsWith("/files/") && r !== "/voces/:voz/muestra");
     for (const r of rutas) for (const id of ids.find(([de]) => de.test(r))?.[1] ?? ["1"]) {
       const ruta = r.replace(/:[a-z]+/i, id).replace(/:paso/, "datos").replace(/:[a-zA-Z]+/g, "1"), { status, cuerpo } = await ana(ruta);
       if (/^\/(engines|modelos|gasto)/.test(ruta)) { expect(status, ruta).toBe(403); continue; }
@@ -204,7 +206,7 @@ describe("un invitado no se entera de con qué se hace", () => {
       if (n.length) malas.push(`${ruta}: ${n}`);
     }
     expect(malas).toEqual([]);
-    expect(vistas).toEqual(expect.arrayContaining(["/videos", `/videos/${bueno}`, `/videos/${malo}`, `/usos/${bueno}`, "/ejemplos", "/catalog", "/proyectos", `/proyectos/${proyecto}`, `/avatares/${persona}`, `/consultas/${consulta}`, `/referencias/${anuncio}`, "/health"]));
+    expect(vistas).toEqual(expect.arrayContaining(["/videos", `/videos/${bueno}`, `/videos/${malo}`, `/usos/${bueno}`, "/ejemplos", "/catalog", "/voces/muestras", "/proyectos", `/proyectos/${proyecto}`, `/avatares/${persona}`, `/consultas/${consulta}`, `/referencias/${anuncio}`, "/health"]));
 
     const costo = (await ana("/costos/videos", { ...pedido, motor: "runware" })).cuerpo;
     expect(nombra(JSON.stringify(costo))).toEqual([]);
@@ -230,8 +232,8 @@ describe("un invitado no se entera de con qué se hace", () => {
     const s = await appDePrueba(claves);
     const conId = new Set(s.app.routes.map((r) => r.path).filter((p) => /^\/api\/[^:]*:/.test(p)));
     const sinDueno = [...conId].filter((p) => recursoDe(s.ctx, p.replace(/:[a-zA-Z]+/g, "x")) === undefined);
-    // Los archivos se abren con una clave que no se puede adivinar.
-    expect(sinDueno).toEqual(["/api/files/:key"]);
+    // Los archivos se abren con una clave que no se puede adivinar; las muestras de voz son de todos.
+    expect(sinDueno.sort()).toEqual(["/api/files/:key", "/api/voces/:voz/muestra"]);
   });
 });
 
@@ -278,6 +280,23 @@ describe("la cuenta", () => {
     const personas = await s.gasto(admin);
     expect(personas.map((p) => [p.id, p.detalle.map((d) => d.id)]).sort()).toEqual([["ana", [a]], ["luis", [b]]]);
     expect(personas[0]!.usd).toBeCloseTo(personas[1]!.usd);
+  });
+
+  it("las muestras de voz son de todos, y las paga quien las pidió primero", async () => {
+    const s = await abrir();
+    const oir = async (nombre: string) => {
+      const headers = { cookie: await entrarComo(s.app, nombre) };
+      const r = await s.app.request("/api/voces/cercano/muestra?motor=mock", { headers }), destino = r.headers.get("location")!;
+      expect(r.status).toBe(302);
+      expect(destino).toMatch(/^\/api\/files\/muestra-voz-cercano-\w+\.wav$/);
+      const archivo = await s.app.request(destino, { headers });
+      expect([archivo.status, archivo.headers.get("content-type")]).toEqual([200, "audio/wav"]);
+      return destino;
+    };
+    expect(await oir("Luis")).toBe(await oir("Ana"));
+    // El motor que mandó un invitado no cuenta.
+    expect(s.control.pedidos.filter((p) => p.kind === "voice")).toHaveLength(1);
+    expect(await s.gasto(await s.como())).toMatchObject([{ id: "luis", videos: 0, detalle: [{ tipo: "muestra", titulo: "Muestras de voz" }] }]);
   });
 
   it("los datos de antes de los invitados abren y son del administrador", async () => {

@@ -2,7 +2,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { quien, type Persona } from "./sesion.ts";
 
-export type TipoRecurso = "video" | "proyecto" | "persona" | "analisis" | "consulta" | "musica";
+export type TipoRecurso = "video" | "proyecto" | "persona" | "analisis" | "consulta" | "muestra" | "musica";
 export const ESQUEMA = `CREATE TABLE IF NOT EXISTS recursos (
     id TEXT PRIMARY KEY, persona TEXT NOT NULL, tipo TEXT NOT NULL, titulo TEXT NOT NULL, creado TEXT NOT NULL
   ) WITHOUT ROWID;
