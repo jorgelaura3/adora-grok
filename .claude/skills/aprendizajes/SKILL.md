@@ -19,6 +19,7 @@ description: Lo aprendido en Adora AI (el estudio de videos con IA de este repo)
 - **`studio/.env` se usa, no se lee.** Pásalo con `node --env-file` y comprueba solo si una variable existe.
 - **El producto se llama Adora AI**, no por el nombre del repo.
 - **Que funcione primero.** No sumes funciones de seguridad que nadie pidió.
+- **El repo es público.** Nada privado en commits, issues ni PRs.
 - **La app de la raíz no se toca:** lo nuevo va en `studio/`.
 - **La espera importa:** la generación debe sentirse inmediata. Si algo tarda, mide qué y dilo con números.
 - **Las lecciones viven en el repo donde ocurrió el fallo.**
@@ -84,6 +85,14 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 - Pide la narración entera en una ejecución: 24 s de voz llegaron en 103 s. Cinco voces a la vez tardaron entre 6 y 14 minutos (L67).
 - El primer video completo (SUMAQ, 5 escenas) tardó 18 min y usó 26 ejecuciones: 5 imágenes, 6 textos, 5 clips y 10 voces, 5 de ellas repetidas por no esperar. Con una sola narración serían unas 17.
 - Tiene una cuota semanal, y las pruebas de diciembre de 2026 la agotaron.
+
+## Publicar en Railway (28-12-2026)
+- **Nada se publica solo.** Railway no está conectado a GitHub, porque solo el dueño del repo puede instalar su app. Después de integrar un cambio de `studio/`, súbelo desde el Mac.
+- Sube una copia limpia de `origin/main`, nunca la carpeta de trabajo, para que no viaje ningún `.env`: `D=$(mktemp -d); git archive origin/main | tar -x -C $D && railway up $D --path-as-root -p <proyecto> -e <entorno> -s <servicio> --ci`. Va la raíz del repo, porque el servicio ya usa `studio` como carpeta raíz. Tarda 1–2 min.
+- Publicar reinicia el servidor: hazlo cuando no haya videos generándose. Después comprueba `/api/health`.
+- Con una `ESTUDIO_CLAVE` de menos de 12 caracteres, el estudio responde 503 en todo menos en `/api/health`: que la salud esté bien no prueba que se pueda entrar.
+- Sin uso se durmió a los 7 minutos, y la primera visita lo despertó en 3,3 s. Falta comprobar que no se duerma a mitad de un video.
+- Las copias de seguridad automáticas del volumen exigen el plan Pro; con el Hobby no hay.
 
 ## Cómo probar
 - Un simulador más permisivo que el servicio real esconde fallos. Cuando el servicio rechace algo, haz que `studio/tests/runware-falso.ts` lo rechace el mismo día (L58, L59, L62).
