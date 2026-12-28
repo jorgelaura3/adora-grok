@@ -111,6 +111,22 @@ describe("«Crear video» con una duración escrita", () => {
     expect(Math.abs(real - pedidos) / pedidos).toBeLessThan(0.15);
   }, 240_000);
 
+  it("con borrador animado, 180 s se monta, se aprueba y termina en lo mismo", async () => {
+    const s = await appDePrueba(RAPIDO);
+    s.start();
+    const { videos: [{ id }] } = await (await s.json("/api/videos", { brief, carrito: [{ tematica: "mecanismo-3d", segundos: 180 }], boceto: true })).json() as any;
+    const ver = async () => await (await s.app.request(`/api/videos/${id}`)).json() as VistaVideo;
+    await expect.poll(async () => { const v = await ver(); return v.error ?? v.estado; }, { timeout: 100_000 }).toBe("por_aprobar");
+    const { boceto } = await ver();
+    const dibujado = dura(await s.ctx.storage.local(boceto!.key));
+    expect(Math.abs(dibujado - 180) / 180).toBeLessThan(0.15);
+    expect((await s.json(`/api/videos/${id}/aprobar`, {})).status).toBe(200);
+    await s.ctx.queue.idle(id, 200_000);
+    const v = await ver(), real = dura(await s.ctx.storage.local(v.videoKey!));
+    expect(v.estado).toBe("completado");
+    expect(Math.abs(real - dibujado)).toBeLessThan(1);
+  }, 300_000);
+
   it("rechaza antes de gastar lo que no puede salir, y lo explica", async () => {
     const s = await appDePrueba(), largo = Array(440).fill("hola").join(" ");
     const crear = async (item: object) => { const r = await s.json("/api/videos", { brief, carrito: [item] }); return [r.status, ((await r.json()) as any).error] as const; };
@@ -145,8 +161,8 @@ describe("«Crear video» con una duración escrita", () => {
 
   it("el precio sigue a la duración, también en los textos y la voz", async () => {
     const s = await appDePrueba({ MOTOR: "modelos", RUNWARE_API_KEY: "clave-de-prueba" });
-    const cotizar = async (item: object) => {
-      const r = await s.json("/api/costos/videos", { brief, carrito: [{ tematica: "mecanismo-3d", ...item }] });
+    const cotizar = async (item: object, extra: object = {}) => {
+      const r = await s.json("/api/costos/videos", { brief: { ...brief, ...extra }, carrito: [{ tematica: "mecanismo-3d", ...item }] });
       expect(r.status).toBe(200);
       return await r.json() as EstimacionPedido;
     };
@@ -159,6 +175,11 @@ describe("«Crear video» con una duración escrita", () => {
     expect(de(largo, "text")).toBeGreaterThan(de(corto, "text"));
     // Una duración de siempre, escrita a mano, cuesta lo mismo que elegida.
     expect((await cotizar({ segundos: 29 })).calidades).toEqual((await cotizar({ clips: 6 })).calidades);
+    // El diseño del cierre se paga una sola vez, dure lo que dure.
+    const cierre = { instrucciones: "Fondo verde con el botón grande" }, pedidos = (e: EstimacionPedido) => e.desglose.filter((f) => f.tipo === "text").reduce((n, f) => n + f.pedidos.minimo, 0);
+    const [cortoCierre, largoCierre] = [await cotizar({ segundos: 10 }, { cierre }), await cotizar({ segundos: 180 }, { cierre })];
+    expect([pedidos(cortoCierre) - pedidos(corto), pedidos(largoCierre) - pedidos(largo)]).toEqual([1, 1]);
+    expect(de(largoCierre, "text") - de(largo, "text")).toBeCloseTo(de(cortoCierre, "text") - de(corto, "text"), 5);
     // Cada calidad del mismo pedido sigue teniendo su precio.
     expect(largo.calidades.find((c) => c.id === "1080p")!.usd!.minimo).toBeGreaterThan(largo.calidades.find((c) => c.id === "720p")!.usd!.minimo * 1.2);
   });

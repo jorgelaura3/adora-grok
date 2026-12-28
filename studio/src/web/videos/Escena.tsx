@@ -7,8 +7,8 @@ export interface Cambio { voz?: string; queSeVe?: string }
 const OBJETIVO: Record<DatosEscena["objetivo"], string> = { gancho: "Gancho", problema: "Problema", producto: "Producto", resultado: "Resultado", oferta: "Oferta" };
 const conPalabras = (t: string) => /[\p{L}\p{N}]/u.test(t);
 
-export function Escena({ e, ruta, imagenKey, clipKey, cantado, editable, ocupado, error, alCambiar, alRehacer, alDesactualizado }: {
-  e: DatosEscena; /** De la escena en la API. */ ruta: string; imagenKey?: string; clipKey?: string; /** La letra es de toda la canción: no se edita aquí. */ cantado?: boolean; editable: boolean; ocupado: boolean; error?: string;
+export function Escena({ e, ruta, imagenKey, clipKey, cantado, sinClips, editable, ocupado, error, alCambiar, alRehacer, alDesactualizado }: {
+  e: DatosEscena; /** De la escena en la API. */ ruta: string; imagenKey?: string; clipKey?: string; /** La letra es de toda la canción: no se edita aquí. */ cantado?: boolean; /** Todavía no se aprueba su borrador animado. */ sinClips?: boolean; editable: boolean; ocupado: boolean; error?: string;
   /** Devuelve true si el cambio se aceptó. */
   alCambiar(cambio: Cambio): Promise<boolean>; alRehacer(que: "imagen" | "clip"): void;
   /** El servidor dice que el video ya no está como se ve aquí. */
@@ -65,7 +65,7 @@ export function Escena({ e, ruta, imagenKey, clipKey, cantado, editable, ocupado
               <div className="row">
                 <button type="button" aria-label={`Editar la escena ${e.numero}`} disabled={ocupado} onClick={() => setBorrador({ voz: e.voz, queSeVe: e.queSeVe })}>Editar</button>
                 <button type="button" aria-label={`Otra imagen para la escena ${e.numero}`} disabled={ocupado} onClick={() => alRehacer("imagen")}>Otra imagen</button>
-                <button type="button" aria-label={`Otro clip para la escena ${e.numero}`} disabled={ocupado} onClick={() => alRehacer("clip")}>Otro clip</button>
+                {!sinClips && <button type="button" aria-label={`Otro clip para la escena ${e.numero}`} disabled={ocupado} onClick={() => alRehacer("clip")}>Otro clip</button>}
               </div>
             )}
           </>

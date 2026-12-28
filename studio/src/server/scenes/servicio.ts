@@ -93,7 +93,7 @@ export function crearEscenas(ctx: Ctx): Escenas {
     vigentes,
     encolar(p) {
       validar(p);
-      const { groupId, prefijo, producto, aspecto, motor, dependsOn = [] } = p;
+      const { groupId, prefijo, producto, aspecto, motor, dependsOn = [], antesDeClips = [] } = p;
       const comun = (escena: EscenaVisual) => ({
         prefijo, version: 1, escena, producto, aspecto, motor, estiloVisual: p.estiloVisual,
         personas: quienes(escena),
@@ -128,7 +128,7 @@ export function crearEscenas(ctx: Ctx): Escenas {
         const imagenes = p.escenas.map((e) => e.imagenJobId ?? propias.get(e.imagenDe ?? e.numero)!);
         const clips = p.escenas.map((escena, i) => encolarTrabajo(TIPO_CLIP, groupId, {
           ...comun(escena), ...conCalidad(p.calidad), imagenJobId: imagenes[i]!, referenciaJobId: referencia,
-          dependsOn: [imagenes[i]!, ...(escena.vozJobId ? [escena.vozJobId] : [])],
+          dependsOn: [imagenes[i]!, ...(escena.vozJobId ? [escena.vozJobId] : []), ...antesDeClips],
         }));
         return { imagenes, clips };
       });
@@ -158,6 +158,15 @@ export function crearEscenas(ctx: Ctx): Escenas {
           dependsOn: c.dependsOn.map((d) => (d === c.imagenJobId ? imagenId : d)),
         });
         return { imagen: imagenId, clip: clipId };
+      });
+    },
+    otraCalidad(groupId, prefijo, calidad) {
+      atomico(() => {
+        for (const { clip: { id, status, payload: { calidad: _, ...c } } } of vigentes(groupId, prefijo)) {
+          if (status !== "pendiente") continue;
+          encolarTrabajo(TIPO_CLIP, groupId, { ...c, ...conCalidad(calidad), version: siguiente(TIPO_CLIP, groupId, c as CargaClip) } as CargaClip);
+          ctx.queue.cancelGroup(groupId, [id]);
+        }
       });
     },
     cambiar({ groupId, numero, prefijo, escena: cambios }) {

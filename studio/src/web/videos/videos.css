@@ -35,6 +35,12 @@
 .vid-marcha:focus-visible { outline: 2px solid var(--accent); }
 .vid-marcha p { margin: 0; overflow-wrap: anywhere; }
 .v1 .vid-marcha[data-mal] { border-color: var(--danger); }
+.vid-nota { margin: 0; font-size: .94rem; }
+.vid-aprobar { display: grid; gap: 14px; margin-bottom: 26px; }
+.vid-aprobar:focus { outline: none; }
+.v1 .vid-aprobar > * { margin: 0; }
+.vid-cuentas { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); align-items: start; }
+.vid-cuentas > .motor-costo { margin: 0; }
 .v1 .vid-anuncio h2 { margin-top: 0; }
 .vid-copiable { padding: 12px 0; border-top: 1px solid var(--line); }
 .vid-copiable:last-child { padding-bottom: 0; }

@@ -5,8 +5,12 @@ import type { Brief, Calidad, CierreMedida, Etapa, EstadoVideo, Guion, ItemCarri
 export const TIPO_GUION = "v1.guion";
 export const TIPO_VOZ = "v1.voz";
 export const TIPO_MONTAJE = "v1.montaje";
+/** El borrador animado: las imágenes con la voz, los subtítulos y el cierre, antes de pagar los clips. */
+export const TIPO_BOCETO = "v1.boceto";
+/** Los clips esperan por él hasta que la persona aprueba el borrador animado. */
+export const TIPO_APROBACION = "v1.aprobacion";
 
-/** Lo que se pidió para un video; solo cambia `brief.cierre`, si la persona pide otro. */
+/** Lo que se pidió para un video; solo cambian `brief.cierre`, si la persona pide otro, y la calidad al aprobar el borrador animado. */
 export interface PedidoVideoV1 {
   brief: Brief; item: ItemCarrito;
   /** Falta en los videos creados antes de guardarlo: usan el de por defecto. */
@@ -15,6 +19,8 @@ export interface PedidoVideoV1 {
   motorDeducido?: true;
   /** Sin ella, 720p. */
   calidad?: Calidad;
+  /** Espera la aprobación de su borrador animado antes de crear los clips. */
+  boceto?: true;
   /** Con varias copias de la misma idea en el lote, cuál es esta (desde 0). */
   toma: number; tomas: number;
 }
@@ -34,6 +40,8 @@ export interface VistaVideo {
   guion?: Guion;
   /** Detalles que conviene revisar; no impiden usar el video. */
   avisos: string[]; textoAnuncio?: string;
+  /** El borrador animado, mientras no se apruebe. Si hay un cambio en marcha, el anterior. */
+  boceto?: { key: string; seconds: number };
   /** Lo último terminado de cada escena. */
   escenas: { numero: number; imagenKey?: string; clipKey?: string }[];
   /** La voz es una sola canción: la letra no se cambia por escena. */
@@ -55,6 +63,8 @@ export interface Estimacion {
   costo: Costo;
   /** `clip` es false si quizá se aprovecha el que hay. */
   escenas: { numero: number; imagen: boolean; voz: boolean; clip: boolean }[];
+  /** Solo se rehace el borrador animado: los clips se cuentan al aprobarlo. */
+  boceto?: true;
 }
 /** Sin `cierre` vuelve a ser el de siempre. */
 export interface CambioCierre { cierre?: CierreMedida; /** Lo que se dice al final. */ voz?: string }
@@ -74,4 +84,6 @@ export interface CargaMontaje {
   /** La llamada a la acción a medida. Falta si es la de siempre. */
   cierre?: CierreEncargado;
 }
+/** Las mismas piezas que el montaje, con la imagen de cada escena en lugar de su clip. */
+export interface CargaBoceto extends Omit<CargaMontaje, "escenas"> { escenas: { numero: number; imagen: string; voz?: string; segundos?: number }[] }
 export interface ResultadoMontaje { key: string; seconds: number }

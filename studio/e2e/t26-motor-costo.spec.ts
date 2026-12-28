@@ -46,6 +46,7 @@ for (const [pantalla, width] of [["escritorio", 1280], ["movil", 375]] as const)
     await cabe(page);
     await captura(page, `resumen-sin-claves-${pantalla}`);
 
+    await page.getByRole("checkbox", { name: /borrador animado/ }).uncheck();
     const enviado = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/videos");
     await page.getByRole("button", { name: /^Crear/ }).click();
     const { videos: [{ id }] } = await (await enviado).json();

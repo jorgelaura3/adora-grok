@@ -7,12 +7,12 @@ import { TIPO_CLIP, TIPO_IMAGEN } from "../scenes/servicio.ts";
 import type { CargaClip, CargaImagen, ResultadoClipEscena, ResultadoImagenEscena } from "../scenes/tipos.ts";
 import { TIPO_CANCION, type ResultadoCancion } from "../music/module.ts";
 import type { Tabla } from "./tabla.ts";
-import { TIPO_GUION, TIPO_MONTAJE, type CargaMontaje, type CargaVoz, type FilaVideo, type ResultadoMontaje, type VistaVideo } from "./tipos.ts";
+import { TIPO_APROBACION, TIPO_BOCETO, TIPO_GUION, TIPO_MONTAJE, type CargaMontaje, type CargaVoz, type FilaVideo, type ResultadoMontaje, type VistaVideo } from "./tipos.ts";
 
 const PESO: Record<Etapa, number> = { guion: 0.1, voz: 0.1, imagenes: 0.3, clips: 0.35, montaje: 0.15 };
 
 interface Piezas { numero: number; /** La del clip, si ya hay clip. */ imagen?: ResultadoImagenEscena; clip?: ResultadoClipEscena }
-export interface Actuales { porEtapa: Record<Etapa, Trabajo[]>; /** Lo último terminado. */ escenas: Piezas[]; /** Del video guardado; vacío si aún no hay. */ delVideo: Piezas[]; montaje?: Trabajo<CargaMontaje, ResultadoMontaje> }
+export interface Actuales { porEtapa: Record<Etapa, Trabajo[]>; /** Lo último terminado. */ escenas: Piezas[]; /** Del video guardado; vacío si aún no hay. */ delVideo: Piezas[]; montaje?: Trabajo<CargaMontaje, ResultadoMontaje>; /** Los borradores animados, del más viejo al más nuevo, mientras el video espere aprobación. */ bocetos?: Trabajo<unknown, ResultadoMontaje>[] }
 
 /** Cuentan los trabajos que usa el último montaje: una versión reemplazada puede fallar o cancelarse sin consecuencias. */
 export function actuales(ctx: Ctx, id: string, videoKey?: string | null): Actuales {
@@ -36,8 +36,9 @@ export function actuales(ctx: Ctx, id: string, videoKey?: string | null): Actual
   });
   const visto = videoKey ? de(TIPO_MONTAJE).find((t) => (t.result as ResultadoMontaje | null)?.key === videoKey) : undefined;
   const delVideo = visto ? (visto.payload as CargaMontaje).escenas.map((e) => piezas(e.numero, porId.get(e.clip))) : [];
+  const [aprobacion] = de(TIPO_APROBACION);
   return {
-    escenas, delVideo, montaje,
+    escenas, delVideo, montaje, ...(aprobacion && aprobacion.status !== "listo" && { bocetos: de(TIPO_BOCETO) as Actuales["bocetos"] }),
     porEtapa: {
       guion: de(TIPO_GUION), voz: [...new Set(voces)].flatMap((v) => (v ? [porId.get(v)!] : [])),
       imagenes, clips, montaje: montaje ? [...trabajosDeCierre(montaje.payload.cierre).map((x) => porId.get(x)!), montaje] : [],
@@ -72,7 +73,7 @@ function explicar(etapa: Etapa, t: Trabajo): string {
   const n = (t.payload as { escena?: { numero: number } }).escena?.numero;
   const que = {
     guion: "No se pudo escribir el guion", voz: t.type === TIPO_CANCION ? "No se pudo crear la canción" : "No se pudo grabar la voz", imagenes: `No se pudo crear la imagen de la escena ${n}`,
-    clips: `No se pudo animar la escena ${n}`, montaje: "No se pudo montar el video",
+    clips: `No se pudo animar la escena ${n}`, montaje: `No se pudo montar el ${t.type === TIPO_BOCETO ? "borrador animado" : "video"}`,
   }[etapa];
   return t.error ? `${que}: ${t.error.slice(0, 300)}` : `${que}.`;
 }
@@ -82,15 +83,21 @@ function textoAnuncio(guion: Guion, b: Brief, llamado: string): string {
     || [b.dolor, `${b.marca}: ${b.queVende}`, ...b.beneficios.map((x) => `✅ ${x}`), b.oferta, llamado].filter(Boolean).join("\n");
 }
 
-export function estadoDe(v: FilaVideo, { porEtapa, montaje }: Actuales): { estado: EstadoVideo; etapa: Etapa; roto?: Trabajo } {
+/** El último borrador animado terminado, mientras el video espere aprobación. */
+export const bocetoDe = ({ bocetos }: Actuales) => bocetos?.findLast((t) => t.status === "listo")?.result ?? undefined;
+
+export function estadoDe(v: FilaVideo, { porEtapa, montaje, bocetos }: Actuales): { estado: EstadoVideo; etapa: Etapa; roto?: Trabajo } {
   const pendiente = ETAPAS.find((e) => !terminada(porEtapa[e])) ?? "montaje";
   if (v.cancelado) return { estado: "cancelado", etapa: pendiente };
   for (const etapa of ETAPAS) {
     const roto = porEtapa[etapa].find((t) => t.status === "fallido");
     if (roto) return { estado: "fallido", etapa, roto };
   }
+  const boceto = bocetos?.at(-1);
+  if (boceto?.status === "fallido") return { estado: "fallido", etapa: "montaje", roto: boceto };
   const guion = porEtapa.guion[0];
   if (guion?.status !== "listo") return { estado: guion?.status === "pendiente" && !guion.attempts ? "en_cola" : "dirigiendo", etapa: "guion" };
+  if (boceto) return boceto.status === "listo" ? { estado: "por_aprobar", etapa: "clips" } : { estado: "produciendo", etapa: pendiente === "clips" ? "montaje" : pendiente };
   return { estado: montaje?.status === "listo" ? "completado" : "produciendo", etapa: pendiente };
 }
 
@@ -113,12 +120,13 @@ export function ver(ctx: Ctx, tabla: Tabla, v: FilaVideo): VistaVideo {
   const progreso = estado === "completado" ? 1 : Math.max(v.progreso, Math.min(0.99, Math.round(avance(a) * 1000) / 1000));
   if (progreso > v.progreso) tabla.avanzar(v.id, progreso);
   const { brief, item } = v.pedido;
+  const boceto = bocetoDe(a);
   const { catalogo, recursos } = ctx.services, pedidoPor = recursos.pedidoPor(v.id);
   return {
     id: v.id, lote: v.lote, creado: v.creado, estado, etapa, progreso,
-    ...((estado === "dirigiendo" || estado === "produciendo") && { etiqueta: etiquetaDe(etapa, a.porEtapa[etapa]) }),
+    ...((estado === "dirigiendo" || estado === "produciendo") && { etiqueta: etapa === "montaje" && a.bocetos ? "Montando el borrador animado" : etiquetaDe(etapa, a.porEtapa[etapa]) }),
     ...(error && { error }),
-    ...(v.videoKey && { videoKey: v.videoKey }),
+    ...(v.videoKey && { videoKey: v.videoKey }), ...(boceto && { boceto }),
     ...(v.guion && { guion: v.guion, textoAnuncio: textoAnuncio(v.guion, brief, catalogo.llamado(brief)) }),
     avisos: [
       ...v.avisos, ...a.porEtapa.voz.flatMap((t) => (t.type === TIPO_CANCION ? (t.result as ResultadoCancion | null)?.avisos ?? [] : [])),

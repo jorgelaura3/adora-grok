@@ -33,7 +33,7 @@ export function Cierre({ cierre, brief, sugerido, ruta, cantado, editable, ocupa
           {!cantado && <Campo id="cierre-voz" etiqueta="Qué se dice al final" filas={2} max={400} valor={borrador.voz} error={sinVoz ? "Escribe lo que se dice." : undefined}
             ayuda="Si cambias el botón, cambia también esta frase para que digan lo mismo." alCambiar={(v) => setBorrador((b) => b && { ...b, voz: v })} />}
           <div role="status" className="muted">
-            {estimacion ? <><p>Tus escenas no se vuelven a hacer.</p>{describirCosto(estimacion.costo).map((t) => <p key={t}>{t}</p>)}</>
+            {estimacion ? <><p>Tus escenas no se vuelven a hacer.</p>{estimacion.boceto && !estimacion.costo.motores.length && <p>No cuesta nada: solo se vuelve a montar el borrador animado.</p>}{describirCosto(estimacion.costo).map((t) => <p key={t}>{t}</p>)}</>
               : <p>{subiendo ? "Espera a que termine de subir la imagen." : calculando ? "Calculando qué hay que rehacer…" : sinEstimar ?? (!sinVoz && "Cambia algo para poder guardar.")}</p>}
           </div>
           {error && <p role="alert" className="error">{error}</p>}

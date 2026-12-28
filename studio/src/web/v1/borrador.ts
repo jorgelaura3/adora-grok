@@ -72,12 +72,14 @@ export interface Borrador {
   /** Con qué se hacen los videos; null = el de por defecto. */
   motor: string | null;
   calidad: Calidad;
+  /** Ver un borrador animado y aprobarlo antes de crear los clips. */
+  boceto: boolean;
 }
 export const VACIO: Borrador = {
   paso: "tematica", tematicas: [], referencia: null, modo: "ia", guionPropio: "",
   marca: "", queVende: "", publico: "", dolor: "", oferta: "", comoFunciona: "", beneficios: "",
   precio: "", mostrarPrecio: false, prohibido: "", indicaciones: "", pais: "LA", destino: "whatsapp", voz: "cercano",
-  fotos: [], cierre: SIN_CIERRE, clips: {}, segundos: {}, angulos: [], vistos: [], consulta: null, consultaPara: "", envio: null, cantidades: {}, motor: null, calidad: CALIDAD_NORMAL,
+  fotos: [], cierre: SIN_CIERRE, clips: {}, segundos: {}, angulos: [], vistos: [], consulta: null, consultaPara: "", envio: null, cantidades: {}, motor: null, calidad: CALIDAD_NORMAL, boceto: true,
 };
 
 const CLAVE = "studio.v1.borrador";
@@ -114,11 +116,13 @@ const Guardado = z.object({
   vistos: lista(z.string().max(1000)),
   consulta: z.string().min(1).nullable().catch(null), consultaPara: texto,
   envio: z.object({ id: z.string().min(1).max(100), pedido: z.string() }).nullable().catch(null),
-  cantidades: numeros(0, MAX.porLinea), motor: z.string().min(1).nullable().catch(null), calidad: z.enum(CALIDADES).catch(VACIO.calidad),
+  cantidades: numeros(0, MAX.porLinea), motor: z.string().min(1).nullable().catch(null), calidad: z.enum(CALIDADES).catch(VACIO.calidad), boceto: z.boolean().optional().catch(undefined),
 });
 /** Un borrador dañado o de otra versión no rompe la pantalla: se pierde solo la parte que no se entiende. */
 export function combinar(previo: unknown): Borrador {
-  return Guardado.parse(previo && typeof previo === "object" ? previo : {});
+  const { boceto, ...b } = Guardado.parse(previo && typeof previo === "object" ? previo : {});
+  // Un pedido enviado sin respuesta antes de existir esta opción debe repetirse idéntico, o se crearía dos veces.
+  return { ...b, boceto: boceto ?? !b.envio };
 }
 function ajustarAlCatalogo(b: Borrador, cat: Catalogo): Borrador {
   const uno = (lista: { id: string }[], id: string, base: string) => [id, base].find((x) => lista.some((o) => o.id === x)) ?? lista[0]?.id ?? "";
@@ -263,7 +267,7 @@ const itemDe = (b: Borrador, t: Tematica): ItemCarrito => {
     ...(t.grupo === "referencia" && { referencia: b.referencia!.key }),
   };
 };
-export type PedidoArmado = Pick<PedidoV1, "brief" | "carrito" | "motor"> & { calidad?: Calidad };
+export type PedidoArmado = Pick<PedidoV1, "brief" | "carrito" | "motor"> & { calidad?: Calidad; boceto?: boolean };
 export function armarPedido(b: Borrador, cat: Catalogo): PedidoArmado {
   const ls = lineas(b, cat).filter((l) => l.cantidad > 0);
   const carrito = elegidas(b, cat).flatMap((t): ItemCarrito[] => {
@@ -275,7 +279,7 @@ export function armarPedido(b: Borrador, cat: Catalogo): PedidoArmado {
     return Array.from({ length: Math.ceil(angulos.length / MAX.angulosPorItem) }, (_, i) =>
       ({ ...base, angulos: angulos.slice(i * MAX.angulosPorItem, (i + 1) * MAX.angulosPorItem) }));
   });
-  return { brief: armarBrief(b), carrito, ...(b.motor && { motor: b.motor }), ...conCalidad(b.calidad) };
+  return { brief: armarBrief(b), carrito, ...(b.motor && { motor: b.motor }), ...conCalidad(b.calidad), ...(b.boceto && { boceto: true }) };
 }
 /** Para ver el precio antes de elegir los ángulos: mientras no haya ninguno, un video por temática. */
 export const pedidoDePrueba = (b: Borrador, cat: Catalogo): PedidoArmado => {

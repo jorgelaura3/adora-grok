@@ -79,6 +79,7 @@ test("de un anuncio subido al video terminado con su estructura", async ({ page 
   await seguir();
   await captura("7-resumen");
   const pedido = page.waitForRequest((r) => r.url().endsWith("/api/videos") && r.method() === "POST");
+  await page.getByRole("checkbox", { name: /borrador animado/ }).uncheck();
   await page.getByRole("button", { name: /^Crear 1/ }).click();
   const [item] = (await pedido).postDataJSON().carrito;
   expect(item).toMatchObject({ tematica: "clonar", referencia: expect.stringMatching(/\.json$/) });

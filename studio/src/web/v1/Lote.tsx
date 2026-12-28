@@ -24,6 +24,7 @@ export function Lote() {
 
   const listos = videos?.filter((v) => v.estado === "completado").length ?? 0;
   const activos = videos?.filter((v) => !terminado(v)).length ?? 0;
+  const porAprobar = videos?.filter((v) => v.estado === "por_aprobar").length ?? 0;
   const fallidos = videos?.filter((v) => v.estado === "fallido").length ?? 0;
   return (
     <div className="v1">
@@ -37,7 +38,7 @@ export function Lote() {
       {videos && (
         <>
           <p role="status" className="muted">
-            {listos} de {videos.length} {videos.length === 1 ? "listo" : "listos"}{fallidos > 0 && `, ${fallidos} con error`}.
+            {listos} de {videos.length} {videos.length === 1 ? "listo" : "listos"}{porAprobar > 0 && `, ${porAprobar} por aprobar`}{fallidos > 0 && `, ${fallidos} con error`}.
             {activos > 0 && " Puedes cerrar esta página: la producción continúa y esta dirección los seguirá mostrando."}
           </p>
           <ul className="grid v1-lote">
@@ -51,6 +52,12 @@ export function Lote() {
                   {angulo && <p className="muted">{angulo}</p>}
                   {!terminado(v) && <Avance v={v} titulo={idTitulo} />}
                   {v.estado === "fallido" && <p className="error"><strong>No se pudo crear.</strong> {v.error || "No tenemos más detalles."}</p>}
+                  {v.estado === "por_aprobar" && (
+                    <>
+                      <p>Su borrador animado está listo. Los clips se crean cuando lo apruebes.</p>
+                      <Link className="btn primary" to={`/videos/${v.id}`} aria-label={`Ver y aprobar el borrador, video ${i + 1}`}>Ver y aprobar el borrador</Link>
+                    </>
+                  )}
                   {v.estado === "cancelado" && <p>Cancelado</p>}
                   {v.estado === "completado" && v.error && <p role="status">{v.error}</p>}
                   {(v.estado === "fallido" || v.estado === "cancelado" || (v.estado === "completado" && v.error)) && (
@@ -66,7 +73,7 @@ export function Lote() {
                     </>
                   ) : <p className="error">El video terminó, pero no se encontró su archivo.</p>)}
                   {v.videoKey && <Avisos avisos={v.avisos ?? []} />}
-                  <Link to={`/videos/${v.id}`} aria-label={`${v.videoKey ? "Ver guion y hacer cambios" : "Ver detalle"}, video ${i + 1}`}>{v.videoKey ? "Ver guion y hacer cambios" : "Ver detalle"}</Link>
+                  {v.estado !== "por_aprobar" && <Link to={`/videos/${v.id}`} aria-label={`${v.videoKey ? "Ver guion y hacer cambios" : "Ver detalle"}, video ${i + 1}`}>{v.videoKey ? "Ver guion y hacer cambios" : "Ver detalle"}</Link>}
                 </li>
               );
             })}

@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
-import { AssetKey, type Brief, conCalidad, MAX_VIDEOS_POR_PEDIDO, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
+import { AssetKey, type Brief, type Calidad, CALIDAD_NORMAL, conCalidad, MAX_VIDEOS_POR_PEDIDO, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
 import { ErrorDefinitivo, type Ctx } from "../contracts.ts";
 import { revisaClips } from "../review/clip.ts";
 import { sinGuion, textoDe } from "../costs/prever.ts";
 import { TIPO_DISENO, TIPO_FONDO } from "../cierre/module.ts";
-import type { Previsto } from "../costs/tipos.ts";
+import type { Cotizacion, Previsto } from "../costs/tipos.ts";
 import { comprobarMotor, motorPorDefecto } from "../engines/registry.ts";
 import { ESTILOS } from "../montage/styles/index.ts";
 import type { Tabla } from "./tabla.ts";
@@ -16,12 +16,12 @@ import { guionSupuesto, medidaDe, supuestoDe } from "./supuesto.ts";
 import type { Tematica } from "../../shared/catalog.ts";
 import { fueraDeRango, rangoDe, segundosHablados } from "../script/duracion.ts";
 import { segundosDe } from "../music/pedido.ts";
-import { TIPO_GUION, type CambioCierre, type CargaGuion, type Estimacion, type EstimacionPedido, type FilaVideo, type PedidoVideoV1, type VistaVideo } from "./tipos.ts";
-import { dicho, encolarMontaje, seDice, type EncolarPiezas } from "./trabajos.ts";
+import { TIPO_APROBACION, TIPO_BOCETO, TIPO_GUION, TIPO_MONTAJE, type CambioCierre, type CargaGuion, type Estimacion, type EstimacionPedido, type FilaVideo, type PedidoVideoV1, type VistaVideo } from "./tipos.ts";
+import { avisosDeEscenas, descartarReemplazados, dicho, encolarMontaje, seDice, sinAprobar, type EncolarPiezas } from "./trabajos.ts";
 import { TIPO_CANCION } from "../music/module.ts";
-import { actuales, estadoDe, ver } from "./vista.ts";
+import { actuales, bocetoDe, estadoDe, ver } from "./vista.ts";
 
-export const FILTROS = ["en_curso", "completado", "fallido", "cancelado"] as const;
+export const FILTROS = ["en_curso", "por_aprobar", "completado", "fallido", "cancelado"] as const;
 export type FiltroVideos = (typeof FILTROS)[number];
 
 export interface ServicioVideos {
@@ -41,6 +41,10 @@ export interface ServicioVideos {
   cambiarEscena(id: string, numero: number, cambio: { voz?: string; queSeVe?: string }): VistaVideo;
   /** Cambia la llamada a la acción de un video terminado. Rehace solo su diseño, si hace falta, su voz si cambió, y el montaje. */
   cambiarCierre(id: string, cambio: CambioCierre): VistaVideo;
+  /** Da por bueno el borrador animado: solo entonces se piden los clips, en esa calidad o en la del pedido. Repetirlo no hace nada. */
+  aprobar(id: string, calidad?: Calidad): VistaVideo;
+  /** Lo que falta gastar para terminar un video que espera aprobación. */
+  estimarAprobacion(id: string, calidad?: Calidad): Cotizacion;
   /** Falla si la imagen de ese cierre no se puede usar. */
   comprobarCierre(cambio: CambioCierre): Promise<void>;
   /** Qué haría de verdad ese cambio (una llamada a este mismo servicio), sin hacerlo. */
@@ -133,19 +137,30 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
     } catch (e) { throw e instanceof ErrorDefinitivo ? error(400, e.message) : e; }
   }
 
-  function costoDe(previstos: Previsto[]) {
-    try { return ctx.services.costos.calcular(previstos); }
+  function costoDe(previstos: Previsto[], calidad?: Calidad) {
+    try { return ctx.services.costos.calcular(previstos, calidad); }
     catch (e) { throw e instanceof ErrorDefinitivo ? error(409, e.message) : e; }
   }
 
   /** Al final de un cambio: si algo de lo encolado no se puede pedir o no tiene precio, se deshace todo. */
-  function exigirPrecio(id: string) {
-    costoDe(ctx.services.costos.prever(ctx.queue.group(id).filter((t) => t.status === "pendiente")));
+  const porPedir = (id: string) => ctx.services.costos.prever(ctx.queue.group(id).filter((t) => t.status === "pendiente"));
+  const exigirPrecio = (id: string) => { costoDe(porPedir(id)); };
+
+  /** Con un video hecho o un borrador animado a la vista, y nada en marcha. `que` completa «Podrás cambiar …». */
+  function exigirEditable(v: FilaVideo, que: string) {
+    const a = actuales(ctx, v.id), { estado } = estadoDe(v, a);
+    if (!v.guion || (!v.videoKey && !bocetoDe(a))) throw error(409, `Podrás cambiar ${que} cuando el video esté listo.`);
+    if (estado === "en_cola" || estado === "dirigiendo" || estado === "produciendo") throw error(409, "Hay un cambio en marcha. Espera a que termine o cancélalo.");
   }
 
   /** En el orden de las etapas: lo que depende de otro paso revive con él. */
   function revivir(id: string) {
+    for (const t of ctx.queue.group(id)) if (t.type === TIPO_APROBACION) ctx.queue.retry(t.id);
     for (const t of Object.values(actuales(ctx, id).porEtapa).flat()) ctx.queue.retry(t.id);
+    // El borrador animado que vale es el último.
+    const boceto = ctx.queue.group(id).findLast((t) => t.type === TIPO_BOCETO);
+    if (boceto) ctx.queue.retry(boceto.id);
+    descartarReemplazados(ctx, id);
   }
 
   /** Un pedido por video: los ángulos reemplazan a la cantidad. Las copias de una misma idea se numeran en todo el lote. */
@@ -184,7 +199,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
         if (pedidoId) tabla.anotarPedido(pedidoId, lote);
         const videos = separar(pedido.carrito).map((parte) => {
           const id = randomUUID();
-          tabla.crear(id, lote, { brief, motor, ...parte, ...conCalidad(pedido.calidad) });
+          tabla.crear(id, lote, { brief, motor, ...parte, ...conCalidad(pedido.calidad), ...(pedido.boceto && { boceto: true }) });
           ctx.services.recursos.anotar(id, "video", brief.marca);
           ctx.queue.enqueue({ type: TIPO_GUION, groupId: id, key: `${TIPO_GUION}:${id}`, payload: { videoId: id } satisfies CargaGuion });
           return { id, estado: "en_cola" as const };
@@ -242,7 +257,10 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
       const { estado } = estadoDe(v, actuales(ctx, id));
       if (!v.guion) throw error(409, "El guion todavía no está listo.");
       if (!v.guion.escenas.some((e) => e.numero === numero)) throw error(404, `No existe la escena ${numero}`);
-      if (!v.videoKey && (estado === "fallido" || estado === "cancelado")) throw error(409, "Primero reintenta el video; después podrás rehacer escenas.");
+      if (sinAprobar(ctx.queue.group(id))) {
+        if (que === "clip") throw error(409, "Los clips se crean después de aprobar el borrador animado.");
+        exigirEditable(v, "las imágenes");
+      } else if (!v.videoKey && (estado === "fallido" || estado === "cancelado")) throw error(409, "Primero reintenta el video; después podrás rehacer escenas.");
       tabla.atomico(() => {
         tabla.reanudar(id);
         // Una imagen nueva siempre trae su clip nuevo.
@@ -258,7 +276,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
       const { guion, pedido } = v;
       const escena = guion?.escenas.find((e) => e.numero === numero);
       if (guion && !escena) throw error(404, `No existe la escena ${numero}`);
-      if (!escena || !v.videoKey) throw error(409, "Podrás cambiar el guion cuando el video esté listo.");
+      if (!escena || (!v.videoKey && !sinAprobar(ctx.queue.group(id)))) throw error(409, "Podrás cambiar el guion cuando el video esté listo.");
       if (voz !== undefined && voz !== escena.voz && ctx.services.catalogo.tematica(pedido.item.tematica).tipoEscena === "cancion")
         throw error(400, "En un video cantado la letra es una sola canción y no se cambia por escena.");
       if (voz !== undefined && !seDice(escena.voz)) throw error(400, "En esta escena nadie habla.");
@@ -266,8 +284,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
       const nueva = { ...escena, ...(voz !== undefined && { voz }), ...(queSeVe !== undefined && { queSeVe }) };
       const otraVoz = nueva.voz !== escena.voz;
       if (!otraVoz && nueva.queSeVe === escena.queSeVe) return verId(id);
-      const { estado } = estadoDe(v, actuales(ctx, id));
-      if (estado !== "completado" && estado !== "fallido" && estado !== "cancelado") throw error(409, "Hay un cambio en marcha. Espera a que termine o cancélalo.");
+      exigirEditable(v, "el guion");
 
       const cambiado = conTiempos({ ...guion!, escenas: guion!.escenas.map((e) => (e === escena ? nueva : e)) });
       tabla.atomico(() => {
@@ -284,7 +301,8 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
             })),
           },
         });
-        tabla.guardarGuion(id, cambiado, v.avisos);
+        // Con un video hecho, los avisos cambian cuando cambie él.
+        tabla.guardarGuion(id, cambiado, v.videoKey ? v.avisos : avisosDeEscenas(ctx, pedido, cambiado, v.avisos, [numero]));
         tabla.reanudar(id);
         encolarMontaje(ctx, v, cambiado);
         revivir(id);
@@ -299,13 +317,12 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
     cambiarCierre(id, { cierre, voz }) {
       const v = buscar(id);
       const { guion, pedido } = v;
-      if (!guion || !v.videoKey) throw error(409, "Podrás cambiar la llamada a la acción cuando el video esté listo.");
+      if (!guion || (!v.videoKey && !sinAprobar(ctx.queue.group(id)))) throw error(409, "Podrás cambiar la llamada a la acción cuando el video esté listo.");
       const otraVoz = voz !== undefined && voz !== guion.cierre.voz;
       if (otraVoz && ctx.services.catalogo.tematica(pedido.item.tematica).tipoEscena === "cancion")
         throw error(400, "En un video cantado la letra es una sola canción y no se cambia por partes.");
       if (otraVoz && !seDice(voz)) throw error(400, "Escribe lo que se dice al final.");
-      const { estado } = estadoDe(v, actuales(ctx, id));
-      if (estado !== "completado" && estado !== "fallido" && estado !== "cancelado") throw error(409, "Hay un cambio en marcha. Espera a que termine o cancélalo.");
+      exigirEditable(v, "la llamada a la acción");
       const { cierre: _, ...resto } = pedido.brief, brief: Brief = { ...resto, ...(cierre && { cierre }) };
       const nuevo = { ...guion, cierre: { ...guion.cierre, llamado: ctx.services.catalogo.llamado(brief), ...(otraVoz && { voz }) } };
       const cambiado = otraVoz ? conTiempos(nuevo) : nuevo;
@@ -320,23 +337,52 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
       });
       return verId(id);
     },
+    aprobar(id, calidad) {
+      const v = buscar(id), grupo = ctx.queue.group(id), aprobacion = grupo.find((t) => t.type === TIPO_APROBACION);
+      if (!aprobacion || aprobacion.status === "listo") return verId(id);
+      const a = actuales(ctx, id), { montaje } = a;
+      if (estadoDe(v, a).estado !== "por_aprobar") throw error(409, "El borrador animado todavía no está listo para aprobarse.");
+      const actual = v.pedido.calidad ?? CALIDAD_NORMAL;
+      tabla.atomico(() => {
+        if (calidad && calidad !== actual) {
+          tabla.guardarCalidad(id, calidad);
+          costoDe(porPedir(id), calidad);
+          ctx.services.escenas.otraCalidad(id, id, calidad);
+        }
+        ctx.queue.completar(aprobacion.id);
+        // Clips nuevos, montaje nuevo; el diseño del cierre es el que ya se vio.
+        if (calidad && calidad !== actual) encolarMontaje(ctx, v, v.guion!, montaje!.payload.cierre);
+        exigirPrecio(id);
+      });
+      return verId(id);
+    },
+    estimarAprobacion(id, calidad) {
+      const v = buscar(id);
+      if (estadoDe(v, actuales(ctx, id)).estado !== "por_aprobar") throw error(409, "Este video no está esperando tu aprobación.");
+      try { return ctx.services.costos.cotizar(porPedir(id), calidad ?? v.pedido.calidad ?? CALIDAD_NORMAL); }
+      catch (e) { throw e instanceof ErrorDefinitivo ? error(409, e.message) : e; }
+    },
     estimar(id, cambio) {
       buscar(id);
       return tabla.ensayar(() => {
         const activos = () => ctx.queue.group(id).filter((t) => t.status === "pendiente" || t.status === "corriendo");
         const antes = new Set(activos().map((t) => t.id));
         cambio(servicio);
-        const nuevos = new Map(activos().filter((t) => !antes.has(t.id)).map((t) => [t.id, t]));
+        // Antes de aprobar no se paga ningún clip: se cuentan al aprobar.
+        const boceto = sinAprobar(ctx.queue.group(id)), encolados = activos().filter((t) => !antes.has(t.id));
+        const nuevos = new Map(encolados.filter((t) => !boceto || t.type !== TIPO_CLIP).map((t) => [t.id, t]));
         const de = (...tipos: string[]) => [...nuevos.values()].filter((t) => tipos.includes(t.type));
         const imagenes = de(TIPO_IMAGEN).length, clips = de(TIPO_CLIP).map((t) => t.payload as CargaClip);
+        const tocados = boceto ? encolados.filter((t) => t.type === TIPO_CLIP).map((t) => t.payload as CargaClip) : clips;
         const conRevision = !!ctx.services.revisorImagen;
         const porClip = clips.some((c) => revisaClips(ctx, c.motor)) ? 2 : 1;
         const maximo = imagenes * (conRevision ? 2 : 1) + clips.length * porClip + de("voz.escena", "voz.narracion").length;
         return {
           costo: costoDe(ctx.services.costos.prever([...nuevos.values()])),
           minimo: maximo - clips.filter((c) => c.anteriorJobId).length * porClip, maximo, puedeCorregir: conRevision && imagenes > 0,
-          escenas: clips.map((c) => ({
-            numero: c.escena.numero, imagen: nuevos.has(c.imagenJobId), voz: !!c.escena.vozJobId && nuevos.has(c.escena.vozJobId), clip: !c.anteriorJobId,
+          ...(boceto && { boceto }),
+          escenas: tocados.map((c) => ({
+            numero: c.escena.numero, imagen: nuevos.has(c.imagenJobId), voz: !!c.escena.vozJobId && nuevos.has(c.escena.vozJobId), clip: !boceto && !c.anteriorJobId,
           })).sort((a, b) => a.numero - b.numero),
         };
       });

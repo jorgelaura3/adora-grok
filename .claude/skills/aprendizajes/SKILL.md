@@ -159,6 +159,14 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 - El diseño se pide una vez por pedido o proyecto. Si no sale, el video lleva el cierre de siempre y lo avisa.
 - Cambiar el cierre de un video hecho no rehace clips: en «Mis videos» desde su tarjeta; en Paso a paso, desde Datos, aprobando otra vez los pasos siguientes.
 
+## Borrador animado (28-12-2026)
+- **Pedido de la persona dueña:** ver el video antes de pagar los clips. En Crear video viene marcado; por la API hay que mandar `boceto: true`. En el código se llama `boceto`, porque `borrador` ya es el formulario a medio llenar.
+- Los clips ya están en la cola, pero dependen de un trabajo `aMano` (`v1.aprobacion`) que nadie ejecuta: solo lo termina `cola.completar`. Por eso la espera sobrevive a un reinicio, no ocupa puesto y no vence.
+- `cola.idle` no termina mientras un video espera aprobación: en las pruebas se pregunta por el estado.
+- Al cambiar algo antes de aprobar se cancelan los clips reemplazados (`descartarReemplazados`): si no, saldrían todos al aprobar.
+- Un clip hablado crea su propia voz, así que en el borrador va sin sonido. No se paga una de reemplazo.
+- «Paso a paso» no lo tiene: su producción encola imágenes y clips juntos y no se detiene entre ellos.
+
 ## Cómo probar
 - Un simulador más permisivo que el servicio real esconde fallos. Cuando el servicio rechace algo, haz que `studio/tests/runware-falso.ts` lo rechace el mismo día (L58, L59, L62).
 - Un motor nuevo se prueba también por la puerta de entrada: presupuestar y crear un video de cada temática, no solo pedidos sueltos (L63).
