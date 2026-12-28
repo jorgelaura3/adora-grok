@@ -92,10 +92,12 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 - **Hombre o mujer no se elige:** en Crear video cada tono trae uno fijo (`defecto` en `runware/modelos.ts`: Enérgica y Cercana, hombre; Cálida y Alegre, mujer). En Paso a paso sale de la descripción de la persona. En los videos cantados el tono solo va como indicación en el pedido de la canción; canta otra voz (leído en el código, 28-12-2026).
 - **Las muestras de voz** (`audio/muestras.ts`) se guardan como `muestra-voz-*` y no se borran. La clave sale del pedido exacto y de `locutor` (modelo y voz), así que cambiar la frase, el tono, el país o el modelo crea otra. Su gasto queda en el grupo del mismo nombre, no en el de un video.
 - **Un sonido que tarda en crearse se pide con la dirección en `<audio>` y `play()` en el mismo clic.** Si primero se espera a la respuesta, el navegador del celular puede negarse a reproducirlo. Falta probarlo en un teléfono real (28-12-2026).
+- **Los letreros del fondo salen con palabras inventadas** («TIENDIARONDEJDA») en calles y tiendas. Los pedidos piden ya que vayan lisos o desenfocados (L75). Falta verlo en un video real.
+- **En cada escena habla uno solo:** si dos momentos del relato son de personas distintas, no los juntes en una escena, porque una se queda sin hablar (L77).
 
 ## Lo que el estudio todavía no hace
-- La revisión de clips (L71) aún no se ha probado con clips reales: hasta entonces, míralos antes de entregar.
-- Los subtítulos pueden tapar la marca, porque van siempre a la misma altura.
+- La revisión de clips (L71) dio un aviso falso en su primer video real (L76). El umbral nuevo falta comprobarlo con clips reales: mira cada clip antes de entregar.
+- Los subtítulos cambian de altura según lo que la revisión vio en la imagen inicial (L74). Si en el clip la marca se mueve mucho, aún pueden taparla. Sin revisión, van a la altura de siempre.
 - El tiempo de cada palabra del subtítulo es estimado.
 
 ## Grok Bot: límites
