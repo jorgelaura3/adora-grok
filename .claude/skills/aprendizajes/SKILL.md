@@ -86,7 +86,6 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 - **Pide que sobre los objetos no aparezcan letras ni dibujos nuevos.** Un clip mudo de crochet llenó el termo de símbolos falsos a mitad de la toma.
 - **Repite la descripción de cada personaje con las mismas palabras**, también si es un muñeco: en el video de crochet cambió de una escena a otra.
 - **Una narración es un solo pedido de voz.** Escena por escena, la misma voz varió entre 125 y 200 Hz; en una toma, entre 137 y 148 (L64). En los clips hablados con una persona de referencia varió poco (174–205 Hz).
-
 - **Los letreros del fondo salen con palabras inventadas** («TIENDIARONDEJDA») en calles y tiendas. Los pedidos piden ya que vayan lisos o desenfocados (L75). Falta verlo en un video real.
 - **En cada escena habla uno solo:** si dos momentos del relato son de personas distintas, no los juntes en una escena, porque una se queda sin hablar (L77).
 
