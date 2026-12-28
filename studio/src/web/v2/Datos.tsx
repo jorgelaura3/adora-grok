@@ -11,7 +11,9 @@ import { VideoSeguido } from "./Tendencia.tsx";
 export function PasoDatos(c: PropsPaso<"datos">) {
   const { paso, cat, bor } = c, datos = paso.datos!;
   const f = cat.formatos.find((x) => x.id === datos.formato)!;
-  const borrador = bor.de<Ficha>("ficha"), guardada = aFicha(datos), x = { ...guardada, ...borrador };
+  const borrador = bor.de<Ficha>("ficha"), guardada = aFicha(datos, f);
+  // Un borrador sin segundos escritos eligió otra duración: ahí no valen los guardados.
+  const x = { ...guardada, ...(borrador && { personalizada: undefined }), ...borrador };
   const revision = useRevision(x, f, cat);
   if (!c.editable) return <><Resumen x={guardada} c={c} /><Pie c={c} /></>;
 

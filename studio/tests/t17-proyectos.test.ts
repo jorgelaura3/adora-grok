@@ -4,7 +4,8 @@ import { z } from "zod";
 import { registrarRespuestaMock } from "../src/server/engines/mock/respuestas.ts";
 import { leerBloque } from "../src/server/script/pedir.ts";
 import { TAREA } from "../src/server/script/prompts.ts";
-import { agregado, comoTematica, crearRevisor, daPorHecho, medidas } from "../src/server/v2/projects/contexto.ts";
+import { agregado, comoTematica, crearRevisor, daPorHecho } from "../src/server/v2/projects/contexto.ts";
+import { medidas } from "../src/server/v2/projects/medidas.ts";
 import { TAREA_ESTRATEGIA } from "../src/server/v2/projects/estrategia.ts";
 import { ORDEN, type VistaPaso, type VistaProyecto } from "../src/server/v2/projects/tipos.ts";
 import type { PedidoTexto } from "../src/shared/engine.ts";
@@ -138,7 +139,7 @@ describe("recorrido", () => {
     const s = await abrir();
     const error = async (d: object) => { const r = await s.pedir("", { ...datos, ...d }); expect(r.status).toBe(400); return r.cuerpo.error; };
     expect(await error({ formato: "nada" })).toContain("No existe el formato");
-    expect(await error({ duracion: 90 })).toContain("entre 30 y 35");
+    expect(await error({ duracion: 181 })).toContain("de 10 a 180 segundos");
     expect(await error({ opciones: { estiloGrafico: "neon" } })).toContain("no usa la opción");
     expect(await error({ opciones: { gancho: "nada" } })).toContain("No existe");
     expect(await error({ motor: "nada" })).toContain("no existe");

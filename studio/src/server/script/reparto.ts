@@ -92,7 +92,8 @@ function agrupar(texto: string, n: number): string[] {
   return grupos;
 }
 
-const MAX_ESCENAS = 15;
+/** Hasta cuántos párrafos se respetan como escenas cuando no se pidieron más. */
+const MAX_PARRAFOS = 15;
 
 const NUM = "(?:\\d{1,2}|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)";
 const TITULO = `(?:(?:escena|toma|plano|clip|parte)\\s*(?:n[º°.]\\s*)?${NUM}|cta|hook|gancho|llamado(?: a la acci[oó]n)?|narradora?|narrador|voz(?: en off)?|locutora?)`;
@@ -126,11 +127,12 @@ export function parrafosHablados(texto: string): string[] {
 
 /**
  * Divide un guion propio sin tocar sus palabras. Una línea en blanco o un título siempre cortan escena:
- * si hay menos párrafos que `clips` se subdividen, y si hay más se respetan (hasta 15).
+ * si hay menos párrafos que `clips` se subdividen, y si hay más se respetan (hasta 15 o `clips`, lo que sea mayor).
  */
 export function dividirTexto(texto: string, clips: number): string[] {
   const parrafos = parrafosHablados(texto);
-  if (parrafos.length > MAX_ESCENAS) return agrupar(parrafos.join("\n"), MAX_ESCENAS);
+  const tope = Math.max(MAX_PARRAFOS, clips);
+  if (parrafos.length > tope) return agrupar(parrafos.join("\n"), tope);
   const partes = parrafos.map((t) => ({ t, n: 1 }));
   for (let faltan = clips - partes.length; faltan > 0; faltan--) {
     const libres = partes.filter((p) => p.n < largo(p.t));

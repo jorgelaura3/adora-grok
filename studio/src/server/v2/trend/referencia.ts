@@ -7,8 +7,10 @@ import type { Analisis, VistaReferencia } from "../../clone/esquema.ts";
 import type { ParaProducir } from "../../clone/plan.ts";
 import type { Ctx } from "../../contracts.ts";
 import { SEGUNDOS_CIERRE } from "../../script/revision.ts";
+import { habladoEn } from "../../script/duracion.ts";
 import { comoTematica } from "../projects/contexto.ts";
 import { error } from "../projects/errores.ts";
+import { fueraDeLoSugerido } from "../projects/medidas.ts";
 import type { DatosProyecto } from "../projects/tipos.ts";
 
 export const FORMATO = "trend";
@@ -63,7 +65,7 @@ export function estiloDeReferencia(ctx: Ctx, datos: DatosProyecto, analisis: Pic
 /** Tantas escenas como el original, mientras quepan en la duración elegida. */
 export function medidasDe(escenas: number, { segundosPorEscena: [min, max] }: Pick<Formato, "segundosPorEscena">, duracion: number) {
   const cuerpo = duracion - SEGUNDOS_CIERRE;
-  const clips = Math.max(3, Math.min(15, Math.floor(cuerpo / min), Math.max(escenas, Math.ceil(cuerpo / max))));
+  const clips = Math.max(3, Math.min(Math.max(15, Math.ceil(cuerpo / max)), Math.floor(cuerpo / min), Math.max(escenas, Math.ceil(cuerpo / max))));
   return { clips, segundosPorEscena: Math.min(max, Math.max(min, Math.round((cuerpo / clips) * 10) / 10)) };
 }
 
@@ -89,8 +91,9 @@ export function guiaDeReferencia(ctx: Ctx, datos: DatosProyecto, brief: Brief): 
   if (!key || !analisis) throw error(409, falta!);
   const { referencia: original } = referencias.paraGuion(key, brief);
   const estiloVisual = estiloDeReferencia(ctx, datos, analisis);
-  const medidas = medidasDe(analisis.escenas.length, catalogo.formato(datos.formato), datos.duracion);
-  const { estructura, tipoEscena } = original;
+  const { estructura, tipoEscena } = original, formato = catalogo.formato(datos.formato);
+  const medidas = medidasDe(analisis.escenas.length, formato, datos.duracion);
+  if (fueraDeLoSugerido(formato, datos.duracion)) medidas.segundosPorEscena = habladoEn(medidas.segundosPorEscena, tipoEscena);
   return {
     clave: key, ...medidas, referencia: { ...original, estiloVisual, plan: { ...medidas, segundos: datos.duracion } },
     tematica: { ...comoTematica(catalogo, datos, tipoEscena === "narrador"), estructura, estiloVisual },

@@ -16,6 +16,8 @@ import type { Previsto } from "./tipos.ts";
 
 /** El precio de un texto o una voz no depende de lo que dice. La voz debe existir: hay motores que rechazan una desconocida. */
 export const TEXTO: Previsto["pedido"] = { kind: "text", prompt: "-", jsonSchema: {} };
+/** Uno que escribe un guion de esas escenas. */
+export const textoDe = (escenas: number): Previsto["pedido"] => ({ ...TEXTO, escenas } as Previsto["pedido"]);
 const REVISION: Previsto["pedido"] = { ...TEXTO, corta: true };
 /** Lo normal es que una revisión cueste menos que un guion; el máximo cuenta por si el modelo piensa igual de largo. */
 export const revisiones = (motor: string | undefined, minimo: number, maximo: number): Previsto[] =>
@@ -25,7 +27,11 @@ const FRASE_CORTA = 2;
 /** Para un guion que la IA aún no escribe: el mínimo cuenta con frases más cortas en los clips hablados. */
 export const sinGuion = (previstos: Previsto[]): Previsto[] => previstos.flatMap((p) => (p.pedido.kind === "video" && p.pedido.speech
   ? [{ ...p, pedido: { ...p.pedido, seconds: segundosDeClip(p.pedido.seconds - FRASE_CORTA) }, maximo: 0 }, { ...p, minimo: 0 }] : [p]));
-export const VOZ: Previsto["pedido"] = { kind: "voice", prompt: "-", language: "es", voice: "cercano" };
+const VOZ: Previsto["pedido"] = { kind: "voice", prompt: "-", language: "es", voice: "cercano" };
+/** Una voz que lee eso; se cobra por lo que ocupa. */
+export const vozDe = (texto: string): Previsto["pedido"] => ({ ...VOZ, prompt: texto || "-" });
+/** Una de esas partes pedida por separado, a su tamaño medio. */
+const enPartes = (partes: { texto: string }[]) => { const t = partes.map((p) => p.texto).join(" "); return vozDe(t.slice(0, Math.ceil(t.length / Math.max(1, partes.length)))); };
 
 /** Lo que dura una voz: medido si ya se grabó; si no, según su texto. */
 function segundosDeVoz(ctx: Ctx, id: string): number {
@@ -93,12 +99,15 @@ export function crearPrevision(ctx: Ctx) {
         const { sueltas, faltan } = porPartes.get(t.id) as { sueltas: number; faltan: number };
         if (sueltas) {
           const enviadas = Object.values((t.state as { partes?: Record<string, { id?: string } | null> } | null)?.partes ?? {}).filter((x) => x?.id).length;
-          return [{ motor, pedido: VOZ, minimo: Math.max(0, faltan - enviadas), maximo: faltan }];
+          return [{ motor, pedido: enPartes(partes), minimo: Math.max(0, faltan - enviadas), maximo: faltan }];
         }
-        if (!enviado(t) && vaPorPartes(ctx, partes, motor)) return [{ motor, pedido: VOZ, minimo: length, maximo: length }];
-        return [{ motor, pedido: VOZ, minimo: enviado(t) ? 0 : 1, maximo: 1 + (length > 1 ? length : 0) }];
+        if (!enviado(t) && vaPorPartes(ctx, partes, motor)) return [{ motor, pedido: enPartes(partes), minimo: length, maximo: length }];
+        return [
+          { motor, pedido: vozDe(partes.map((p) => p.texto).join("\n\n")), minimo: enviado(t) ? 0 : 1, maximo: 1 },
+          ...(length > 1 ? [{ motor, pedido: enPartes(partes), minimo: 0, maximo: length }] : []),
+        ];
       }
-      case "voz.escena": return [{ motor, pedido: VOZ, minimo: enviado(t) ? 0 : 1, maximo: 1 }];
+      case "voz.escena": return [{ motor, pedido: vozDe((t.payload as PedidoVozEscena).texto), minimo: enviado(t) ? 0 : 1, maximo: 1 }];
       case TIPO_CANCION: return [
         { motor, pedido: pedidoMusica(ctx, t.payload as PedidoCancion), minimo: enviado(t) ? 0 : 1, maximo: 1 },
         ...(revisaPiezas(ctx, motor) ? [{ motor, pedido: TEXTO, minimo: 0, maximo: 1 }] : []),

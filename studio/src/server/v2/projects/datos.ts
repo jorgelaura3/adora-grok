@@ -1,5 +1,6 @@
 // Paso «datos»: lo que la persona cuenta de su negocio y el video que quiere.
 import { conCalidad } from "../../../shared/schemas.ts";
+import { fueraDeRango, rangoDe } from "../../script/duracion.ts";
 import { ErrorDefinitivo, type Ctx } from "../../contracts.ts";
 import { revisarArchivos } from "../graphics/archivos.ts";
 import { faltaReferencia, fijarReferencia, segundosDeReferencia, sigue } from "../trend/referencia.ts";
@@ -15,7 +16,7 @@ export function prepararDatos(ctx: Ctx, entrada: unknown, antes?: DatosProyecto 
     const f = catalogo.formato(d.formato);
     const [min, max] = f.duracion;
     const duracion = automatica ? segundosDeReferencia(ctx, d, f) ?? Math.round((min + max) / 2) : d.duracion!;
-    if (duracion < min || duracion > max) throw new Error(`«${f.nombre}» dura entre ${min} y ${max} segundos.`);
+    if (fueraDeRango(duracion)) throw new Error(`La duración debe ser un número entero de ${rangoDe().min} a ${rangoDe().max} segundos.`);
     for (const [grupo, id] of Object.entries(d.opciones)) {
       if (!f.opciones.includes(grupo as any)) throw new Error(`«${f.nombre}» no usa la opción «${grupo}».`);
       catalogo.opcion(grupo as any, id);

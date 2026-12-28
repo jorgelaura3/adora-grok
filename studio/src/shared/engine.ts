@@ -7,7 +7,7 @@ export type RolEntrada = "product" | "person" | "first_frame" | "style" | "media
 export interface Entrada { role: RolEntrada; key: string; label?: string }
 
 interface Comun { prompt: string; inputs?: Entrada[]; model?: string }
-export interface PedidoTexto extends Comun { kind: "text"; jsonSchema: Record<string, unknown>; /** Solo mira algo y dice si sirve: gasta menos que un guion. */ corta?: true }
+export interface PedidoTexto extends Comun { kind: "text"; jsonSchema: Record<string, unknown>; /** Solo mira algo y dice si sirve: gasta menos que un guion. */ corta?: true; /** Solo para el precio: cuántas escenas se escriben. */ escenas?: number }
 export interface PedidoImagen extends Comun { kind: "image"; aspect: Aspecto }
 export interface PedidoVideo extends Comun {
   kind: "video"; aspect: Aspecto; seconds: number;

@@ -145,6 +145,13 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 - Lo nuevo que gaste se atribuye solo si corre dentro de un trabajo de la cola. Para que tenga nombre en «Gasto por invitado», anótalo con `ctx.services.recursos.anotar(grupo, tipo, título)`.
 - El reparto de la cola corre dentro de la visita que lo despertó: quién paga se lee del trabajo, no de la visita.
 
+## Duración escrita por la persona (28-12-2026)
+- **Lo pidió la persona dueña:** cualquier duración, de 10 segundos a 3 minutos. La de cada tarjeta es una sugerencia, no un límite.
+- Las cuentas están en `studio/src/server/script/duracion.ts` (y `v2/projects/medidas.ts`). Lo cantado empieza en 30 s, que es lo mínimo del modelo de música.
+- El guionista solo recibe un mínimo de palabras cuando la duración se escribió a mano. Con solo un máximo, los videos salían hasta 28 % más cortos.
+- Un clip en el que alguien habla se pide en segundos enteros: una palabra de más en cada una de 35 escenas suma medio minuto.
+- Una narración de 36 partes se corta por sus pausas si las de entre partes son claramente más largas que las de dentro (en simulación, 0,9 s sirve y 0,7 s no). Si no, se pide de nuevo por partes. Con la voz real de 3 minutos falta comprobarlo.
+
 ## Llamada a la acción a medida (28-12-2026)
 - **Pedido de la persona dueña:** «absolutamente customizada», con texto o con imagen. Sin nada escrito, el cierre es el de siempre.
 - La IA solo decide el diseño (fondo, formas y dónde va cada cosa, en porcentajes); el código escribe los textos, los separa y corrige el contraste. Así nunca salen letras inventadas ni cortadas.

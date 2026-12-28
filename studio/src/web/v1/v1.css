@@ -42,6 +42,9 @@
 .v1-opciones { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); }
 .v1 .v1-opcion { display: flex; gap: 12px; align-items: center; padding: 12px 14px; cursor: pointer; }
 .v1-opcion small { display: block; font-weight: 400; }
+.v1-segundos { margin-top: 12px; }
+.v1-segundos > div { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+.v1 .v1-segundos input { scroll-margin-bottom: 200px; width: 7ch; min-width: 90px; font-variant-numeric: tabular-nums; }
 
 .v1-campo { display: grid; gap: 5px; min-width: 0; }
 .v1-campo small { font-weight: 400; }

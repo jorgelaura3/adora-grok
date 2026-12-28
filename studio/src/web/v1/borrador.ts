@@ -1,9 +1,10 @@
 // Datos del asistente: borrador guardado, validación por paso y armado del pedido. Sin React.
 import type { Catalogo, Tematica } from "../../shared/catalog.ts";
 import { z } from "zod";
-import { AssetKey, CALIDAD_NORMAL, CALIDADES, conCalidad, MAX_FOTOS, MAX_VIDEOS_POR_PEDIDO, USOS_IMAGEN, type Calidad, type Angulo, type Brief, type CierreMedida, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
+import { AssetKey, CALIDAD_NORMAL, CALIDADES, conCalidad, MAX_CLIPS, MAX_FOTOS, MAX_GUION_PROPIO, MAX_VIDEOS_POR_PEDIDO, USOS_IMAGEN, type Calidad, type Angulo, type Brief, type CierreMedida, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
+import { escenasPara, medidaPropia, rangoDe, fueraDeRango, segundosHablados } from "../../server/script/duracion.ts";
 import { dividirTexto, palabras } from "../../server/script/reparto.ts";
-import { PALABRAS_POR_SEGUNDO, SEGUNDOS_CIERRE, SEGUNDOS_POR_ESCENA } from "../../server/script/revision.ts";
+import { SEGUNDOS_CIERRE, SEGUNDOS_POR_ESCENA } from "../../server/script/revision.ts";
 
 export const PASOS = [
   { id: "tematica", nombre: "Temática" }, { id: "guion", nombre: "Guion" }, { id: "negocio", nombre: "Negocio" },
@@ -13,7 +14,7 @@ export type Paso = (typeof PASOS)[number]["id"];
 
 export const LIMITE = {
   marca: 100, queVende: 500, publico: 200, dolor: 800, oferta: 300, comoFunciona: 1200,
-  precio: 100, prohibido: 800, indicaciones: 1500, guionPropio: 2500, beneficio: 120, boton: 60, instrucciones: 1500,
+  precio: 100, prohibido: 800, indicaciones: 1500, guionPropio: MAX_GUION_PROPIO, beneficio: 120, boton: 60, instrucciones: 1500,
 } as const;
 export const MAX = { fotos: MAX_FOTOS, beneficios: 6, porLinea: 10, angulosPorItem: 10, items: 20, videos: MAX_VIDEOS_POR_PEDIDO, vistos: 40 } as const;
 
@@ -55,6 +56,8 @@ export interface Borrador {
   cierre: CierreEditable;
   /** Escenas elegidas por temática; si falta, se usa la duración intermedia. */
   clips: Record<string, number>;
+  /** Segundos escritos por la persona, por temática. Si hay, mandan sobre `clips`. */
+  segundos: Record<string, string>;
   angulos: AnguloEditable[];
   /** Ganchos ya mostrados, para no repetirlos. */
   vistos: string[];
@@ -76,7 +79,7 @@ export const VACIO: Borrador = {
   paso: "tematica", tematicas: [], referencia: null, modo: "ia", guionPropio: "",
   marca: "", queVende: "", publico: "", dolor: "", oferta: "", comoFunciona: "", beneficios: "",
   precio: "", mostrarPrecio: false, prohibido: "", indicaciones: "", pais: "LA", destino: "whatsapp", voz: "cercano",
-  fotos: [], cierre: SIN_CIERRE, clips: {}, angulos: [], vistos: [], consulta: null, consultaPara: "", envio: null, cantidades: {}, motor: null, calidad: CALIDAD_NORMAL, boceto: true,
+  fotos: [], cierre: SIN_CIERRE, clips: {}, segundos: {}, angulos: [], vistos: [], consulta: null, consultaPara: "", envio: null, cantidades: {}, motor: null, calidad: CALIDAD_NORMAL, boceto: true,
 };
 
 const CLAVE = "studio.v1.borrador";
@@ -105,7 +108,7 @@ const Guardado = z.object({
   cierre: z.object({
     boton: texto, instrucciones: texto, imagen: z.object({ key: AssetKey, nombre: texto }).nullable().catch(null), usoImagen: z.enum(USOS_IMAGEN).catch("referencia"),
   }).catch(SIN_CIERRE),
-  clips: numeros(3, 15),
+  clips: numeros(3, 15), segundos: z.record(z.string(), z.unknown()).catch({}).transform((r) => Object.fromEntries(Object.entries(r).filter((e): e is [string, string] => typeof e[1] === "string"))),
   angulos: lista(z.object({
     id: z.string().min(1).catch(() => crypto.randomUUID()), elegido: z.boolean().catch(false),
     nombre: texto, gancho: texto, motivacion: texto, situacion: texto, para: z.string().optional().catch(undefined),
@@ -131,7 +134,7 @@ function ajustarAlCatalogo(b: Borrador, cat: Catalogo): Borrador {
 }
 /** Tras crear se conservan los datos del negocio, que suelen servir para el próximo pedido. */
 export const paraOtroPedido = (b: Borrador): Borrador =>
-  ({ ...b, paso: "tematica", tematicas: [], modo: "ia", guionPropio: "", clips: {}, angulos: [], vistos: [], consulta: null, consultaPara: "", envio: null, cantidades: {} });
+  ({ ...b, paso: "tematica", tematicas: [], modo: "ia", guionPropio: "", clips: {}, segundos: {}, angulos: [], vistos: [], consulta: null, consultaPara: "", envio: null, cantidades: {} });
 
 /** Queda fuera la que parte de un anuncio, que se elige aparte. */
 export const disponibles = (cat: Catalogo) => cat.tematicas.filter((t) => t.grupo !== "referencia");
@@ -154,18 +157,30 @@ export function duraciones(t: Tematica): OpcionDuracion[] {
 }
 export function medirGuion(texto: string) {
   const cuenta = palabras(texto).length;
-  const s = Math.round(cuenta / PALABRAS_POR_SEGUNDO);
-  const ideales = Math.min(15, Math.max(3, Math.ceil(s / SEGUNDOS_POR_ESCENA)));
-  return { palabras: cuenta, segundos: s, clips: cuenta ? Math.min(15, Math.max(3, dividirTexto(texto, ideales).length)) : 3 };
+  const s = segundosHablados(texto), ideales = Math.max(3, escenasPara(s, Math.ceil));
+  return { palabras: cuenta, segundos: s, clips: cuenta ? Math.min(MAX_CLIPS, Math.max(3, dividirTexto(texto, ideales).length)) : 3 };
+}
+/** Lo que escribió la persona, tal cual; undefined si eligió una de las duraciones sugeridas. */
+export const escritos = (b: Borrador, t: Tematica) => (b.modo === "ia" && t.grupo !== "referencia" ? b.segundos[t.id] : undefined);
+/** Por qué no sirven unos segundos escritos por la persona, o undefined. */
+export function errorDeSegundos(texto: string, tipo?: Tematica["tipoEscena"]): string | undefined {
+  const { min, max } = rangoDe(tipo);
+  return !/^\d+$/.test(texto.trim()) || fueraDeRango(Number(texto), tipo) ? `Escribe un número de ${min} a ${max} segundos.` : undefined;
+}
+function segundosPropios(b: Borrador, t: Tematica): number | undefined {
+  const texto = escritos(b, t);
+  return texto === undefined || errorDeSegundos(texto, t.tipoEscena) ? undefined : Number(texto);
 }
 export function clipsDe(b: Borrador, t: Tematica) {
   if (b.modo === "propio") return medirGuion(b.guionPropio).clips;
   if (t.grupo === "referencia" && b.referencia) return b.referencia.clips;
+  const propios = segundosPropios(b, t);
+  if (propios) return medidaPropia(propios, t.tipoEscena).clips;
   const ops = duraciones(t);
   return ops.find((o) => o.clips === b.clips[t.id])?.clips ?? ops[(ops.length - 1) >> 1]!.clips;
 }
 
-export const segundosDe = (b: Borrador, t: Tematica) => (t.grupo === "referencia" && b.referencia ? b.referencia.segundos : segundos(clipsDe(b, t)));
+export const segundosDe = (b: Borrador, t: Tematica) => (t.grupo === "referencia" && b.referencia ? b.referencia.segundos : segundosPropios(b, t) ?? segundos(clipsDe(b, t)));
 /** Deja el asistente listo para seguir con la estructura de un anuncio. */
 export function usarReferencia(referencia: Referencia, cat: Catalogo) {
   const b = leer(cat);
@@ -194,6 +209,14 @@ export function validar(paso: Paso, b: Borrador, cat: Catalogo, subiendo = 0): E
   const e: Errores = {};
   if (paso === "tematica" && !elegidas(b, cat).length) e.tematicas = "Elige al menos una temática para seguir.";
   if (paso === "guion" && b.modo === "propio" && !palabras(b.guionPropio).length) e.guionPropio = "Pega o escribe tu guion.";
+  if (paso === "guion" && b.modo === "propio") for (const t of elegidas(b, cat)) {
+    const s = segundosHablados(b.guionPropio, t.tipoEscena), { max } = rangoDe(t.tipoEscena);
+    if (s > max) e.guionPropio = `Tu texto dura unos ${s} segundos en «${t.nombre}» y un video llega a ${max}. Acórtalo.`;
+  }
+  if (paso === "voz") for (const t of elegidas(b, cat)) {
+    const texto = escritos(b, t), mal = texto !== undefined && errorDeSegundos(texto, t.tipoEscena);
+    if (mal) e[`segundos-${t.id}`] = mal;
+  }
   if (paso === "negocio") {
     if (!b.marca.trim()) e.marca = "Escribe el nombre de tu marca o producto.";
     if (!b.queVende.trim()) e.queVende = "Cuenta qué vendes.";
@@ -237,12 +260,18 @@ const limpiar = (a: AnguloEditable): Angulo => {
   const gancho = a.gancho.trim();
   return { nombre: a.nombre.trim() || gancho.slice(0, 60), motivacion: a.motivacion.trim(), gancho, situacion: a.situacion.trim() };
 };
+const itemDe = (b: Borrador, t: Tematica): ItemCarrito => {
+  const propios = segundosPropios(b, t);
+  return {
+    tematica: t.id, clips: Math.max(3, clipsDe(b, t)), ...(propios && { segundos: propios }), voz: b.voz as ItemCarrito["voz"], indicaciones: "", guionPropio: "", angulos: [], cantidad: 1,
+    ...(t.grupo === "referencia" && { referencia: b.referencia!.key }),
+  };
+};
 export type PedidoArmado = Pick<PedidoV1, "brief" | "carrito" | "motor"> & { calidad?: Calidad; boceto?: boolean };
 export function armarPedido(b: Borrador, cat: Catalogo): PedidoArmado {
   const ls = lineas(b, cat).filter((l) => l.cantidad > 0);
   const carrito = elegidas(b, cat).flatMap((t): ItemCarrito[] => {
-    const base = { tematica: t.id, clips: clipsDe(b, t), voz: b.voz as ItemCarrito["voz"], indicaciones: "", guionPropio: "", angulos: [], cantidad: 1,
-      ...(t.grupo === "referencia" && { referencia: b.referencia!.key }) };
+    const base = itemDe(b, t);
     const suyas = ls.filter((l) => l.tematica.id === t.id);
     if (b.modo === "propio") return suyas.map((l) => ({ ...base, cantidad: l.cantidad, guionPropio: b.guionPropio.trim() }));
     // Cada ángulo es un video, así que las copias se piden repitiéndolo.
@@ -255,10 +284,7 @@ export function armarPedido(b: Borrador, cat: Catalogo): PedidoArmado {
 /** Para ver el precio antes de elegir los ángulos: mientras no haya ninguno, un video por temática. */
 export const pedidoDePrueba = (b: Borrador, cat: Catalogo): PedidoArmado => {
   const p = armarPedido(b, cat);
-  return p.carrito.length ? p : { ...p, carrito: elegidas(b, cat).map((t): ItemCarrito => ({
-    tematica: t.id, clips: clipsDe(b, t), voz: b.voz as ItemCarrito["voz"], indicaciones: "", guionPropio: "", angulos: [], cantidad: 1,
-    ...(t.grupo === "referencia" && { referencia: b.referencia!.key }),
-  })) };
+  return p.carrito.length ? p : { ...p, carrito: elegidas(b, cat).map((t) => itemDe(b, t)) };
 };
 
 /** El mismo pedido conserva su id aunque se recargue la página; si cambió algo, es otro pedido. */

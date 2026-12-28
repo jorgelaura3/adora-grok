@@ -7,13 +7,13 @@ import type {} from "../styles/servicio.ts";
 import { error } from "../projects/errores.ts";
 import type { Previsto } from "../../costs/tipos.ts";
 import { CALIDAD_NORMAL, type Guion } from "../../../shared/schemas.ts";
-import { sinGuion, TEXTO } from "../../costs/prever.ts";
+import { sinGuion, TEXTO, textoDe } from "../../costs/prever.ts";
 import { comprobarMotor, motorPorDefecto } from "../../engines/registry.ts";
 import { revisaClips } from "../../review/clip.ts";
 import { conCalidadPosible } from "../../scenes/calidad.ts";
 import { prepararDatos } from "../projects/datos.ts";
 import { guionSupuesto } from "../../v1/supuesto.ts";
-import { medidas } from "../projects/contexto.ts";
+import { hablan, medidas } from "../projects/medidas.ts";
 import { personasDe } from "./avatar.ts";
 import { previstosDe } from "./costo.ts";
 import { ORDEN, type DefinicionPaso, type GuionProyecto, type Proyecto } from "../projects/tipos.ts";
@@ -133,9 +133,8 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
   }
   /** Lo que se pediría para un video de esa duración, antes de tener su guion. */
   function supuestos(p: Proyecto): Previsto[] {
-    const { clips, segundosPorEscena } = medidas(catalogo.formato(p.datos.formato), p.datos.duracion);
-    const { personas, avatar } = catalogo.formato(p.datos.formato);
-    const guion = guionSupuesto({ clips, guionPropio: "" }, avatar ? "dialogo" : "narrador", segundosPorEscena);
+    const formato = catalogo.formato(p.datos.formato), { personas, avatar } = formato, { clips, segundosPorEscena } = medidas(formato, p.datos.duracion);
+    const guion = guionSupuesto({ clips, guionPropio: "" }, avatar && hablan(formato) ? "dialogo" : "narrador", segundosPorEscena);
     if (personas === 2) guion.escenas.forEach((x, i) => { x.hablante = i % 2 ? "Luis" : "Ana"; });
     const e = productores.get(p.datos.formato)?.estimar?.(p, guion);
     return e ? previstos(p, guion, e) : [];
@@ -166,7 +165,7 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
         const e = productor.estimar?.(p, g.guion);
         if (!e) return { guionId: g.id, titulo: g.guion.titulo, estimacion: null };
         pedidos.push(...previstos(p, g.guion, e).map((x) => (x.pedido.kind === "video" ? { ...x, pedido: conCalidadPosible(ctx, p.motor, x.pedido) } : x)));
-        const { detalleClips: _, ...estimacion } = e;
+        const { detalleClips: _, locucion: _l, ...estimacion } = e;
         return { guionId: g.id, titulo: g.guion.titulo, estimacion };
       });
       const sumar = (k: "minimo" | "maximo") => videos.reduce((s, v) => s + (v.estimacion?.[k] ?? 0), delCierre[k]);
@@ -177,7 +176,10 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
       const p: Proyecto = { id: "", motor, creado: "", datos: prepararDatos(ctx, datos), leer: () => null, version: () => 0 };
       try {
         comprobarMotor(ctx.engines, ["text"], motor);
-        return ctx.services.costos.cotizar([{ motor, pedido: TEXTO, minimo: TEXTOS, maximo: TEXTOS * 2 }, ...ctx.services.cierres.estimar(p.datos.brief, motor), ...sinGuion(supuestos(p))], p.datos.calidad ?? CALIDAD_NORMAL);
+        return ctx.services.costos.cotizar([
+          { motor, pedido: TEXTO, minimo: TEXTOS - 1, maximo: (TEXTOS - 1) * 2 },
+          { motor, pedido: textoDe(medidas(catalogo.formato(p.datos.formato), p.datos.duracion).clips), minimo: 1, maximo: 2 }, ...ctx.services.cierres.estimar(p.datos.brief, motor), ...sinGuion(supuestos(p)),
+        ], p.datos.calidad ?? CALIDAD_NORMAL);
       } catch (e) { throw e instanceof ErrorDefinitivo ? error(400, e.message) : e; }
     },
     ver(id) {

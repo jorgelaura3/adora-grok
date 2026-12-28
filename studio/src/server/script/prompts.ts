@@ -2,6 +2,7 @@
 import type { Catalogo, Tematica } from "../../shared/catalog.ts";
 import type { Angulo, Brief, Escena, Guion } from "../../shared/schemas.ts";
 import { bloque } from "./pedir.ts";
+import { palabrasPorEscena } from "./duracion.ts";
 import type { Momento } from "./reparto.ts";
 import { presupuesto, SEGUNDOS_CIERRE } from "./revision.ts";
 
@@ -63,9 +64,17 @@ const TEXTO_VOZ: Record<Escena["tipo"], string> = {
   mudo: "",
 };
 
-const reglasDeVoz = (tipo: Escena["tipo"], segundos: number) => `# Cómo escribir \`voz\`
+/** Sin duración pedida solo hay un máximo. Con ella, un guion corto deja el video corto. */
+function largoDeVoz(tipo: Escena["tipo"], segundos: number, total?: { duracion: number; escenas: number }): string {
+  const cierre = palabrasPorEscena(SEGUNDOS_CIERRE, tipo);
+  if (!total) return `\`voz\` tiene como MÁXIMO ${presupuesto(segundos, tipo)} palabras. \`cierre.voz\` tiene como máximo ${presupuesto(SEGUNDOS_CIERRE, tipo)}`;
+  const { min, max } = palabrasPorEscena(segundos, tipo);
+  return `\`voz\` tiene entre ${min} y ${max} palabras, ni más ni menos. El vendedor pidió un video de ${total.duracion} segundos: entre todas las escenas se dicen de ${min * total.escenas} a ${max * total.escenas} palabras. \`cierre.voz\` tiene de ${cierre.min} a ${cierre.max}`;
+}
+
+const reglasDeVoz = (tipo: Escena["tipo"], segundos: number, total?: { duracion: number; escenas: number }) => `# Cómo escribir \`voz\`
 - ${QUIEN_HABLA[tipo]}${TEXTO_VOZ[tipo]}
-- Tiempo: ${tipo === "cancion" ? "se cantan unas 1,8" : "se dicen unas 2,4"} palabras por segundo. Cada escena dura ${String(segundos).replace(".", ",")} s, así que \`voz\` tiene como MÁXIMO ${presupuesto(segundos, tipo)} palabras. \`cierre.voz\` tiene como máximo ${presupuesto(SEGUNDOS_CIERRE, tipo)}. Cuenta las palabras de cada escena antes de responder; si sobran, recorta la idea.
+- Tiempo: ${tipo === "cancion" ? "se cantan unas 1,8" : "se dicen unas 2,4"} palabras por segundo. Cada escena dura ${String(segundos).replace(".", ",")} s, así que ${largoDeVoz(tipo, segundos, total)}. Cuenta las palabras de cada escena antes de responder; si sobran, recorta la idea.
 - Una sola idea por escena. Leídas seguidas forman un relato: cada una continúa la anterior.
 - La primera escena engancha a la persona correcta sin saludar ni presentar la marca.
 - Escribe los números y símbolos con letras, como se pronuncian. Solo lo que se oye: sin emojis, corchetes, paréntesis, acotaciones, nombres de quien habla ni mayúsculas para gritar.
@@ -102,7 +111,7 @@ ${bloque("evitar", evitar)}
 ${JSON_SOLO}`;
 }
 
-export interface DatosGuion { tematica: Tematica; momentos: Momento[]; segundos: number; angulo?: Angulo; indicaciones?: string; referencia?: unknown; extra?: string }
+export interface DatosGuion { tematica: Tematica; momentos: Momento[]; segundos: number; angulo?: Angulo; indicaciones?: string; referencia?: unknown; extra?: string; /** Lo que debe durar el video, si lo escribió la persona. */ duracion?: number }
 
 export function promptGuion(c: Contexto, d: DatosGuion): string {
   const n = d.momentos.length;
@@ -126,9 +135,10 @@ ${bloque("referencia", d.referencia)}
 ` : ""}
 # Hilo del relato
 ${d.referencia ? "Manda la estructura de la referencia; usa este reparto solo donde ella no diga nada." : "Una escena por elemento, en este orden. Si trae varios momentos, júntalos en un solo plano; si se repite, avanza la idea en vez de repetirla."} \`objetivo\` es uno de los indicados; el de la primera escena es siempre \`gancho\` y el de la última, \`oferta\`.
-${bloque("escenas", d.momentos)}
+${bloque("escenas", d.momentos)}${d.duracion && new Set(d.momentos.map((m) => m.instruccion)).size < n ? `
+Varias escenas seguidas comparten momento. Cada una agrega algo que todavía no se dijo ni se vio: otro detalle de la ficha, otro paso de uso, otra situación, otra duda resuelta. No repitas frases, ideas ni planos para llenar tiempo.` : ""}
 
-${reglasDeVoz(d.tematica.tipoEscena, d.segundos)}
+${reglasDeVoz(d.tematica.tipoEscena, d.segundos, d.duracion ? { duracion: d.duracion, escenas: n } : undefined)}
 
 ${reglasDeImagen(c.brief.marca, d.tematica.estiloVisual)}
 

@@ -3,7 +3,8 @@ import type { Formato, Tematica } from "../../../shared/catalog.ts";
 import type { Brief, Guion } from "../../../shared/schemas.ts";
 import type { ServicioCatalogo } from "../../catalog/module.ts";
 import { bloque } from "../../script/pedir.ts";
-import { cifras, plano, SEGUNDOS_CIERRE } from "../../script/revision.ts";
+import { cifras, plano } from "../../script/revision.ts";
+import { hablan } from "./medidas.ts";
 import type { DatosProyecto, Estrategia, Idea } from "./tipos.ts";
 
 /** Lo que es cierto según la persona. */
@@ -183,25 +184,18 @@ export const vigentes = (trozos: string[], texto: string) => {
   return [...new Set(trozos)].filter((x) => t.includes(x));
 };
 
-/** Cuántas escenas y de cuántos segundos para llegar a la duración pedida. */
-export function medidas({ segundosPorEscena: [min, max] }: Pick<Formato, "segundosPorEscena">, duracion: number) {
-  const habladas = duracion - SEGUNDOS_CIERRE;
-  const clips = Math.min(15, Math.max(3, Math.round(habladas / ((min + max) / 2))));
-  return { clips, segundosPorEscena: Math.min(max, Math.max(min, Math.round((habladas / clips) * 10) / 10)) };
-}
-
 /** El servicio de guiones trabaja con temáticas; un formato se le presenta como una. */
-export function comoTematica(catalogo: ServicioCatalogo, { formato, opciones }: DatosProyecto, enOff = formato === "voz-en-off"): Tematica {
+export function comoTematica(catalogo: ServicioCatalogo, { formato, opciones }: DatosProyecto, enOff = !hablan(catalogo.formato(formato))): Tematica {
   const f = catalogo.formato(formato);
   const elegidas = (...grupos: Formato["opciones"]) =>
     grupos.flatMap((g) => (opciones[g] ? [catalogo.opcion(g, opciones[g]).prompt] : [])).filter(Boolean).join(" ");
-  const hablan = f.personas > 0 && !enOff;
-  const quien = !hablan ? "" : f.personas === 1
+  const dialogo = f.personas > 0 && !enOff;
+  const quien = !dialogo ? "" : f.personas === 1
     ? "Habla una sola persona en todo el video, con el mismo nombre en cada `hablante`."
     : "Hablan dos personas que se responden: usa siempre los mismos dos nombres en `hablante`.";
   return {
     id: f.id, nombre: f.nombre, resumen: [f.resumen, f.direccion, quien, elegidas("tipoAnuncio", "gancho")].filter(Boolean).join(" "),
-    grupo: "personas", voz: hablan ? "personas" : "narrador", tipoEscena: hablan ? "dialogo" : "narrador",
+    grupo: "personas", voz: dialogo ? "personas" : "narrador", tipoEscena: dialogo ? "dialogo" : "narrador",
     duracionIdeal: f.duracion, idealPara: "", estructura: [],
     estiloVisual: elegidas("grabacion", "acabado", "estiloAnimacion").replace(/\.$/, ""),
   };

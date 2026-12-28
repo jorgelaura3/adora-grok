@@ -33,6 +33,15 @@ const PLANO: Record<Objetivo, ((producto: string) => string)[]> = {
 
 const corto = (t: string, max: number) => (t.length <= max ? t : t.slice(0, max).replace(/\s+\S*$/, ""));
 
+const MAS = ["y te cuento por qué", "sin vueltas ni complicaciones", "como te pasa a ti", "todos los días en casa", "con lo que ya tienes", "aunque tengas muy poco rato", "desde la primera vez", "y se nota enseguida"];
+/** Con una duración pedida, la frase se alarga hasta caber justo. */
+function alargar(texto: string, { min, max }: { min: number; max: number }, i: number): string {
+  const p = texto.replace(/[.\s]+$/, "").split(" "), cierra = /[?!]$/.test(p.at(-1)!);
+  const n = i % 2 ? max : min, sobra = p.length < n;
+  for (let k = i; p.length < n; k++) p.push(...`${cierra && k === i ? "Pues" : ""} ${MAS[k % MAS.length]!}`.trim().split(" "));
+  return `${p.slice(0, sobra ? n : max).join(" ")}${cierra && p.length <= max && /[?!]$/.test(p.at(-1)!) ? "" : "."}`;
+}
+
 /** Recorre cada banco en orden para que dos escenas seguidas no sean iguales. */
 function turnos<T>(banco: Record<Objetivo, T[]>) {
   const usados: Partial<Record<Objetivo, number>> = {};
@@ -98,15 +107,18 @@ function guion({ prompt }: PedidoTexto) {
   // En una entrevista Ana es quien pregunta.
   const entrevista = prompt.includes(TITULO_ENTREVISTA);
   const nombre = (n: string) => (entrevista && n === "Ana" ? "Reportera" : n);
-  const decir = (texto: string, i: number) => (entrevista && i % 2 === 0 && i < 3 && !texto.includes("?") ? `¿${texto.replace(/[.\s]+$/, "")}?` : texto);
+  const decir = (texto: string, i: number) => (entrevista && i % 2 === 0 && i < 3 && !texto.includes("?") ? `¿${texto.replace(/^¿|[.\s]+$/g, "")}?` : texto);
+  const [, min, max] = /tiene entre (\d+) y (\d+) palabras/.exec(prompt) ?? [];
+  const [, minCierre, maxCierre] = /`cierre\.voz` tiene de (\d+) a (\d+)/.exec(prompt) ?? [], vozCierre = `${f.marca} te espera. ${f.llamado}.`;
+  const largo = (texto: string, i: number) => (max ? alargar(texto, { min: +min!, max: +max }, i) : texto);
   return {
     titulo: `${f.marca}: ${angulo?.nombre ?? "un día más simple"}`,
     angulo: angulo?.motivacion || "Resolver un problema diario sin complicarse.",
     personajes: personajes.map((p) => ({ ...p, nombre: nombre(p.nombre) })),
     escenas: visuales(f, leerBloque<Momento[]>(prompt, "escenas")!).map((e, i) => ({
-      ...e, hablante: nombre(e.hablante), personajes: e.personajes.map(nombre), voz: decir(i === 0 && angulo ? angulo.gancho : voz(e.objetivo)(f.marca), i),
+      ...e, hablante: nombre(e.hablante), personajes: e.personajes.map(nombre), voz: decir(largo(i === 0 && angulo ? angulo.gancho : voz(e.objetivo)(f.marca), i), i),
     })),
-    cierre: { ...cierre(f), voz: `${f.marca} te espera. ${f.llamado}.` },
+    cierre: { ...cierre(f), voz: maxCierre ? alargar(vozCierre, { min: +minCierre!, max: +maxCierre }, 1) : vozCierre },
     copy: copy(f),
   };
 }
