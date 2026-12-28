@@ -104,4 +104,4 @@ npm run typecheck
 
 Fallos ya corregidos y cómo no repetirlos: [lessons.md](../lessons.md).
 
-Motores de pago: [Runware](docs/runware.md), [fal.ai](docs/fal.md) y [Replicate](docs/replicate.md). Cómo funciona el original que se tomó como modelo: [docs/patio-creativo](../docs/patio-creativo/README.md).
+Motores de pago: [Runware](docs/runware.md), [fal.ai](docs/fal.md) y [Replicate](docs/replicate.md). Cómo funciona el original que se tomó como modelo: [docs/patio-creativo](../docs/patio-creativo/README.md). Ideas y costos para cobrar a los clientes: [docs/cobros.md](../docs/cobros.md).
