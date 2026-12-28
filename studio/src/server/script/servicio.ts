@@ -3,6 +3,7 @@ import type { Entrada } from "../../shared/engine.ts";
 import { Tematica } from "../../shared/catalog.ts";
 import { Guion, OBJETIVOS, type Angulo, type Brief, type Escena } from "../../shared/schemas.ts";
 import { ErrorDefinitivo, type Ctx, type OpcionesMotor } from "../contracts.ts";
+import { avisosDeEntrevista, ENTREVISTA, momentosDeEntrevista, reglasDeEntrevista } from "./entrevista.ts";
 import { limpiarVoz } from "./limpieza.ts";
 import { pedirJson } from "./pedir.ts";
 import { promptAjuste, promptAngulos, promptGuion, promptPropio, type Contexto } from "./prompts.ts";
@@ -150,13 +151,15 @@ export function crearServicioGuion(ctx: Ctx): ServicioGuion {
     async escribirGuion({ brief, tematica, clips, angulo, indicaciones, referencia, segundosPorEscena = SEGUNDOS_POR_ESCENA, extra, revisar: propios, comparar }, opts) {
       const t = segunReferencia(tematicaDe(tematica), referencia);
       const revision = { segundosPorEscena, fuentes: [indicaciones ?? ""] };
+      const entrevista = t.id === ENTREVISTA && !referencia;
       const { llamado } = contexto(brief);
-      const revisar = (g: Guion) => [...sinVoz(g), ...(comparar?.(g).dudas ?? []), ...avisosDeGuion(g, brief, revision), ...(propios?.(g) ?? [])];
+      const revisar = (g: Guion) => [...sinVoz(g), ...(comparar?.(g).dudas ?? []), ...avisosDeGuion(g, brief, revision), ...(entrevista ? avisosDeEntrevista(g) : []), ...(propios?.(g) ?? [])];
       const ia = await pedirJson(ctx, {
         ...opts,
         schema: GuionIA(clips),
         prompt: promptGuion(contexto(brief), {
-          tematica: t, momentos: repartirMomentos(t.estructura, clips), segundos: segundosPorEscena, angulo, indicaciones, referencia, extra,
+          tematica: t, momentos: (entrevista ? momentosDeEntrevista : repartirMomentos)(t.estructura, clips), segundos: segundosPorEscena, angulo, indicaciones, referencia,
+          extra: [entrevista && reglasDeEntrevista(clips), extra].filter(Boolean).join("\n\n"),
         }),
         inputs: fotos(brief),
         revisar: (ia) => { const g = armar(ia, t.tipoEscena, llamado); return [...revisar(g), ...elencoSuelto(g)]; },

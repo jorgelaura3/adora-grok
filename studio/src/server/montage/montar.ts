@@ -5,6 +5,7 @@ import type { Palabra } from "../../shared/schemas.ts";
 import { ErrorDefinitivo, type Almacen } from "../contracts.ts";
 import { mezclar, type PistaVoz } from "./audio.ts";
 import { duracionReal, ffmpeg, sondear, type Lienzo } from "./ffmpeg.ts";
+import { elegirFranja, type Zona } from "./franja.ts";
 import { ESTILO_BASE, ESTILOS } from "./styles/index.ts";
 import { agrupar, dibujarSubtitulos, repartirTexto, tiemposValidos } from "./subtitulos.ts";
 import { dibujarTarjeta, type TextosTarjeta } from "./tarjeta.ts";
@@ -22,6 +23,8 @@ export interface EscenaMontaje {
   usarAudioClip?: boolean;
   /** Mueve los subtítulos de esta escena, como fracción del alto. Sin ella, la franja del estilo. */
   franja?: { desde: number; hasta: number };
+  /** Lo que los subtítulos no deberían tapar. No cuenta si hay `franja`. */
+  zonas?: Zona[];
 }
 export interface TarjetaMontaje extends TextosTarjeta { fotoKey?: string; fondoKey?: string; vozKey?: string; /** Duración cuando no hay voz. */ seconds?: number }
 /** Es el sonido de todo el video: suena desde el inicio hasta `seconds` y se apaga en los últimos `fundido` segundos. */
@@ -141,7 +144,7 @@ export function crearMontaje(storage: () => Almacen): Montaje {
           const words = p.e.words?.map((w) => ({ text: w.text, start: w.start / ritmo, end: w.end / ritmo })) ?? [];
           const palabras = (tiemposValidos(words, fuente) ? words : repartirTexto(p.e.texto || words.map((w) => w.text).join(" "), fuente))
             .filter((w) => w.start < dura);
-          const subtitulos = p.e.franja ? { ...estilo.subtitulos, franja: p.e.franja } : estilo.subtitulos;
+          const subtitulos = { ...estilo.subtitulos, franja: p.e.franja ?? elegirFranja(estilo.subtitulos.franja, p.e.zonas) };
           const subs = entrada.subtitulos === false ? null : await dibujarSubtitulos({
             dir: carpeta, bloques: agrupar(palabras, dura, subtitulos), cuadros: cuadros[i]!, fps: FPS, lienzo, estilo: subtitulos, signal, escena: partes.length > 1 ? i / (partes.length - 1) : 0,
           });
