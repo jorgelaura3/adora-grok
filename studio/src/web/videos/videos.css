@@ -8,13 +8,13 @@
 .v1 .vid-tarjeta { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 10px 10px 14px; min-width: 0; }
 .vid-tarjeta:hover { border-color: var(--muted); }
 .vid-tarjeta p { margin: 0; overflow-wrap: anywhere; }
-.v1 .vid-tarjeta h2 { font-size: 1rem; margin: 6px 0 0; overflow-wrap: anywhere; text-wrap: wrap; }
+.v1 .vid-tarjeta h2 { font: 650 1rem/1.3 "Figtree Variable", system-ui, sans-serif; letter-spacing: 0; margin: 6px 0 0; overflow-wrap: anywhere; text-wrap: wrap; }
 .vid-tarjeta h2 a { color: inherit; text-decoration: none; }
 /* Toda la tarjeta lleva al video. */
 .vid-tarjeta h2 a::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
 .vid-tarjeta h2 a:focus-visible { outline: none; }
 .vid-tarjeta:has(a:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.vid-mini { aspect-ratio: 4 / 5; border-radius: 8px; overflow: hidden; background: var(--bg); display: grid; place-items: center; }
+.vid-mini { aspect-ratio: 4 / 5; border-radius: 12px; overflow: hidden; background: var(--bg); display: grid; place-items: center; }
 .vid-mini :is(img, video) { width: 100%; height: 100%; object-fit: cover; min-height: 0; }
 .vid-mini span { font-size: 3rem; font-weight: 650; color: var(--muted); }
 .vid-angulo { font-size: .94rem; }
@@ -42,7 +42,7 @@
 .v1 .vid-copiable button { padding: 5px 14px; }
 .vid-escenas { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 14px; }
 .v1 .vid-escena { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 16px; padding: 14px; }
-.vid-pieza { align-self: start; aspect-ratio: 9 / 16; border-radius: 8px; overflow: hidden; background: var(--bg); display: grid; place-items: center; text-align: center; font-size: .9rem; }
+.vid-pieza { align-self: start; aspect-ratio: 9 / 16; border-radius: 12px; overflow: hidden; background: var(--bg); display: grid; place-items: center; text-align: center; font-size: .9rem; }
 .vid-pieza :is(img, video) { width: 100%; height: 100%; object-fit: cover; background: #000; min-height: 0; }
 .vid-texto { min-width: 0; display: grid; gap: 12px; align-content: start; }
 .vid-texto h3 small { font-weight: 400; margin-left: 6px; }

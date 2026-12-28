@@ -1,10 +1,10 @@
 .ejemplos section { margin-top: 32px; }
-.ejemplos h2 { font-size: 1.25rem; margin: 0; }
+.ejemplos h2 { font-size: 1.4rem; margin: 0; }
 .ejemplos section > p { margin: 2px 0 14px; }
 .ejemplos ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); }
 .ejemplos ul[data-clase=voz] { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
 .ejemplos li { display: flex; flex-direction: column; gap: 4px; padding: 12px; min-width: 0; }
-.ejemplos li :is(video, img) { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; background: #000; border-radius: 8px; }
+.ejemplos li :is(video, img) { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; background: #000; border-radius: 12px; }
 .ejemplos audio { width: 100%; }
 .ejemplos h3 { font-size: 1rem; margin: 8px 0 0; }
 .ejemplos li p { margin: 0; font-size: .94rem; }

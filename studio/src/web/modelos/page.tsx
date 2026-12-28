@@ -94,4 +94,4 @@ function Modelos() {
     </>
   );
 }
-export default { path: "/modelos", label: "Modelos", order: 90, Component: Modelos } satisfies Pagina;
+export default { path: "/modelos", label: "Modelos", order: 90, grupo: "Ajustes", icono: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4", Component: Modelos } satisfies Pagina;

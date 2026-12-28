@@ -1,5 +1,5 @@
-.modelos-titulo { font-size: 1.2rem; }
-.modelos-aviso { min-height: 1.5em; margin: 8px 0 0; color: var(--accent); }
+.modelos-titulo { font-size: 1.4rem; }
+.modelos-aviso { min-height: 1.5em; margin: 0 0 -8px; color: var(--accent); }
 .panel.modelos-falta { border-color: var(--danger); margin: 8px 0; }
 .modelos-tabla { width: 100%; border-collapse: collapse; }
 .modelos-tabla th { text-align: left; font-weight: 550; }

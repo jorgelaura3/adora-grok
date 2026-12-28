@@ -1,0 +1,40 @@
+.portada { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px 40px; align-items: center; padding: 0 0 0 44px; border-radius: 26px; background: var(--jade); color: #fff; overflow: hidden; }
+.portada-texto { padding: 48px 0; }
+.portada h1 { font-size: clamp(2rem, 1.2rem + 2.9vw, 3.1rem); line-height: 1.04; letter-spacing: -.03em; }
+.portada p { max-width: 42ch; margin: 14px 0 26px; font-size: 1.1rem; }
+.portada .btn { padding: 13px 24px; border-color: var(--mango); background: var(--mango); color: #241700; font-weight: 650; }
+.portada .btn:hover { background: #ffc859; }
+.portada :focus-visible { outline-color: #fff; }
+/* Videos reales, uno junto a otro como en el teléfono; el corte arriba y abajo dice que hay más. */
+.portada-videos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-self: stretch; height: 380px; padding-right: 24px; overflow: hidden; }
+.portada-videos div { display: grid; gap: 12px; align-content: start; }
+.portada-videos div:nth-child(1) { margin-top: -8px; } .portada-videos div:nth-child(2) { margin-top: -58px; } .portada-videos div:nth-child(3) { margin-top: -30px; }
+.portada-videos img { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 14px; }
+
+.inicio h2 { margin: 36px 0 14px; font-size: 1.4rem; line-height: 1.2; }
+.formas { display: grid; padding: 0; margin: 0; list-style: none; overflow: hidden; }
+.inicio .formas { padding: 0; }
+.formas li { position: relative; display: grid; grid-template-columns: 48px minmax(0, 1fr) 20px; gap: 4px 16px; align-items: center; padding: 18px 20px; }
+.formas li + li { border-top: 1px solid var(--line); }
+.formas li:hover { background: color-mix(in srgb, var(--suave) 45%, transparent); }
+.formas .icono:first-child { width: 48px; height: 48px; padding: 12px; border-radius: 14px; background: var(--suave); color: var(--accent); }
+.formas > li > .icono:last-child { color: var(--muted); }
+.formas a { color: inherit; font-weight: 650; font-size: 1.08rem; text-decoration: none; }
+.formas a::after { content: ""; position: absolute; inset: 0; }
+.formas a:focus-visible { outline: none; }
+.formas li:has(:focus-visible) { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: var(--radius); }
+.formas p { margin: 2px 0 0; color: var(--muted); max-width: 70ch; }
+.recientes-cabeza { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 16px; }
+.recientes-cabeza a { color: var(--accent); }
+.recientes { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.recientes a { display: grid; gap: 8px; color: inherit; font-weight: 550; line-height: 1.3; text-decoration: none; overflow-wrap: anywhere; border-radius: 14px; }
+.recientes a:hover span:last-child { text-decoration: underline; }
+.recientes :is(img, .sin-imagen) { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 14px; background: var(--suave); }
+.sin-imagen { display: grid; place-items: center; color: var(--accent); font: 700 2.6rem var(--titulo); }
+
+@media (max-width: 860px) {
+  .portada { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; border-radius: 22px; }
+  .portada-texto { padding: 28px 22px 24px; }
+  .portada-videos { height: 200px; padding: 0 16px; }
+  .recientes { grid-template-columns: repeat(auto-fill, minmax(min(140px, calc(50% - 7px)), 1fr)); }
+}
