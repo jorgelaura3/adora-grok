@@ -221,3 +221,9 @@ Empiezan en L36 porque se escribieron primero en otro repositorio; se conserva e
 - Root cause: images were reviewed, but nothing looked at the clip after it was animated. The song was only checked when the engine returned the words, and ACE-Step does not.
 - Rule: three frames of each clip are compared with its first image, and the person is told what broke. A song without words is transcribed and compared with its lyrics, and is requested again when a line is missing.
 - Enforced by: `studio/tests/t31-revisar-clips.test.ts`, `studio/tests/t21-musical.test.ts`
+
+## L72 — The clip review shipped with two browser tests still expecting the old count
+- Symptom: PR 75 was opened with all unit tests green, and two browser tests failed because rehacer now costs one more execution.
+- Root cause: the browser suite was not run before opening the PR. The numbers a person sees on screen are only checked there.
+- Rule: run the unit shards and the browser suite together before every PR, also when only the server changed.
+- Enforced by: `.claude/skills/aprendizajes/SKILL.md`, `studio/e2e/t19-videos.spec.ts`

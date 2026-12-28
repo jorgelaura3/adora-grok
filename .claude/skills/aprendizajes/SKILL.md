@@ -121,3 +121,4 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 - Para saber lo que cobra una prueba, agrega `includeCost: true` a cada tarea, suma `cost` por id de tarea y corta al llegar al tope.
 - Pedirle a Gemini que revise un video sirve para transcribir y encontrar textos rotos, pero ve dedos deformes donde no los hay. Confirma cada defecto en el cuadro.
 - El estudio necesita un servidor siempre encendido, con FFmpeg y disco: no puede publicarse en Cloudflare Pages.
+- **Antes de abrir un PR, siempre las dos suites:** las de unidad en tres partes y las de navegador a la vez (poco más de un minuto). Los números que ve la persona solo se comprueban en las de navegador (L72).
