@@ -361,3 +361,23 @@ describe("la cuenta", () => {
       .toBe(`Ana,Video,"'=1+1,""x""",2026-01-02T00:00:00.000Z,1,1,0,0`);
   });
 });
+
+it("un invitado cambia la llamada a la acción de su video, sin ver modelos ni tocar la de otro, y queda en su cuenta", async () => {
+  const s = await abrir(), ana = await s.como("Ana"), beto = await s.como("Beto"), admin = await s.como();
+  const cierre = (instrucciones: string) => ({ boton: "Aparta la tuya", instrucciones, usoImagen: "referencia" });
+  const id = await s.crear(ana, { brief: { ...brief, cierre: cierre("Fondo verde") } });
+  const deAna = async () => (await s.gasto(admin)).find((p) => p.nombre === "Ana")!.usd;
+  const antes = await deAna(), cambio = { cierre: cierre("Una playa ilustrada") };
+  expect((await beto(`/videos/${id}/cierre`, cambio, "PATCH")).status).toBe(404);
+  const conCierre = await ana("/costos/videos", { ...pedido, brief: { ...brief, cierre: cambio.cierre } });
+  expect(conCierre.cuerpo.calidades[1].usd.maximo).toBeCloseTo((await ana("/costos/videos", pedido)).cuerpo.calidades[1].usd.maximo + 0.1);
+  expect(conCierre.cuerpo).not.toHaveProperty("desglose");
+  expect(JSON.stringify(conCierre.cuerpo)).not.toMatch(/runware|gemini|banana/i);
+  const estimado = await ana(`/videos/${id}/cierre?estimar=1`, cambio, "PATCH");
+  expect(estimado.cuerpo.costo.motores).toMatchObject([{ nombre: "Total", usd: { maximo: 0.1 } }]);
+  expect(JSON.stringify(estimado.cuerpo)).not.toMatch(/runware/i);
+  expect((await ana(`/videos/${id}/cierre`, cambio, "PATCH")).status).toBe(200);
+  await s.quieto(id);
+  expect((await ana(`/videos/${id}`)).cuerpo).toMatchObject({ estado: "completado", pedido: { brief: { cierre: cambio.cierre } } });
+  expect(await deAna()).toBeCloseTo(antes + 0.1);
+});

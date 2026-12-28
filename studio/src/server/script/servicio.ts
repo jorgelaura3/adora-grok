@@ -76,6 +76,12 @@ function armar(ia: z.output<typeof AjusteIA>, tipo: Escena["tipo"], llamado: str
     cierre: { ...ia.cierre, llamado, voz: decir(ia.cierre.voz) },
   }));
 }
+/** Si la voz ya dice casi todas sus palabras, aunque sea con los números en letras, no se repite. */
+function conBoton(voz: string, boton: string): string {
+  const dichas = new Set(clave(voz).split(" ")), suyas = clave(boton).split(" ").filter((p) => p.length > 2);
+  if (suyas.filter((p) => dichas.has(p)).length > suyas.length / 2) return voz;
+  return `${voz.replace(/[\s,;:]+$/, "").replace(/(?<![.!?…])$/, ".")} ${boton}${/[.!?…]$/.test(boton) ? "" : "."}`;
+}
 /** Nombres que no casan: se le piden otra vez a la IA, pero no son un aviso para la persona. */
 function elencoSuelto({ personajes, escenas }: Guion): string[] {
   if (!personajes?.length) return [];
@@ -109,7 +115,7 @@ const segunReferencia = (t: Tematica, referencia: unknown): Tematica => ({ ...t,
 export function crearServicioGuion(ctx: Ctx): ServicioGuion {
   const contexto = (brief: Brief): Contexto => {
     const { catalogo } = ctx.services;
-    return { brief, pais: catalogo.pais(brief.pais), llamado: catalogo.todo.destinos.find((d) => d.id === brief.destino)!.descripcion };
+    return { brief, pais: catalogo.pais(brief.pais), llamado: catalogo.llamado(brief) };
   };
 
   const tematicaDe = (t: string | Tematica) => (typeof t === "string" ? ctx.services.catalogo.tematica(t) : t);
@@ -153,6 +159,11 @@ export function crearServicioGuion(ctx: Ctx): ServicioGuion {
       const revision = { segundosPorEscena, fuentes: [indicaciones ?? ""] };
       const entrevista = t.id === ENTREVISTA && !referencia;
       const { llamado } = contexto(brief);
+      const montar = (ia: z.output<typeof AjusteIA>) => {
+        const g = armar(ia, t.tipoEscena, llamado);
+        // Un botón a medida se dice igual que se escribe. En una canción, la letra manda.
+        return brief.cierre?.boton && t.tipoEscena !== "cancion" && g.cierre.voz ? conTiempos({ ...g, cierre: { ...g.cierre, voz: conBoton(g.cierre.voz, llamado) } }) : g;
+      };
       const revisar = (g: Guion) => [...sinVoz(g), ...(comparar?.(g).dudas ?? []), ...avisosDeGuion(g, brief, revision), ...(entrevista ? avisosDeEntrevista(g) : []), ...(propios?.(g) ?? [])];
       const ia = await pedirJson(ctx, {
         ...opts,
@@ -162,10 +173,10 @@ export function crearServicioGuion(ctx: Ctx): ServicioGuion {
           extra: [entrevista && reglasDeEntrevista(clips), extra].filter(Boolean).join("\n\n"),
         }),
         inputs: fotos(brief),
-        revisar: (ia) => { const g = armar(ia, t.tipoEscena, llamado); return [...revisar(g), ...elencoSuelto(g)]; },
+        revisar: (ia) => { const g = montar(ia); return [...revisar(g), ...elencoSuelto(g)]; },
         impedir: comparar && ((g) => comparar(armar(g, t.tipoEscena, llamado)).graves),
       });
-      const guion = armar({ ...ia, angulo: ia.angulo || angulo?.nombre || "" }, t.tipoEscena, llamado);
+      const guion = montar({ ...ia, angulo: ia.angulo || angulo?.nombre || "" });
       return { guion, avisos: revisar(guion) };
     },
 

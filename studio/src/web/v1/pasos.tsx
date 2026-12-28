@@ -6,6 +6,7 @@ import type { Catalogo, Tematica } from "../../shared/catalog.ts";
 import { Desglose, PrecioTotal, SelectorCalidad } from "../engines/Calidad.tsx";
 import { useCosto } from "../engines/costo.ts";
 import { deReferencia, disponibles, duraciones, clipsDe, elegidas, LIMITE, lineas, MAX, medirGuion, pedidoDePrueba, segundos } from "./borrador.ts";
+import { GrupoCierre } from "./FormCierre.tsx";
 import { Campo, Hilo, LeyendaHilo, MensajeError, type PropsPaso } from "./campos.tsx";
 import { useMuestras } from "../voz/Muestra.tsx";
 
@@ -99,7 +100,7 @@ export function PasoGuion({ b, cambiar, errores }: PropsPaso) {
   );
 }
 
-export function PasoNegocio({ b, cambiar, errores, cat, subidas, subir }: ConCatalogo & { subidas: Subida[]; subir(archivos: File[]): void }) {
+export function PasoNegocio({ b, cambiar, errores, cat, subidas, subir, alSubirCierre }: ConCatalogo & { alSubirCierre(n: number): void; subidas: Subida[]; subir(archivos: File[]): void }) {
   const texto = (id: keyof typeof LIMITE & keyof typeof b) =>
     ({ id, max: LIMITE[id as keyof typeof LIMITE], valor: b[id] as string, error: errores[id], alCambiar: (v: string) => cambiar({ [id]: v }) });
   const propio = b.modo === "propio";
@@ -134,6 +135,8 @@ export function PasoNegocio({ b, cambiar, errores, cat, subidas, subir }: ConCat
           {cat.destinos.map((d) => <option key={d.id} value={d.id}>{d.nombre}: «{d.descripcion}»</option>)}
         </select>
       </div>
+
+      <GrupoCierre id="cierre" c={b.cierre} sugerido={cat.destinos.find((d) => d.id === b.destino)?.descripcion ?? ""} cambiar={(f) => cambiar((a) => ({ cierre: f(a.cierre) }))} alSubir={alSubirCierre} />
 
       <section aria-labelledby="fotos-titulo" className="v1-campo">
         <strong id="fotos-titulo">Fotos del producto <small className="muted">(opcional)</small></strong>

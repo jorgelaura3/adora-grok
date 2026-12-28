@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { conCalidad, type Guion } from "../../../shared/schemas.ts";
 import type { Ctx } from "../../contracts.ts";
+import { trabajosDeCierre } from "../../cierre/module.ts";
 import { vaPorPartes } from "../../audio/voz.ts";
 import { ESTILOS } from "../../montage/styles/index.ts";
 import { segundosDeClip } from "../../scenes/pedidos.ts";
@@ -97,12 +98,12 @@ export function crearProductorPersonas(ctx: Ctx, variante?: VarianteFormato): Pr
       brief, toma: 0, tomas: 1,
       item: { tematica: formato.id, cantidad: 1, angulos: [], clips: 6, voz: "cercano", indicaciones: escrito.join("\n"), guionPropio: "" },
     }, guion.cierre);
-    const fotoKey = brief.fotosProducto[0];
+    const fotoKey = brief.fotosProducto[0], cierreMedida = ctx.services.cierres.encargar({ brief, ambito: id, motor: p.proyecto.motor }, encolar);
     const estilo = datos.opciones.estilo;
     const comun = {
       tarjeta: { titular, oferta, detalle, llamado, marca: brief.marca, destino: brief.destino, ...(fotoKey && { fotoKey }) },
       fondo: clipDe(guion.escenas.at(-1)!.numero), musica: formato.musica, ...(estilo && ESTILOS[estilo] && { estilo }), ...calidad,
-      piezas: [...new Set(piezas.flatMap((x) => [x.imagenJobId!, x.clipJobId!]))],
+      piezas: [...new Set(piezas.flatMap((x) => [x.imagenJobId!, x.clipJobId!])), ...trabajosDeCierre(cierreMedida)], ...(cierreMedida && { cierre: cierreMedida }),
     };
     const montar = (nombre: string, escenas: CargaMontaje["escenas"], vozCierre?: string) => {
       const payload: CargaMontaje = { ...comun, escenas, ...(vozCierre && { vozCierre }), piezas: [...comun.piezas, ...escenas.map((e) => e.clip)] };

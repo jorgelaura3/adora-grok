@@ -16,6 +16,6 @@ export function cierreFiel(ctx: Ctx, pedido: PedidoVideoV1, cierre: Cierre): Cie
     titular: sirve(cierre.titular) ? cierre.titular : brief.marca,
     oferta: brief.oferta,
     detalle: sirve(cierre.detalle) ? cierre.detalle : "",
-    llamado: ctx.services.catalogo.todo.destinos.find((d) => d.id === brief.destino)!.descripcion,
+    llamado: ctx.services.catalogo.llamado(brief),
   };
 }

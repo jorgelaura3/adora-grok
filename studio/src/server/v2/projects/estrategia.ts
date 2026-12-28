@@ -157,7 +157,7 @@ export function pasoEstrategia(ctx: Ctx): DefinicionPaso<"estrategia"> {
     const previa = proyecto.leer("estrategia");
     const brief = conHechos(datos.brief, previa);
     const t = comoTematica(catalogo, datos);
-    const contexto = { brief, pais: catalogo.pais(brief.pais), llamado: catalogo.todo.destinos.find((d) => d.id === brief.destino)!.descripcion };
+    const contexto = { brief, pais: catalogo.pais(brief.pais), llamado: catalogo.llamado(brief) };
     const ia = await pedirJson(ctx, {
       ...opts, schema: EstrategiaIA,
       prompt: prompt(contexto, `«${t.nombre}»: ${t.resumen}`, sinConfirmarDe(previa && { ...previa, supuestos: previa.supuestos.filter((s) => s.estado !== "sin_confirmar") })),

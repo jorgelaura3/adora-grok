@@ -86,7 +86,7 @@ export function productorDibujados(ctx: Ctx): ProductorFormato {
       const voces = narrar(ctx, p, guion.escenas, { voz: VOZ[formato], dependsOn });
 
       // El relato y las fotos se reparten entre todas las escenas: si cambia su número o su papel, se dibuja todo.
-      const { destino: _d, ...ficha } = brief, relato = [formato, ficha, guion.escenas.map((e) => e.objetivo)];
+      const { destino: _d, cierre: _c, ...ficha } = brief, relato = [formato, ficha, guion.escenas.map((e) => e.objetivo)];
       const huellas = guion.escenas.map((e) => {
         const imagen = resumir([relato, e.numero, e.voz, e.queSeVe]);
         return { imagen, clip: resumir([imagen, tema, voces[e.numero]?.jobId, segundosMuda(e)]) };
@@ -94,7 +94,7 @@ export function productorDibujados(ctx: Ctx): ProductorFormato {
       const previa = p.anterior?.escenas ?? [], anterior = previa.length === huellas.length ? planPrevio(p.anterior!) : undefined;
       const iguales = anterior ? huellas.flatMap((h, i) => (previa[i]!.huellas?.imagen === h.imagen ? [i] : [])) : [];
       const carga: CargaPlan = {
-        formato, guion, brief, fuentes, motor, semilla: semillaDe(brief.marca + p.guionId), ...(iguales.length && { previo: { planId: anterior!, iguales } }),
+        formato, guion, brief: { ...brief, cierre: undefined }, fuentes, motor, semilla: semillaDe(brief.marca + p.guionId), ...(iguales.length && { previo: { planId: anterior!, iguales } }),
       };
       const planId = iguales.length === huellas.length ? anterior! : p.encolar({ type: TIPO_PLAN, key: `dibujos:${resumir(carga)}`, dependsOn, payload: carga });
 

@@ -1,11 +1,12 @@
+import type { CierreEncargado } from "../cierre/module.ts";
 import type { Costo, Cotizacion } from "../costs/tipos.ts";
-import type { Brief, Calidad, Etapa, EstadoVideo, Guion, ItemCarrito } from "../../shared/schemas.ts";
+import type { Brief, Calidad, CierreMedida, Etapa, EstadoVideo, Guion, ItemCarrito } from "../../shared/schemas.ts";
 
 export const TIPO_GUION = "v1.guion";
 export const TIPO_VOZ = "v1.voz";
 export const TIPO_MONTAJE = "v1.montaje";
 
-/** Lo que se pidió para un video; no cambia. */
+/** Lo que se pidió para un video; solo cambia `brief.cierre`, si la persona pide otro. */
 export interface PedidoVideoV1 {
   brief: Brief; item: ItemCarrito;
   /** Falta en los videos creados antes de guardarlo: usan el de por defecto. */
@@ -55,6 +56,8 @@ export interface Estimacion {
   /** `clip` es false si quizá se aprovecha el que hay. */
   escenas: { numero: number; imagen: boolean; voz: boolean; clip: boolean }[];
 }
+/** Sin `cierre` vuelve a ser el de siempre. */
+export interface CambioCierre { cierre?: CierreMedida; /** Lo que se dice al final. */ voz?: string }
 
 /** Lo que costaría un pedido que todavía no se crea. */
 export interface EstimacionPedido extends Cotizacion { videos: number }
@@ -68,5 +71,7 @@ export interface CargaMontaje {
   vozCierre?: string;
   /** En las temáticas cantadas, el trabajo de la canción; las voces son entonces sus tramos. */
   cancion?: string;
+  /** La llamada a la acción a medida. Falta si es la de siempre. */
+  cierre?: CierreEncargado;
 }
 export interface ResultadoMontaje { key: string; seconds: number }

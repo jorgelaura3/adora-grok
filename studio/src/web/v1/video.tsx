@@ -15,12 +15,14 @@ const ETAPA: Record<Etapa, string> = {
 };
 export const terminado = (v: Video) => v.estado === "completado" || v.estado === "fallido" || v.estado === "cancelado";
 
-/** Nombre de cada temática; mientras no hay catálogo, su id. */
-export function useTemas(): (id: string) => string {
+export function useCatalogo(): Catalogo | undefined {
   const [cat, setCat] = useState<Catalogo>();
   useEffect(() => { api<Catalogo>("/catalog").then(setCat, () => { /* sin catálogo se muestra el id */ }); }, []);
-  return (id) => cat?.tematicas.find((t) => t.id === id)?.nombre ?? id;
+  return cat;
 }
+/** Nombre de cada temática; mientras no hay catálogo, su id. */
+export const nombrarTema = (cat?: Catalogo) => (id: string) => cat?.tematicas.find((t) => t.id === id)?.nombre ?? id;
+export const useTemas = () => nombrarTema(useCatalogo());
 export const anguloDe = ({ pedido: { item } }: Video) =>
   (item.angulos.length === 1 ? item.angulos[0]!.nombre || item.angulos[0]!.gancho : item.guionPropio ? "Con tu guion" : "");
 

@@ -102,6 +102,7 @@ const valoresDe = (fuente: string) => new Set([
 
 const hechosDe = (b: Brief) => [
   b.marca, b.queVende, b.publico, b.dolor, b.oferta, b.comoFunciona, ...b.beneficios, b.indicaciones, b.mostrarPrecio ? b.precio : "",
+  b.cierre?.boton ?? "",
 ].join("\n");
 
 const ORDEN = /^(por favor )?(no|nunca|evitar|evita|prohibido|sin)\s+((se\s+)?(puede\s+|debe\s+)?(decir|digas|usar|uses|mencionar|menciones|nombrar|nombres|hablar|hables|prometer|prometas|mostrar|muestres|poner|pongas|incluir|incluyas)(\s+(de|sobre|que))?\s+)?((la|las)\s+palabras?\s+)?/;

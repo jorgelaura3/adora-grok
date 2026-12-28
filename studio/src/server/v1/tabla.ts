@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { quien } from "../access/sesion.ts";
-import type { Guion } from "../../shared/schemas.ts";
+import type { CierreMedida, Guion } from "../../shared/schemas.ts";
 import type { FilaVideo, PedidoVideoV1 } from "./tipos.ts";
 
 export const ESQUEMA = `
@@ -29,6 +29,8 @@ export function crearTabla(db: DatabaseSync) {
     recientes: db.prepare("SELECT * FROM videos WHERE seq < :antes AND (:persona = '' OR id IN (SELECT id FROM recursos WHERE persona = :persona)) ORDER BY seq DESC LIMIT :limite"),
     guion: db.prepare("UPDATE videos SET guion = ?, avisos = ? WHERE id = ?"),
     video: db.prepare("UPDATE videos SET video_key = ?, avisos = ? WHERE id = ?"),
+    cierre: db.prepare("UPDATE videos SET pedido = json_set(pedido, '$.brief.cierre', json(?)) WHERE id = ?"),
+    sinCierre: db.prepare("UPDATE videos SET pedido = json_remove(pedido, '$.brief.cierre') WHERE id = ?"),
     cancelar: db.prepare("UPDATE videos SET cancelado = 1 WHERE id = ?"),
     reanudar: db.prepare("UPDATE videos SET cancelado = 0, progreso = 0 WHERE id = ?"),
     avanzar: db.prepare("UPDATE videos SET progreso = ? WHERE id = ?"),
@@ -66,6 +68,7 @@ export function crearTabla(db: DatabaseSync) {
     guardarGuion(id: string, guion: Guion, avisos: string[]) { q.guion.run(JSON.stringify(guion), JSON.stringify(avisos), id); },
     /** Los avisos describen al video que se ve: cambian con él. */
     guardarVideo(id: string, key: string, avisos: string[]) { q.video.run(key, JSON.stringify(avisos), id); },
+    guardarCierre(id: string, cierre?: CierreMedida) { if (cierre) q.cierre.run(JSON.stringify(cierre), id); else q.sinCierre.run(id); },
     cancelar(id: string) { q.cancelar.run(id); },
     /** Empieza otra pasada: el progreso puede volver a contar desde menos. */
     reanudar(id: string) { q.reanudar.run(id); },

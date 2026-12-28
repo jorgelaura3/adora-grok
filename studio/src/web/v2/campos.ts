@@ -10,7 +10,7 @@ const NOMBRE: Record<string, string> = {
   nota: "Qué quieres cambiar", titulo: "Título", hablante: "Quién habla", voz: "Qué se dice", queSeVe: "Qué se ve",
   descripcion: "Cómo es la persona", fotoInspiracion: "Foto de inspiración", fotosPropias: "Fotos de tu cara", consentimiento: "Permiso para usar tu imagen",
 };
-const DEL_FINAL: Record<string, string> = { voz: "Qué se dice al final", titular: "Titular", oferta: "Oferta", detalle: "Detalle", llamado: "Botón" };
+const DEL_FINAL: Record<string, string> = { boton: "Texto del botón", instrucciones: "Cómo la quieres", imagen: "Imagen de la llamada a la acción", voz: "Qué se dice al final", titular: "Titular", oferta: "Oferta", detalle: "Detalle", llamado: "Botón" };
 const DEL_TEXTO: Record<string, string> = { titulo: "Título de la publicación", textoPrincipal: "Texto principal" };
 const LISTA: Record<string, string> = { dolores: "Molestia", deseos: "Deseo", objeciones: "Duda" };
 

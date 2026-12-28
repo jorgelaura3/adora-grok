@@ -1,6 +1,8 @@
 // Los pasos de un video: el guion encola todo lo demás y el montaje junta las piezas.
 import type { Guion } from "../../shared/schemas.ts";
 import type { AudioVoz, ResultadoNarracion } from "../audio/module.ts";
+import type { PedidoVozEscena } from "../audio/voz.ts";
+import { trabajosDeCierre } from "../cierre/module.ts";
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx, type Trabajo } from "../contracts.ts";
 import { lienzoDe } from "../montage/lienzo.ts";
 import { TIPO_CLIP } from "../scenes/servicio.ts";
@@ -75,7 +77,7 @@ const mismoContenido = (a: EscenaVisual, b: EscenaVisual) =>
  * un cambio del guion, se vuelve a intentar, para que el video siempre diga lo que dice el guion.
  * Con las mismas piezas sigue el montaje que ya existe.
  */
-export function encolarMontaje(ctx: Ctx, videoId: string, guion: Guion): Trabajo {
+export function encolarMontaje(ctx: Ctx, { id: videoId, lote, pedido: { brief, motor } }: FilaVideo, guion: Guion): Trabajo {
   const vigentes = ctx.services.escenas.vigentes(videoId, videoId);
   const grupo = ctx.queue.group(videoId);
   const clipDe = (numero: number) => {
@@ -88,18 +90,23 @@ export function encolarMontaje(ctx: Ctx, videoId: string, guion: Guion): Trabajo
     const clip = clipDe(numero);
     return { numero, clip: clip.id, voz: clip.payload.escena.vozJobId };
   });
-  const vozCierre = grupo.find((t) => t.type === TIPO_VOZ && (t.payload as CargaVoz).parte === CIERRE)?.id;
   const cancion = grupo.find((t) => t.type === TIPO_CANCION)?.id;
+  // La que se grabó con el guion o, si después se cambió lo que se dice al final, la de ese texto.
+  const vozCierre = cancion || seDice(guion.cierre.voz)
+    ? (grupo.findLast((t) => t.type === "voz.escena" && (t.payload as PedidoVozEscena).texto === guion.cierre.voz)
+      ?? grupo.find((t) => t.type === TIPO_VOZ && (t.payload as CargaVoz).parte === CIERRE))?.id : undefined;
+  const cierre = ctx.services.cierres.encargar({ brief, ambito: lote, motor }, (t) => ctx.queue.enqueue({ ...t, groupId: videoId, key: `${videoId}:${t.key}` }).id);
   const montajes = grupo.filter((t) => t.type === TIPO_MONTAJE);
   const ultimo = montajes.at(-1);
-  if (ultimo && (ultimo.payload as CargaMontaje).escenas.every((e, i) => e.clip === escenas[i]!.clip)) {
+  const previo = ultimo?.payload as CargaMontaje | undefined;
+  if (ultimo && previo!.escenas.every((e, i) => e.clip === escenas[i]!.clip) && previo!.vozCierre === vozCierre && JSON.stringify(previo!.cierre) === JSON.stringify(cierre)) {
     ctx.queue.retry(ultimo.id);
     return ultimo;
   }
   return ctx.queue.enqueue({
     type: TIPO_MONTAJE, groupId: videoId, key: `${TIPO_MONTAJE}:${videoId}:${montajes.length + 1}`,
-    payload: { videoId, escenas, vozCierre, cancion } satisfies CargaMontaje,
-    dependsOn: [...escenas.flatMap((e) => [e.clip, ...(e.voz ? [e.voz] : [])]), ...(vozCierre ? [vozCierre] : [])],
+    payload: { videoId, escenas, vozCierre, cancion, cierre } satisfies CargaMontaje,
+    dependsOn: [...escenas.flatMap((e) => [e.clip, ...(e.voz ? [e.voz] : [])]), ...(vozCierre ? [vozCierre] : []), ...trabajosDeCierre(cierre)],
   });
 }
 
@@ -169,7 +176,7 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla): { encolarPiezas: Enco
       personas: elenco.map(({ nombre, descripcion }) => ({ label: nombre, descripcion, keys: [] })), dependsOn: cancion ? [cancion] : [],
       producto: { nombre: brief.marca, descripcion: [brief.queVende, brief.comoFunciona].filter(Boolean).join("\n"), fotos: brief.fotosProducto },
     });
-    encolarMontaje(ctx, id, guion);
+    encolarMontaje(ctx, fila, guion);
   }
 
   /** Al reemplazar un video, se revisan otra vez solo las escenas cuyo guion cambió respecto al que se veía. */
@@ -237,7 +244,7 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla): { encolarPiezas: Enco
     const clips = p.escenas.map((e) => resultado<ResultadoClipEscena>(e.clip, `el clip de la escena ${e.numero}`));
     const { titular, oferta, detalle, llamado } = cierreFiel(ctx, pedido, guion!.cierre);
     const cierre = p.vozCierre ? resultado<AudioVoz>(p.vozCierre, "la voz del cierre") : undefined;
-    const foto = brief.fotosProducto[0];
+    const foto = brief.fotosProducto[0], cuadro = clips.at(-1)!.keyImagen;
     const r = await ctx.services.montaje.montar({
       escenas: p.escenas.map((e, i) => {
         const { voz, tipo } = guion!.escenas.find((x) => x.numero === e.numero)!;
@@ -252,7 +259,8 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla): { encolarPiezas: Enco
       }),
       tarjeta: {
         titular, oferta, detalle, llamado, marca: brief.marca, destino: brief.destino,
-        ...(foto ? { fotoKey: foto } : { fondoKey: clips.at(-1)!.keyImagen }),
+        ...(foto ? { fotoKey: foto } : { fondoKey: cuadro }),
+        ...ctx.services.cierres.tarjeta(p.cierre, cuadro),
         ...(cierre && (cancion ? { seconds: cierre.seconds } : { vozKey: cierre.key })),
       },
       musicaKey: musicaKey ?? undefined, cancion: cancion && { key: cancion.key, seconds: cancion.seconds, fundido: cancion.fundido }, estilo: pedido.item.estilo, salida: lienzoDe(ctx, pedido.calidad),
