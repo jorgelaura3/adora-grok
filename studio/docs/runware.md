@@ -59,7 +59,7 @@ USD por segundo a 9:16 en cada calidad del estudio, leídos el 2026-12-28 en la 
 
 Con primer cuadro se envía `resolution`; sin él, `width` y `height`. El video terminado mide 1080 × 1920, y 1440 × 2560 en 2K. La imagen inicial no cambia con la calidad: Nano Banana 2 la entrega a 768 × 1376.
 
-- **Precio estimado:** los clips y las imágenes se calculan con su tarifa. El mínimo cuenta revisiones cortas y frases habladas breves; el máximo, todas las correcciones y los clips más largos. Los textos, la voz y la música son aproximados, porque Runware los cobra por lo que ocupan o tardan.
+- **Precio estimado:** los clips y las imágenes se calculan con su tarifa. El mínimo cuenta revisiones cortas y frases habladas breves; el máximo, todas las correcciones y los clips más largos. Los textos, la voz y la música son aproximados, porque Runware los cobra por lo que ocupan o tardan: el guion se cuenta por sus escenas y la voz por sus letras, así que un video largo cuesta más también ahí.
 - **Runware no siempre es el más barato.** Nano Banana 2 cuesta 0,067 en Replicate, y H3 Lite 0,02/s allí hasta el 2026-12-31.
 - Las voces del estudio (enérgica, cercana, cálida, alegre) tienen en cada modelo una de hombre y una de mujer. Se elige según la persona descrita en el guion.
 

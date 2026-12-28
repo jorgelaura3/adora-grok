@@ -46,7 +46,8 @@ describe("borrador del asistente", () => {
       expect(segundos(clips)).toBeGreaterThanOrEqual(t.duracionIdeal![0]);
       expect(segundos(clips)).toBeLessThanOrEqual(t.duracionIdeal![1]);
     }
-    expect(medirGuion("palabra ".repeat(400)).clips).toBe(15);
+    // Hasta 75 s, 15 escenas como mucho; un texto más largo se reparte en más, para que ninguna se haga eterna.
+    expect([150, 180, 400].map((n) => medirGuion("palabra ".repeat(n)).clips)).toEqual([15, 15, 34]);
   });
 
   it("descarta campos dañados de un borrador guardado", () => {
