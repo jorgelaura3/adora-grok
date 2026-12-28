@@ -202,7 +202,7 @@ export function comoTematica(catalogo: ServicioCatalogo, { formato, opciones }: 
   return {
     id: f.id, nombre: f.nombre, resumen: [f.resumen, f.direccion, quien, elegidas("tipoAnuncio", "gancho")].filter(Boolean).join(" "),
     grupo: "personas", voz: hablan ? "personas" : "narrador", tipoEscena: hablan ? "dialogo" : "narrador",
-    duracionIdeal: f.duracion, recomendada: false, idealPara: "", estructura: [],
+    duracionIdeal: f.duracion, idealPara: "", estructura: [],
     estiloVisual: elegidas("grabacion", "acabado", "estiloAnimacion").replace(/\.$/, ""),
   };
 }

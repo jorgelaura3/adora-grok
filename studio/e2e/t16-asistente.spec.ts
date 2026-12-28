@@ -88,6 +88,9 @@ test("recorrido completo: varias temáticas y ángulos, fotos, cantidades y avan
   const foto = page.getByRole("img", { name: "Foto frente.png" });
   await expect.poll(() => foto.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(10);
   await expect(page.getByRole("alert")).toContainText("notas.txt: usa una imagen");
+  await page.getByLabel("Agregar fotos").setInputFiles(Array.from({ length: 10 }, (_, i) => ({ name: `otra-${i}.png`, mimeType: "image/png", buffer: PNG })));
+  await expect(page.getByRole("img", { name: /^Foto / })).toHaveCount(10);
+  await expect(page.getByRole("alert")).toContainText("el máximo es 10 fotos");
   await seguir(page);
 
   await page.getByRole("group", { name: "Duración de «Mundo tejido»" }).getByRole("radio", { name: "Corta" }).check();
@@ -124,7 +127,7 @@ test("recorrido completo: varias temáticas y ángulos, fotos, cantidades y avan
   expect((await descarga).suggestedFilename()).toMatch(/^licuamas-[a-z0-9-]+-1\.mp4$/);
 
   const { brief, carrito } = produccion.pedido!;
-  expect(brief).toMatchObject({ marca: "LicuaMás", pais: "PE", fotosProducto: [expect.stringMatching(/\.png$/)] });
+  expect(brief).toMatchObject({ marca: "LicuaMás", pais: "PE", fotosProducto: Array(10).fill(expect.stringMatching(/\.png$/)) });
   const porTema = Object.fromEntries(carrito.map((i) => [i.tematica, i]));
   expect(porTema["crochet"]).toMatchObject({ clips: 5, voz: "alegre" });
   expect(porTema["crochet"]!.angulos.map((a) => a.gancho)).toEqual(["Mira lo que hay dentro", "Mi propia idea", "Mi propia idea"]);

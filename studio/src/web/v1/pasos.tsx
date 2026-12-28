@@ -18,7 +18,7 @@ const QUIEN: Record<Tematica["voz"], string> = {
 export function PasoTematica({ b, cambiar, errores, cat }: ConCatalogo) {
   const [grupo, setGrupo] = useState<Tematica["grupo"] | null>(null);
   const todas = disponibles(cat);
-  const vistas = todas.filter((t) => !grupo || t.grupo === grupo).sort((x, y) => Number(y.recomendada) - Number(x.recomendada));
+  const vistas = todas.filter((t) => !grupo || t.grupo === grupo);
   const marcadas = elegidas(b, cat);
   const propia = deReferencia(cat);
   const alternar = (id: string) =>
@@ -45,7 +45,6 @@ export function PasoTematica({ b, cambiar, errores, cat }: ConCatalogo) {
               <span className="v1-texto">{t.resumen}</span>
               <span className="muted v1-texto">Va bien para: {t.idealPara.toLowerCase()}</span>
               <span className="v1-datos">
-                {t.recomendada && <b>Recomendada</b>}
                 {t.duracionIdeal && <span>{t.duracionIdeal[0]} a {t.duracionIdeal[1]} s</span>}
                 <span>{QUIEN[t.voz]}</span>
               </span>
