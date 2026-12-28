@@ -17,7 +17,8 @@ export const muestraProducto = ({ escena, producto }: Pick<CargaImagen, "escena"
 /** Se repite idéntico en todas las escenas: es lo que mantiene igual al producto. */
 const fichaProducto = ({ nombre, descripcion }: ProductoVisual) =>
   `PRODUCTO: ${nombre}. ${descripcion}
-El producto es siempre el mismo objeto: no cambies su forma, proporciones, colores, materiales ni piezas; no le agregues ni le quites partes. Si la escena no lo muestra, no lo añadas.`;
+El producto es siempre el mismo objeto: no cambies su forma, proporciones, colores, materiales ni piezas; no le agregues ni le quites partes. Si la escena no lo muestra, no lo añadas.${nombre && `
+«${nombre}» es solo el nombre de la marca, aunque se parezca a otra palabra: no describe a las personas, su aspecto ni el lugar.`}`;
 
 const producto = (c: Pick<CargaImagen, "escena" | "producto">) =>
   muestraProducto(c) ? fichaProducto(c.producto) : "En esta escena todavía no aparece el producto que se anuncia: no lo muestres ni pongas nada con su marca.";
@@ -80,7 +81,7 @@ export function pedidoClip(c: CargaClip, imagen: string, fotos: string[], segund
       producto(c),
       fichaPersonas(c.personas),
       c.personas.length ? "Cada persona conserva en todo el clip la cara, el pelo y el cuerpo de sus imágenes adjuntas; la imagen inicial manda sobre la ropa, el lugar y el encuadre." : "",
-      "Movimiento coherente con el estilo y con la escena; nada se deforma sin motivo. Sobre los objetos no aparecen letras ni dibujos nuevos, y los que ya tienen no cambian. No aparecen objetos, manos ni personas que no estén en la escena. Sin texto ni subtítulos.",
+      "Movimiento coherente con el estilo y con la escena; nada se deforma sin motivo. Las personas y los personajes terminan con la misma cara, piel, pelo y ropa con que empiezan. Sobre los objetos no aparecen letras ni dibujos nuevos, y los que ya tienen no cambian. No aparecen objetos, manos ni personas que no estén en la escena. Sin texto ni subtítulos.",
       corregir(rechazos),
     ),
     inputs: [{ role: "first_frame", key: imagen }, ...entradasProducto(fotos.filter((f) => f !== imagen)), ...entradasPersonas(c.personas)],

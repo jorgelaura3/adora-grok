@@ -6,7 +6,7 @@ import type { Pagina } from "../main.tsx";
 import "./ejemplos.css";
 
 const GRUPOS: { clase: Ejemplo["clase"]; nombre: string; texto: string }[] = [
-  { clase: "completo", nombre: "Videos completos", texto: "Con guion, voz, subtítulos y montaje, tal como salieron." },
+  { clase: "completo", nombre: "Videos completos", texto: "Con guion, voz, subtítulos y montaje. Debajo de cada uno, qué modelo hizo cada parte." },
   { clase: "clip", nombre: "Clips por modelo", texto: "Cuatro segundos cada uno, a partir de la misma imagen." },
   { clase: "imagen", nombre: "Imágenes por modelo", texto: "El mismo pedido, con las mismas fotos del producto." },
   { clase: "voz", nombre: "Voces", texto: "Escúchalas para comparar el tono y el acento." },
@@ -51,6 +51,11 @@ function Ejemplos() {
                   <h3>{e.titulo}</h3>
                   <p className="ejemplos-con">{e.con}</p>
                   <p>{e.detalle}</p>
+                  {e.modelos && (
+                    <dl aria-label={`Modelos de ${e.titulo}, con ${e.con}`}>
+                      {Object.entries(e.modelos).map(([parte, modelo]) => <div key={parte}><dt>{parte}</dt><dd>{modelo}</dd></div>)}
+                    </dl>
+                  )}
                   {datos(e) && <p className="muted">{datos(e)}</p>}
                 </li>
               ))}

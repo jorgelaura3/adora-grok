@@ -197,3 +197,15 @@ Empiezan en L36 porque se escribieron primero en otro repositorio; se conserva e
 - Root cause: one patience for every kind of job, measured before any voice had been timed. The 15-second voice limit was also outdated: the routine now uses a text-to-speech program, so the narration did not need one run per scene.
 - Rule: measure patience and limits per kind of job, with the parallel load of a real video, and measure them again when the service changes how it works.
 - Enforced by: `studio/tests/t07-grokbot.test.ts`, `studio/tests/t28-modelos.test.ts`
+
+## L68 — A video showed "CAFE" and "LLEVATELO" on screen (#71)
+- Symptom: the MOTITA video had no accents, no opening question marks and no capital letters in any subtitle or on the closing card.
+- Root cause: the text model wrote the whole script without accents. The prompt never asked for full spelling, and the review checked length, figures and language, but not spelling.
+- Rule: text that reaches the screen is reviewed for spelling too. Ask for it in the prompt and request the script again when it arrives without accents.
+- Enforced by: `studio/tests/t11-guion.test.ts`
+
+## L69 — A brand called ZUMBI turned a man into a zombie (#71)
+- Symptom: in the last scene of the ZUMBI blender video, the man grew wounds and rotten skin while he held the product.
+- Root cause: the clip prompt used the brand name inside the scene description, and the model read it as "zombie". Nothing said that it was only a name, and clips are not reviewed.
+- Rule: every image and clip request states that the brand is only a name, and that people end with the look they started with. Watch every clip before delivering.
+- Enforced by: `studio/tests/t28-modelos.test.ts`
