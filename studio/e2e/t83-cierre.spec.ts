@@ -50,6 +50,7 @@ test("Crear video: se pide con palabras, sale en el video y después se cambia p
   await boton(page, "Siguiente").click();
   await expect(resumen(page)).toContainText("Botón «Aparta la tuya». con el diseño de tu imagen. Fondo rojo");
 
+  await page.getByRole("checkbox", { name: /borrador animado/ }).uncheck();
   const creado = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/videos");
   await page.getByRole("button", { name: /^Crear/ }).click();
   const dialogo = page.getByRole("dialog");

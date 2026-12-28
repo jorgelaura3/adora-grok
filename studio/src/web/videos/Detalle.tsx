@@ -6,6 +6,7 @@ import { UsoMotores } from "../engines/Costo.tsx";
 import { useAccion, useSeguir } from "../v1/seguir.ts";
 import { anguloDe, Avance, Avisos, enlaceDescarga, nombrarTema, terminado, useCatalogo, type Video } from "../v1/video.tsx";
 import { fecha } from "./Biblioteca.tsx";
+import { Aprobacion, BocetoAnimado } from "./Boceto.tsx";
 import { Cierre } from "./Cierre.tsx";
 import { Escena } from "./Escena.tsx";
 import { explicar, useEstimacion } from "./estimar.ts";
@@ -58,7 +59,7 @@ export function Detalle() {
   const { brief, item } = v.pedido;
   const enCurso = !terminado(v);
   const angulo = anguloDe(v);
-  const editable = !!v.videoKey && !enCurso;
+  const porAprobar = v.estado === "por_aprobar", editable = (!!v.videoKey || !!v.boceto) && !enCurso;
   const { guion } = v;
   return (
     <div className="v1">
@@ -69,21 +70,22 @@ export function Detalle() {
 
       <div className="vid-detalle">
         <div className="vid-principal">
-          {(enCurso || v.error || v.estado !== "completado") && (
+          {(enCurso || v.error || (v.estado !== "completado" && !porAprobar)) && (
             <section ref={estado} tabIndex={-1} className="panel vid-marcha" aria-label="Estado del video" data-mal={!!v.error || undefined}>
               {enCurso && <Avance v={v} titulo="titulo" />}
-              {enCurso && <p className="muted">{v.videoKey ? "Mientras tanto puedes ver y descargar el video anterior." : "Puedes cerrar esta página: el video se sigue creando."}</p>}
+              {enCurso && <p className="muted">{v.boceto ? "Mientras tanto puedes ver el borrador anterior." : v.videoKey ? "Mientras tanto puedes ver y descargar el video anterior." : "Puedes cerrar esta página: el video se sigue creando."}</p>}
               {v.estado === "fallido" && <p className="error"><strong>No se pudo crear.</strong> {v.error || "No tenemos más detalles."}</p>}
               {v.estado === "cancelado" && <p>Cancelaste este video. Puedes continuarlo desde donde quedó.</p>}
               {v.estado === "completado" && v.error && <><p>{v.error}</p><p className="muted">Si cambiaste el guion, aquí ves el texto nuevo, pero el video todavía tiene el anterior.</p></>}
               <div className="row">
                 {enCurso
-                  ? <button type="button" disabled={accion.activa} onClick={() => void enviar("estado", "/cancelar")}>{v.videoKey ? "Cancelar el cambio" : "Cancelar"}</button>
+                  ? <button type="button" disabled={accion.activa} onClick={() => void enviar("estado", "/cancelar")}>{v.videoKey ? "Cancelar el cambio" : v.boceto ? "Cancelar el video" : "Cancelar"}</button>
                   : <button type="button" className="primary" disabled={accion.activa} onClick={() => { accion.olvidar(); setPregunta({ que: "reintentar" }); }}>{v.estado === "cancelado" ? "Continuar" : "Intentar otra vez"}</button>}
               </div>
               {accion.error && (accion.en === "estado" || (enCurso && accion.en?.startsWith("escena-"))) && <p role="alert" className="error">{accion.error}</p>}
             </section>
           )}
+          {v.boceto && <BocetoAnimado v={v} />}
           {v.videoKey && (
             <>
               <video key={v.videoKey} className="vid-final" controls playsInline preload="metadata" src={`/api/files/${v.videoKey}`} aria-label={`Video de ${brief.marca}`} />
@@ -94,6 +96,10 @@ export function Detalle() {
         </div>
 
         <div className="vid-resto">
+          {porAprobar && (
+            <Aprobacion v={v} ref={estado} ocupado={accion.activa} error={errorDe("aprobar") ?? errorDe("estado")}
+              alAprobar={(calidad) => void enviar("aprobar", "/aprobar", { calidad })} alCancelar={() => void enviar("estado", "/cancelar")} />
+          )}
           {guion ? (
             <>
               <section className="panel vid-anuncio" aria-labelledby="anuncio">
@@ -104,13 +110,14 @@ export function Detalle() {
               </section>
               <section aria-labelledby="guion">
                 <h2 id="guion">Guion</h2>
-                <p className="muted">{editable ? "Al cambiar una escena solo se rehace lo que depende de ella. El video actual sigue disponible hasta que el nuevo esté listo."
-                  : v.videoKey ? "Podrás hacer más cambios cuando termine el que está en marcha." : "Podrás cambiar las escenas cuando el video esté listo."}</p>
+                <p className="muted">{editable && v.boceto ? "Cámbialo ahora: todavía no se ha pagado ningún clip. Después de cada cambio se vuelve a montar el borrador."
+                    : editable ? "Al cambiar una escena solo se rehace lo que depende de ella. El video actual sigue disponible hasta que el nuevo esté listo."
+                  : v.videoKey ? "Podrás hacer más cambios cuando termine el que está en marcha." : v.boceto ? "Podrás hacer más cambios cuando el borrador esté montado otra vez." : "Podrás cambiar las escenas cuando el video esté listo."}</p>
                 <ol className="vid-escenas">
                   {guion.escenas.map((e) => {
                     const piezas = v.escenas.find((x) => x.numero === e.numero);
                     return (
-                      <Escena key={e.numero} e={e} ruta={`/videos/${id}/escenas/${e.numero}`} alDesactualizado={recargar} imagenKey={piezas?.imagenKey} clipKey={piezas?.clipKey} cantado={v.cantado} editable={editable} ocupado={accion.activa} error={errorDe(`escena-${e.numero}`)}
+                      <Escena key={e.numero} e={e} ruta={`/videos/${id}/escenas/${e.numero}`} alDesactualizado={recargar} imagenKey={piezas?.imagenKey} clipKey={piezas?.clipKey} cantado={v.cantado} sinClips={!!v.boceto} editable={editable} ocupado={accion.activa} error={errorDe(`escena-${e.numero}`)}
                         alCambiar={(cambio) => enviar(`escena-${e.numero}`, `/escenas/${e.numero}`, cambio, "PATCH")}
                         alRehacer={(que) => { accion.olvidar(); setPregunta({ que, numero: e.numero }); }} />
                     );
@@ -121,7 +128,7 @@ export function Detalle() {
               </section>
             </>
           ) : <p className="muted">{enCurso ? "El guion aparecerá aquí en cuanto esté escrito." : "Este video todavía no tiene guion."}</p>}
-          <UsoMotores grupo={id} motor={v.motor} refrescar={`${v.estado} ${v.progreso} ${v.videoKey}`} />
+          {!porAprobar && <UsoMotores grupo={id} motor={v.motor} refrescar={`${v.estado} ${v.progreso} ${v.videoKey}`} />}
           <button type="button" className="vid-borrar" disabled={accion.activa} onClick={() => { accion.olvidar(); setPregunta({ que: "borrar" }); }}>Borrar este video</button>
         </div>
       </div>
@@ -135,13 +142,13 @@ export function Detalle() {
           alCerrar={() => setPregunta(undefined)} alConfirmar={() => void enviar("reintentar", "/reintentar")} />
       ) : rehacer && (
         <Confirmar titulo={rehacer.que === "imagen" ? `¿Crear otra imagen para la escena ${rehacer.numero}?` : `¿Crear otro clip para la escena ${rehacer.numero}?`}
-          boton={rehacer.que === "imagen" ? "Crear imagen y clip" : "Crear clip"} ocupado={accion.activa} espera={calculando} error={errorDe("rehacer") ?? sinEstimar} alCerrar={() => setPregunta(undefined)}
+          boton={v.boceto ? "Crear imagen" : rehacer.que === "imagen" ? "Crear imagen y clip" : "Crear clip"} ocupado={accion.activa} espera={calculando} error={errorDe("rehacer") ?? sinEstimar} alCerrar={() => setPregunta(undefined)}
           alConfirmar={() => void enviar("rehacer", `/escenas/${rehacer.numero}/rehacer`, { que: rehacer.que })}>
-          <p>{rehacer.que === "imagen" ? "También se anima de nuevo, porque el clip sale de la imagen." : "Se anima otra vez la misma imagen."}</p>
+          <p>{v.boceto ? "Con ella se vuelve a montar el borrador animado." : rehacer.que === "imagen" ? "También se anima de nuevo, porque el clip sale de la imagen." : "Se anima otra vez la misma imagen."}</p>
           <div role="status">
             {estimacion ? explicar(estimacion, rehacer.numero, { imagen: rehacer.que === "imagen", voz: false }).map((t) => <p key={t}>{t}</p>) : calculando && <p>Calculando qué hay que rehacer…</p>}
           </div>
-          <p>El video actual sigue disponible hasta que el nuevo esté listo.</p>
+          <p>{v.boceto ? "El borrador actual sigue disponible hasta que el nuevo esté listo." : "El video actual sigue disponible hasta que el nuevo esté listo."}</p>
         </Confirmar>
       ))}
     </div>

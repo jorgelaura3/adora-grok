@@ -8,12 +8,13 @@ import { api } from "../api.ts";
 export type Video = VistaVideo;
 
 export const ESTADO: Record<EstadoVideo, string> = {
-  en_cola: "En espera", dirigiendo: "Escribiendo el guion", produciendo: "En producción", completado: "Listo", fallido: "Falló", cancelado: "Cancelado",
+  en_cola: "En espera", dirigiendo: "Escribiendo el guion", produciendo: "En producción", por_aprobar: "Esperando tu aprobación", completado: "Listo", fallido: "Falló", cancelado: "Cancelado",
 };
 const ETAPA: Record<Etapa, string> = {
   guion: "Escribiendo el guion", voz: "Grabando la voz", imagenes: "Creando las imágenes", clips: "Animando las escenas", montaje: "Uniendo todo",
 };
-export const terminado = (v: Video) => v.estado === "completado" || v.estado === "fallido" || v.estado === "cancelado";
+/** Ya no avanza por sí solo. */
+export const terminado = (v: Video) => v.estado === "completado" || v.estado === "por_aprobar" || v.estado === "fallido" || v.estado === "cancelado";
 
 export function useCatalogo(): Catalogo | undefined {
   const [cat, setCat] = useState<Catalogo>();
@@ -43,12 +44,12 @@ export function Avance({ v, titulo }: { v: Video; titulo: string }) {
   );
 }
 
-export function Avisos({ avisos }: { avisos: string[] }) {
+export function Avisos({ avisos, nota = "El video se puede usar. Míralo antes de publicarlo:" }: { avisos: string[]; nota?: string }) {
   if (!avisos.length) return null;
   return (
     <details className="v1-revisar" open={avisos.length <= 3}>
       <summary>{avisos.length === 1 ? "Un detalle para revisar" : `${avisos.length} detalles para revisar`}</summary>
-      <p className="muted">El video se puede usar. Míralo antes de publicarlo:</p>
+      <p className="muted">{nota}</p>
       <ul>{avisos.map((t) => <li key={t}>{t}</li>)}</ul>
     </details>
   );

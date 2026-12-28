@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import { z } from "zod";
-import { CierreMedida, PedidoV1 } from "../../shared/schemas.ts";
+import { Calidad, CierreMedida, PedidoV1 } from "../../shared/schemas.ts";
 import { comoInvitado } from "../access/sesion.ts";
 import type { Modulo } from "../contracts.ts";
 import { crearVideos, FILTROS, type ServicioVideos } from "./servicio.ts";
@@ -17,6 +17,7 @@ const Pagina = z.object({
 const Rehacer = z.object({ que: z.enum(["imagen", "clip", "ambos"]) });
 const Cambio = z.object({ voz: z.string().trim().min(1).max(900).optional(), queSeVe: z.string().trim().min(1).max(2000).optional() });
 const Cierre = z.object({ cierre: CierreMedida.optional(), voz: z.string().trim().max(400).optional() });
+const Aprobar = z.object({ calidad: Calidad.optional() });
 const Numero = z.coerce.number().int().min(1);
 
 export default {
@@ -43,6 +44,10 @@ export default {
     ctx.app.post("/api/videos/:id/reintentar", async (c) => {
       const id = c.req.param("id");
       return c.json(c.req.query("estimar") ? await videos.estimarReintento(id) : videos.reintentar(id));
+    });
+    ctx.app.post("/api/videos/:id/aprobar", async (c) => {
+      const id = c.req.param("id"), { calidad } = Aprobar.parse(await c.req.json());
+      return c.json(c.req.query("estimar") ? videos.estimarAprobacion(id, calidad) : videos.aprobar(id, calidad));
     });
     // Con `?estimar=1` responde qué pondría en marcha, sin hacerlo.
     const hacer = (c: Context, cambio: (v: ServicioVideos) => unknown) =>

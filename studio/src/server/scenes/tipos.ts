@@ -54,6 +54,8 @@ export interface PedidoEscenas {
   calidad?: Calidad;
   motor?: string;
   dependsOn?: string[];
+  /** Trabajos que esperan solo los clips. */
+  antesDeClips?: string[];
 }
 
 export interface PedidoRepetir {
@@ -131,6 +133,8 @@ export interface Escenas {
    * aprovecha si nada más cambió la voz y dura lo mismo. Lo que estaba detenido no se reintenta aquí.
    */
   cambiar(pedido: PedidoCambio): { imagen: string; clip: string };
+  /** Vuelve a encargar en otra calidad los clips que aún no empezaron. Los que reemplaza quedan cancelados. */
+  otraCalidad(groupId: string, prefijo: string, calidad: Calidad): void;
   /** Última versión de cada escena, por número. */
   vigentes(groupId: string, prefijo?: string): EscenaVigente[];
 }

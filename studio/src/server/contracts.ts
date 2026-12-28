@@ -39,6 +39,8 @@ export interface NuevoTrabajo {
   /** Mismo valor = mismo trabajo. */
   key?: string;
   dependsOn?: string[]; maxAttempts?: number;
+  /** No lo ejecuta nadie: queda pendiente, también tras un reinicio, hasta que se llame a `completar`. */
+  aMano?: boolean;
 }
 export interface ContextoTrabajo {
   job: Trabajo; signal: AbortSignal;
@@ -53,6 +55,8 @@ export interface Cola {
   /** Con `ids`, solo esos trabajos y los que dependen de ellos. */
   cancelGroup(groupId: string, ids?: string[]): void;
   retry(id: string): void;
+  /** Da por hecho un trabajo `aMano` pendiente; lo que esperaba por él sigue. */
+  completar(id: string): void;
   /** Grupo del trabajo desde el que se llama; null fuera de un trabajo. */
   grupoActual(): string | null;
   /** Espera a que el grupo quede sin trabajos activos. */

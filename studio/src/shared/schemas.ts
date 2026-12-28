@@ -134,6 +134,8 @@ export const PedidoV1 = z.object({
   calidad: Calidad.default(CALIDAD_NORMAL),
   /** Motor elegido; vacío = el de por defecto. */
   motor: z.string().optional(),
+  /** Se detiene antes de los clips con un borrador animado, hasta que la persona lo apruebe. */
+  boceto: z.boolean().default(false),
 }).superRefine((p, ctx) => {
   // Con guion propio, público, dolor y oferta dejan de ser obligatorios.
   if (p.carrito.every((i) => i.guionPropio)) return;
@@ -142,7 +144,7 @@ export const PedidoV1 = z.object({
 });
 export type PedidoV1 = z.infer<typeof PedidoV1>;
 
-export const ESTADOS_VIDEO = ["en_cola", "dirigiendo", "produciendo", "completado", "fallido", "cancelado"] as const;
+export const ESTADOS_VIDEO = ["en_cola", "dirigiendo", "produciendo", "por_aprobar", "completado", "fallido", "cancelado"] as const;
 export type EstadoVideo = (typeof ESTADOS_VIDEO)[number];
 export const ETAPAS = ["guion", "voz", "imagenes", "clips", "montaje"] as const;
 export type Etapa = (typeof ETAPAS)[number];
