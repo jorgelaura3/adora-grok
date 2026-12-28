@@ -7,7 +7,7 @@ import { anguloDe, Avance, ESTADO, terminado, useTemas, type Video } from "../v1
 
 const TANDA = 12;
 const FILTROS: [FiltroVideos | "", nombre: string, vacio: string][] = [
-  ["", "Todos", ""], ["en_curso", "En curso", "No hay videos en curso."], ["completado", "Listos", "Todavía no hay videos listos."],
+  ["", "Todos", ""], ["en_curso", "En curso", "No hay videos en curso."], ["por_aprobar", "Por aprobar", "Ningún video espera tu aprobación."], ["completado", "Listos", "Todavía no hay videos listos."],
   ["fallido", "Con error", "Ningún video tiene errores."], ["cancelado", "Cancelados", "No hay videos cancelados."],
 ];
 interface Pagina { videos: Video[]; siguiente: number | null }

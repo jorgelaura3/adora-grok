@@ -2,11 +2,13 @@
 import type { Guion } from "../../shared/schemas.ts";
 import type { AudioVoz, ResultadoNarracion } from "../audio/module.ts";
 import type { PedidoVozEscena } from "../audio/voz.ts";
-import { trabajosDeCierre } from "../cierre/module.ts";
+import { trabajosDeCierre, type CierreEncargado } from "../cierre/module.ts";
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx, type Trabajo } from "../contracts.ts";
-import { lienzoDe } from "../montage/lienzo.ts";
+import { lienzoBoceto, lienzoDe } from "../montage/lienzo.ts";
+import type { EntradaMontaje, EscenaMontaje } from "../montage/montar.ts";
+import { segundosDeClip } from "../scenes/pedidos.ts";
 import { TIPO_CLIP } from "../scenes/servicio.ts";
-import type { CargaClip, EscenaVisual, ResultadoClipEscena } from "../scenes/tipos.ts";
+import type { CargaClip, EscenaVigente, EscenaVisual, ResultadoClipEscena, ResultadoImagenEscena } from "../scenes/tipos.ts";
 import { TIPO_CANCION, type ResultadoCancion } from "../music/module.ts";
 import { opcionesDeTrabajo } from "../script/pedir.ts";
 import { palabras, repartirMomentos } from "../script/reparto.ts";
@@ -14,7 +16,7 @@ import { avisosDeGuion, PALABRAS_POR_SEGUNDO } from "../script/revision.ts";
 import { cierreFiel, fuentesDe } from "./cierre.ts";
 import type { Tabla } from "./tabla.ts";
 import {
-  TIPO_GUION, TIPO_MONTAJE, TIPO_VOZ, type CargaGuion, type CargaMontaje, type CargaVoz, type FilaVideo, type PedidoVideoV1, type ResultadoMontaje,
+  TIPO_APROBACION, TIPO_BOCETO, TIPO_GUION, TIPO_MONTAJE, TIPO_VOZ, type CargaBoceto, type CargaGuion, type CargaMontaje, type CargaVoz, type FilaVideo, type PedidoVideoV1, type ResultadoMontaje,
 } from "./tipos.ts";
 
 const CIERRE = "cierre";
@@ -72,12 +74,18 @@ export const dicho = (texto: string) => ({ segundos: palabras(texto).length / PA
 const mismoContenido = (a: EscenaVisual, b: EscenaVisual) =>
   a.queSeVe === b.queSeVe && a.vozJobId === b.vozJobId && a.speech?.text === b.speech?.text;
 
+/** Los avisos sobre esas escenas se calculan otra vez con el guion de ahora. */
+export function avisosDeEscenas(pedido: PedidoVideoV1, guion: Guion, avisos: string[], numeros: number[]): string[] {
+  const suyo = (a: string) => numeros.some((n) => a.startsWith(`Escena ${n}: `) || a.startsWith(`Imagen ${n}: `));
+  return [...avisos.filter((a) => !suyo(a)), ...avisosDeGuion(guion, pedido.brief, { fuentes: fuentesDe(pedido) }).filter(suyo)];
+}
+
 /**
  * Montaje de las versiones vigentes. Una escena que no se pudo repetir conserva la anterior; si lo que no salió fue
  * un cambio del guion, se vuelve a intentar, para que el video siempre diga lo que dice el guion.
- * Con las mismas piezas sigue el montaje que ya existe.
+ * Con las mismas piezas sigue el montaje que ya existe. Mientras el video espera aprobación, encola también su borrador animado.
  */
-export function encolarMontaje(ctx: Ctx, { id: videoId, lote, pedido: { brief, motor } }: FilaVideo, guion: Guion): Trabajo {
+export function encolarMontaje(ctx: Ctx, { id: videoId, lote, pedido: { brief, motor } }: FilaVideo, guion: Guion, cierreHecho?: CierreEncargado): Trabajo {
   const vigentes = ctx.services.escenas.vigentes(videoId, videoId);
   const grupo = ctx.queue.group(videoId);
   const clipDe = (numero: number) => {
@@ -95,19 +103,47 @@ export function encolarMontaje(ctx: Ctx, { id: videoId, lote, pedido: { brief, m
   const vozCierre = cancion || seDice(guion.cierre.voz)
     ? (grupo.findLast((t) => t.type === "voz.escena" && (t.payload as PedidoVozEscena).texto === guion.cierre.voz)
       ?? grupo.find((t) => t.type === TIPO_VOZ && (t.payload as CargaVoz).parte === CIERRE))?.id : undefined;
-  const cierre = ctx.services.cierres.encargar({ brief, ambito: lote, motor }, (t) => ctx.queue.enqueue({ ...t, groupId: videoId, key: `${videoId}:${t.key}` }).id);
+  const cierre = cierreHecho ?? ctx.services.cierres.encargar({ brief, ambito: lote, motor }, (t) => ctx.queue.enqueue({ ...t, groupId: videoId, key: `${videoId}:${t.key}` }).id);
   const montajes = grupo.filter((t) => t.type === TIPO_MONTAJE);
   const ultimo = montajes.at(-1);
   const previo = ultimo?.payload as CargaMontaje | undefined;
   if (ultimo && previo!.escenas.every((e, i) => e.clip === escenas[i]!.clip) && previo!.vozCierre === vozCierre && JSON.stringify(previo!.cierre) === JSON.stringify(cierre)) {
     ctx.queue.retry(ultimo.id);
+    if (sinAprobar(grupo)) encolarBoceto(ctx, ultimo as Trabajo<CargaMontaje>, vigentes);
     return ultimo;
   }
-  return ctx.queue.enqueue({
+  const montaje = ctx.queue.enqueue({
     type: TIPO_MONTAJE, groupId: videoId, key: `${TIPO_MONTAJE}:${videoId}:${montajes.length + 1}`,
     payload: { videoId, escenas, vozCierre, cancion, cierre } satisfies CargaMontaje,
     dependsOn: [...escenas.flatMap((e) => [e.clip, ...(e.voz ? [e.voz] : [])]), ...(vozCierre ? [vozCierre] : []), ...trabajosDeCierre(cierre)],
   });
+  if (sinAprobar(grupo)) encolarBoceto(ctx, montaje as Trabajo<CargaMontaje>, vigentes);
+  return montaje;
+}
+
+/** El video lleva borrador animado y todavía nadie lo aprobó. */
+export const sinAprobar = (grupo: Trabajo[]) => grupo.some((t) => t.type === TIPO_APROBACION && t.status !== "listo");
+
+/** Lo reemplazado antes de aprobar todavía espera su turno: no debe salir después. */
+export function descartarReemplazados(ctx: Ctx, id: string) {
+  const grupo = ctx.queue.group(id);
+  if (!sinAprobar(grupo)) return;
+  const montaje = grupo.findLast((t) => t.type === TIPO_MONTAJE), boceto = grupo.findLast((t) => t.type === TIPO_BOCETO);
+  const usados = new Set([montaje?.id, boceto?.id, ...((montaje?.payload as CargaMontaje | undefined)?.escenas ?? []).map((e) => e.clip)]);
+  ctx.queue.cancelGroup(id, grupo.filter((t) => [TIPO_CLIP, TIPO_MONTAJE, TIPO_BOCETO].includes(t.type) && !usados.has(t.id)).map((t) => t.id));
+}
+
+/** Uno por montaje: con las mismas piezas no se repite. */
+function encolarBoceto(ctx: Ctx, { id, payload: { escenas, ...resto }, groupId }: Trabajo<CargaMontaje>, vigentes: EscenaVigente[]) {
+  const piezas = escenas.map(({ numero, voz }): CargaBoceto["escenas"][number] => {
+    const { imagenJobId: imagen, escena } = vigentes.find((v) => v.numero === numero)!.clip.payload;
+    return { numero, imagen, ...(voz ? { voz } : { segundos: segundosDeClip(escena.segundos!) }) };
+  });
+  const boceto = ctx.queue.enqueue({
+    type: TIPO_BOCETO, groupId, key: `${TIPO_BOCETO}:${id}`, payload: { ...resto, escenas: piezas } satisfies CargaBoceto,
+    dependsOn: [...piezas.flatMap((e) => [e.imagen, ...(e.voz ? [e.voz] : [])]), ...(resto.vozCierre ? [resto.vozCierre] : []), ...trabajosDeCierre(resto.cierre)],
+  });
+  ctx.queue.retry(boceto.id);
 }
 
 export type EncolarPiezas = (fila: FilaVideo, guion: Guion, estiloVisual: string) => void;
@@ -171,9 +207,10 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla): { encolarPiezas: Enco
         speech: { text, language: catalogo.pais(brief.pais).idioma, voice: item.voz, speaker: hablante },
       };
     };
+    const aprobacion = fila.pedido.boceto && ctx.queue.enqueue({ type: TIPO_APROBACION, groupId: id, key: `${TIPO_APROBACION}:${id}`, payload: {}, aMano: true });
     escenas.encolar({
       groupId: id, prefijo: id, escenas: guion.escenas.map(visual), estiloVisual, aspecto: "9:16", calidad, motor,
-      personas: elenco.map(({ nombre, descripcion }) => ({ label: nombre, descripcion, keys: [] })), dependsOn: cancion ? [cancion] : [],
+      personas: elenco.map(({ nombre, descripcion }) => ({ label: nombre, descripcion, keys: [] })), dependsOn: cancion ? [cancion] : [], antesDeClips: aprobacion ? [aprobacion.id] : [],
       producto: { nombre: brief.marca, descripcion: [brief.queVende, brief.comoFunciona].filter(Boolean).join("\n"), fotos: brief.fotosProducto },
     });
     encolarMontaje(ctx, fila, guion);
@@ -187,8 +224,7 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla): { encolarPiezas: Enco
     const escenaDe = (clip: string) => (ctx.queue.get(clip)!.payload as CargaClip).escena;
     const antes = new Map((previo.payload as CargaMontaje).escenas.map((e) => [e.numero, escenaDe(e.clip)]));
     const cambiadas = usados.filter((e) => !mismoContenido(antes.get(e.numero)!, escenaDe(e.clip))).map((e) => e.numero);
-    const suyo = (a: string) => cambiadas.some((n) => a.startsWith(`Escena ${n}: `) || a.startsWith(`Imagen ${n}: `));
-    return [...avisos.filter((a) => !suyo(a)), ...avisosDeGuion(guion!, pedido.brief, { fuentes: fuentesDe(pedido) }).filter(suyo)];
+    return avisosDeEscenas(pedido, guion!, avisos, cambiadas);
   }
 
   ctx.queue.register(TIPO_GUION, async ({ videoId }: CargaGuion, trabajo) => {
@@ -228,34 +264,23 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla): { encolarPiezas: Enco
     return { key: voz.key, seconds: voz.seconds, words: voz.words };
   }, { concurrency: 8 });
 
-  ctx.queue.register(TIPO_MONTAJE, async (p: CargaMontaje, { job, signal, progress }: ContextoTrabajo): Promise<ResultadoMontaje | null> => {
+  /** `cuadro` es la imagen de la última escena. */
+  async function entradaDe(p: Omit<CargaMontaje, "escenas">, escenas: { numero: number; voz?: string; pieza: Pick<EscenaMontaje, "clipKey" | "zonas" | "fija" | "seconds"> }[], cuadro: string): Promise<EntradaMontaje> {
     const { pedido, guion } = video(p.videoId);
     const { brief } = pedido;
-    const posteriores = () => {
-      const montajes = ctx.queue.group(p.videoId).filter((t) => t.type === TIPO_MONTAJE);
-      return montajes.slice(montajes.findIndex((t) => t.id === job.id) + 1);
-    };
-    // Se rehízo una escena antes de llegar aquí: este video ya no hace falta.
-    if (posteriores().length) return null;
-
     const cancion = p.cancion ? resultado<ResultadoCancion>(p.cancion, "la canción") : undefined;
     const pista = cancion ? undefined : ctx.services.audio.listarMusica().find((m) => m.origen === "carpeta");
     const musicaKey = await ctx.services.audio.musicaDeFondo(pista?.id);
-    const clips = p.escenas.map((e) => resultado<ResultadoClipEscena>(e.clip, `el clip de la escena ${e.numero}`));
     const { titular, oferta, detalle, llamado } = cierreFiel(ctx, pedido, guion!.cierre);
     const cierre = p.vozCierre ? resultado<AudioVoz>(p.vozCierre, "la voz del cierre") : undefined;
-    const foto = brief.fotosProducto[0], cuadro = clips.at(-1)!.keyImagen;
-    const r = await ctx.services.montaje.montar({
-      escenas: p.escenas.map((e, i) => {
+    const foto = brief.fotosProducto[0];
+    return {
+      escenas: escenas.map((e) => {
         const { voz, tipo } = guion!.escenas.find((x) => x.numero === e.numero)!;
         const audio = e.voz ? resultado<AudioVoz>(e.voz, `la voz de la escena ${e.numero}`) : undefined;
         // Con canción, el texto es lo que suena en ese tramo: puede no coincidir justo con el verso de la escena.
-        const { key: clipKey, zonas } = clips[i]!;
-        if (cancion) return { clipKey, zonas, texto: audio!.words.map((w) => w.text).join(" "), words: audio!.words, seconds: audio!.seconds };
-        return {
-          clipKey, zonas, texto: voz,
-          ...(audio ? { vozKey: audio.key, words: audio.words } : { usarAudioClip: tipo !== "mudo" }),
-        };
+        if (cancion) return { ...e.pieza, texto: audio!.words.map((w) => w.text).join(" "), words: audio!.words, seconds: audio!.seconds };
+        return { ...e.pieza, texto: voz, ...(audio ? { vozKey: audio.key, words: audio.words } : { usarAudioClip: tipo !== "mudo" }) };
       }),
       tarjeta: {
         titular, oferta, detalle, llamado, marca: brief.marca, destino: brief.destino,
@@ -263,8 +288,34 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla): { encolarPiezas: Enco
         ...ctx.services.cierres.tarjeta(p.cierre, cuadro),
         ...(cierre && (cancion ? { seconds: cierre.seconds } : { vozKey: cierre.key })),
       },
-      musicaKey: musicaKey ?? undefined, cancion: cancion && { key: cancion.key, seconds: cancion.seconds, fundido: cancion.fundido }, estilo: pedido.item.estilo, salida: lienzoDe(ctx, pedido.calidad),
-    }, { signal, onProgress: progress });
+      musicaKey: musicaKey ?? undefined, cancion: cancion && { key: cancion.key, seconds: cancion.seconds, fundido: cancion.fundido }, estilo: pedido.item.estilo,
+    };
+  }
+
+  ctx.queue.register(TIPO_BOCETO, async (p: CargaBoceto, { signal, progress }: ContextoTrabajo): Promise<ResultadoMontaje> => {
+    const imagenes = p.escenas.map((e) => resultado<ResultadoImagenEscena>(e.imagen, `la imagen de la escena ${e.numero}`));
+    const entrada = await entradaDe(p, p.escenas.map(({ numero, voz, segundos }, i) => {
+      const { key: clipKey, zonas } = imagenes[i]!;
+      return { numero, voz, pieza: { clipKey, zonas, fija: true, seconds: segundos } };
+    }), imagenes.at(-1)!.key);
+    return ctx.services.montaje.montar({ ...entrada, salida: lienzoBoceto(ctx) }, { signal, onProgress: progress });
+  }, { concurrency: 2 });
+
+  ctx.queue.register(TIPO_MONTAJE, async (p: CargaMontaje, { job, signal, progress }: ContextoTrabajo): Promise<ResultadoMontaje | null> => {
+    const { pedido } = video(p.videoId);
+    const posteriores = () => {
+      const montajes = ctx.queue.group(p.videoId).filter((t) => t.type === TIPO_MONTAJE);
+      return montajes.slice(montajes.findIndex((t) => t.id === job.id) + 1);
+    };
+    // Se rehízo una escena antes de llegar aquí: este video ya no hace falta.
+    if (posteriores().length) return null;
+
+    const clips = p.escenas.map((e) => resultado<ResultadoClipEscena>(e.clip, `el clip de la escena ${e.numero}`));
+    const entrada = await entradaDe(p, p.escenas.map(({ numero, voz }, i) => {
+      const { key: clipKey, zonas } = clips[i]!;
+      return { numero, voz, pieza: { clipKey, zonas } };
+    }), clips.at(-1)!.keyImagen);
+    const r = await ctx.services.montaje.montar({ ...entrada, salida: lienzoDe(ctx, pedido.calidad) }, { signal, onProgress: progress });
     signal.throwIfAborted();
     if (!posteriores().some((t) => t.status === "listo")) tabla.guardarVideo(p.videoId, r.key, avisosAlDia(p.videoId, p.escenas));
     return r;

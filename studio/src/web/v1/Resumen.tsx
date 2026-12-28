@@ -47,6 +47,10 @@ export function PasoResumen({ b, cambiar, errores, cat, ir }: PropsPaso & { cat:
       ))}
       <MensajeError id="carrito" texto={errores.carrito} />
       <SelectorCalidad valor={b.calidad} alCambiar={(calidad) => cambiar({ calidad })} cotizacion={estimado} />
+      <label className="panel v1-opcion">
+        <input type="checkbox" checked={b.boceto} onChange={(e) => cambiar({ boceto: e.target.checked })} aria-label="Ver un borrador animado antes de crear los clips" aria-describedby="boceto-ayuda" />
+        <span>Ver un borrador animado antes de crear los clips<small id="boceto-ayuda" className="muted">Ves las imágenes con voz, subtítulos y cierre. Los clips, lo más caro, se pagan solo si lo apruebas.</small></span>
+      </label>
       <SelectorMotor valor={b.motor} alCambiar={(motor) => cambiar({ motor })} />
       <CostoEstimado costo={estimado?.costo} calculando={calculando} error={error} de={estimado && `por ${cuenta(estimado.videos)} en ${nombreCalidad(estimado.calidad)}`} />
       <Desglose filas={estimado?.desglose} />

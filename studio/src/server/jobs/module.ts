@@ -35,6 +35,7 @@ export default {
   setup(ctx) {
     // Vacío = administrador, como todo lo anterior a los invitados.
     agregarColumna(ctx.db, "trabajos", "persona", "TEXT NOT NULL DEFAULT ''");
+    agregarColumna(ctx.db, "trabajos", "a_mano", "INTEGER NOT NULL DEFAULT 0");
     const fin = new AbortController();
     cierre.set(ctx, fin);
     ctx.queue = crearCola(ctx.db, { esperaMs: Number(ctx.config.env.JOBS_BACKOFF_MS || 2000) });

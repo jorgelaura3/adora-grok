@@ -29,14 +29,15 @@ export function useEstimacion(ruta: string, method: string, cambio: object | nul
 }
 
 /** `pedido` es lo que la persona pide rehacer en la escena `numero`; lo demás viene de cambios anteriores sin terminar. */
-export function explicar({ maximo, escenas, costo }: Estimacion, numero: number, pedido: { imagen: boolean; voz: boolean }): string[] {
+export function explicar({ maximo, escenas, costo, boceto }: Estimacion, numero: number, pedido: { imagen: boolean; voz: boolean }): string[] {
+  if (!maximo && boceto) return ["No cuesta nada: solo se vuelve a montar el borrador animado."];
   if (!maximo) return ["Todo lo que hace falta ya está hecho: solo se vuelve a unir el video, sin pedir nada nuevo."];
   const suya = escenas.find((e) => e.numero === numero);
   const piezas = suya ? [...(suya.voz ? ["la voz"] : []), ...(suya.imagen ? ["la imagen"] : []), ...(suya.clip ? ["el clip"] : [])] : [];
   const otras = escenas.filter((e) => e.numero !== numero).map((e) => e.numero);
   const heredado = !!suya && ((suya.imagen && !pedido.imagen) || (suya.voz && !pedido.voz));
   return [
-    piezas.length ? `Se vuelve a hacer ${y(piezas)} de esta escena.${suya!.clip ? "" : " El clip se aprovecha si dura lo mismo."}${suya!.voz ? " Es la misma voz, pero el tono puede variar un poco." : ""}` : "",
+    piezas.length ? `Se vuelve a hacer ${y(piezas)} de esta escena.${suya!.clip || boceto ? "" : " El clip se aprovecha si dura lo mismo."}${suya!.voz ? " Es la misma voz, pero el tono puede variar un poco." : ""}` : "",
     otras.length || heredado ? `También se aplican cambios anteriores que no se terminaron${otras.length ? `: ${otras.length === 1 ? "escena" : "escenas"} ${y([...(heredado ? [numero] : []), ...otras])}` : " en esta escena"}.` : "",
     ...describirCosto(costo),
     escenas.some((e) => e.imagen) ? "Lo máximo es si hay que corregir la imagen." : "",

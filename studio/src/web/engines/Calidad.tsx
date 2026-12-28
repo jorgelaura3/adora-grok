@@ -52,7 +52,8 @@ export function SelectorCalidad({ valor, alCambiar, cotizacion }: { valor: Calid
 }
 
 /** Solo el total, sin decir quién lo hace. */
-export function PrecioTotal({ cotizacion, valor, calculando, error, de, nota }: {
+export function PrecioTotal({ cotizacion, valor, calculando, error, de, nota, titulo = "Precio estimado" }: {
+  titulo?: string;
   cotizacion?: Cotizacion; valor: Calidad; calculando?: boolean; error?: string; /** Qué se está contando, p. ej. "por 3 videos". */ de?: string; nota?: string;
 }) {
   const id = useId(), elegida = cotizacion?.calidades.find((c) => c.id === valor);
@@ -60,7 +61,7 @@ export function PrecioTotal({ cotizacion, valor, calculando, error, de, nota }: 
   const usd = elegida ? elegida.usd : pagos.length ? { minimo: pagos.reduce((n, x) => n + x.minimo, 0), maximo: pagos.reduce((n, x) => n + x.maximo, 0) } : null;
   return (
     <section className="panel motor-costo" aria-labelledby={id}>
-      <h3 id={id}>Precio estimado{de && <small className="muted"> {de}</small>}</h3>
+      <h3 id={id}>{titulo}{de && <small className="muted"> {de}</small>}</h3>
       <div role="status">
         {error ? <p className="error">{error}</p> : !cotizacion ? <p className="muted">{calculando ? "Calculando…" : "Aún no se puede calcular."}</p>
           : elegida?.motivo ? <p className="muted">Sin precio: esa calidad no está disponible.</p>

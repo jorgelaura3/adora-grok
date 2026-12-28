@@ -6,6 +6,7 @@ import { ErrorDefinitivo, type Almacen } from "../contracts.ts";
 import { mezclar, type PistaVoz } from "./audio.ts";
 import { duracionReal, ffmpeg, sondear, type Lienzo } from "./ffmpeg.ts";
 import { elegirFranja, type Zona } from "./franja.ts";
+import { encuadre } from "./styles/comun.ts";
 import { ESTILO_BASE, ESTILOS } from "./styles/index.ts";
 import { agrupar, dibujarSubtitulos, repartirTexto, tiemposValidos } from "./subtitulos.ts";
 import { dibujarDiseno, dibujarPantalla, type DisenoCierre } from "./diseno.ts";
@@ -13,6 +14,8 @@ import { dibujarTarjeta, type TextosTarjeta } from "./tarjeta.ts";
 
 export interface EscenaMontaje {
   clipKey: string;
+  /** `clipKey` es una imagen: se mueve despacio y dura lo que su voz o `seconds`. */
+  fija?: true;
   /** Manda en la duración de la escena. */
   vozKey?: string;
   /** Tiempos desde el inicio de la voz (o del clip, si no hay voz). */
@@ -110,10 +113,10 @@ export function crearMontaje(storage: () => Almacen): Montaje {
         const [partes, vozFinal, foto, fondo, pantalla, musica, cancion] = await Promise.all([
           Promise.all(escenas.map(async (e) => {
             const [clip, voz] = await Promise.all([alm.local(e.clipKey), local(e.vozKey)]);
-            const [m, v] = await Promise.all([sondear(clip, "video", signal), voz ? sondear(voz, "audio", signal) : undefined]);
-            const dura = v?.duracion ?? e.seconds ?? m.duracion;
+            const [m, v] = await Promise.all([e.fija ? undefined : sondear(clip, "video", signal), voz ? sondear(voz, "audio", signal) : undefined]);
+            const dura = v?.duracion ?? e.seconds ?? m?.duracion ?? 0;
             if (!(dura > 0)) throw new ErrorDefinitivo("Una escena no tiene duración");
-            return { e, clip, voz, m, dura, velocidad: Math.min(ACELERAR, Math.max(FRENAR, m.duracion / dura)) };
+            return { e, clip, voz, m, dura, velocidad: m ? Math.min(ACELERAR, Math.max(FRENAR, m.duracion / dura)) : 1 };
           })),
           (async () => { const r = await local(tarjeta.vozKey); return r ? { ruta: r, dura: (await sondear(r, "audio", signal)).duracion } : undefined; })(),
           local(tarjeta.fotoKey), local(tarjeta.fondoKey), local(tarjeta.pantallaKey), local(entrada.musicaKey), local(entrada.cancion?.key),
@@ -135,7 +138,7 @@ export function crearMontaje(storage: () => Almacen): Montaje {
           return [
             // La voz conserva su final aunque el redondeo haya quitado medio cuadro.
             ...(p.voz ? [{ ruta: p.voz, inicio, duracion: p.dura }] : []),
-            ...(p.e.usarAudioClip && p.m.audio ? [{ ruta: p.clip, inicio, duracion, velocidad: p.velocidad }] : []),
+            ...(p.e.usarAudioClip && p.m?.audio ? [{ ruta: p.clip, inicio, duracion, velocidad: p.velocidad }] : []),
           ];
         });
         if (vozFinal) voces.push({ ruta: vozFinal.ruta, inicio: cortes[partes.length]! / FPS, duracion: vozFinal.dura });
@@ -150,7 +153,7 @@ export function crearMontaje(storage: () => Almacen): Montaje {
           await mkdir(carpeta);
           const dura = cuadros[i]! / FPS, ritmo = p.voz || cancion ? 1 : p.velocidad;
           // Los tiempos se refieren a la fuente completa, que puede durar más que la escena.
-          const fuente = p.voz ? dura : Math.max(dura, p.e.usarAudioClip ? p.m.duracion / ritmo : dura);
+          const fuente = p.voz ? dura : Math.max(dura, p.e.usarAudioClip && p.m ? p.m.duracion / ritmo : dura);
           const words = p.e.words?.map((w) => ({ text: w.text, start: w.start / ritmo, end: w.end / ritmo })) ?? [];
           const palabras = (tiemposValidos(words, fuente) ? words : repartirTexto(p.e.texto || words.map((w) => w.text).join(" "), fuente))
             .filter((w) => w.start < dura);
@@ -159,10 +162,13 @@ export function crearMontaje(storage: () => Almacen): Montaje {
             dir: carpeta, bloques: agrupar(palabras, dura, subtitulos), cuadros: cuadros[i]!, fps: FPS, lienzo, estilo: subtitulos, signal, escena: partes.length > 1 ? i / (partes.length - 1) : 0,
           });
           // Un clip sin matriz de color declarada se lee según la costumbre: 709 en HD, 601 por debajo.
-          const { matriz, alto } = p.m.video!;
+          const { matriz, alto } = p.m?.video ?? { matriz: "imagen", alto: 0 };
           const color = !matriz || matriz === "unknown" ? `setparams=colorspace=${alto >= 720 ? "bt709" : "smpte170m"},` : "";
+          // Una imagen se acerca en unas escenas y se aleja en otras, para que se noten los cortes.
+          const parte = `min(1\\,on/${cuadros[i]})`;
           const base = `[0:v:0]setpts=(PTS-STARTPTS)/${p.velocidad},fps=${FPS},${color}scale=${lienzo.ancho}:${lienzo.alto}:force_original_aspect_ratio=increase:out_color_matrix=bt709:out_range=tv,`
             + `crop=${lienzo.ancho}:${lienzo.alto},setsar=1,format=yuv420p,tpad=stop=-1:stop_mode=clone`
+            + (p.e.fija ? `,${encuadre(`0.04*${i % 2 ? `(1-${parte})` : parte}`)},setsar=1` : "")
             + (estilo.imagen ? `,${estilo.imagen({ indice: i, cuadros: cuadros[i]!, fps: FPS })},setsar=1,format=yuv420p` : "");
           const grafo = subs
             ? `${base}[v];[1:v]scale=out_color_matrix=bt709:out_range=tv,format=yuva420p[s];[v][s]overlay=0:${subs.y}:eof_action=pass,${BT709}[o]`

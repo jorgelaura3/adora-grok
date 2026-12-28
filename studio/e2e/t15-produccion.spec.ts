@@ -18,6 +18,7 @@ test("un video creado en el asistente se produce y se puede descargar", async ({
   await seguir();
   await page.getByRole("checkbox", { name: "Por dentro" }).check();
   await seguir();
+  await page.getByRole("checkbox", { name: /borrador animado/ }).uncheck();
   await page.getByRole("button", { name: /^Crear/ }).click();
   await expect(page).toHaveURL(/\/v1\/lote\/.+/);
   await expect(page.getByRole("link", { name: "Descargar" })).toBeVisible({ timeout: 50_000 });

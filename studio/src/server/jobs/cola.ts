@@ -40,20 +40,21 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
     porClave: db.prepare("SELECT * FROM trabajos WHERE key = ?"),
     porGrupo: db.prepare("SELECT * FROM trabajos WHERE group_id = ? ORDER BY seq"),
     abiertos: db.prepare("SELECT id FROM trabajos WHERE group_id = ? AND status IN ('pendiente','corriendo')"),
-    crear: db.prepare(`INSERT INTO trabajos (id, type, group_id, key, payload, max_attempts, created_at, updated_at, persona)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+    crear: db.prepare(`INSERT INTO trabajos (id, type, group_id, key, payload, max_attempts, created_at, updated_at, persona, a_mano)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     depender: db.prepare("INSERT OR IGNORE INTO trabajos_dependencias VALUES (?, ?)"),
     dependenciaRota: db.prepare(`SELECT t.* FROM trabajos_dependencias d JOIN trabajos t ON t.id = d.depende_de
       WHERE d.trabajo_id = ? AND t.status IN ('fallido','cancelado') ORDER BY t.seq LIMIT 1`),
     dependientes: db.prepare(`SELECT t.id, t.status, t.por_dependencia FROM trabajos_dependencias d
       JOIN trabajos t ON t.id = d.trabajo_id WHERE d.depende_de = ? ORDER BY t.seq`),
-    tiposPendientes: db.prepare("SELECT DISTINCT type FROM trabajos WHERE status = 'pendiente'"),
+    tiposPendientes: db.prepare("SELECT DISTINCT type FROM trabajos WHERE status = 'pendiente' AND NOT a_mano"),
     pendientesDeTipo: db.prepare("SELECT id FROM trabajos WHERE status = 'pendiente' AND type = ?"),
-    ejecutables: db.prepare(`SELECT id FROM trabajos t WHERE status = 'pendiente' AND type = ? AND run_at <= ?
+    ejecutables: db.prepare(`SELECT id FROM trabajos t WHERE status = 'pendiente' AND NOT a_mano AND type = ? AND run_at <= ?
       AND NOT EXISTS (SELECT 1 FROM trabajos_dependencias d JOIN trabajos p ON p.id = d.depende_de
         WHERE d.trabajo_id = t.id AND p.status <> 'listo') ORDER BY seq LIMIT ?`),
     proximo: db.prepare("SELECT MIN(run_at) AS at FROM trabajos WHERE status = 'pendiente' AND run_at > ?"),
     empezar: db.prepare("UPDATE trabajos SET status = 'corriendo', attempts = attempts + 1, updated_at = ? WHERE id = ?"),
+    completar: db.prepare("UPDATE trabajos SET status = 'listo', progress = 1, result = 'null', updated_at = ? WHERE id = ? AND a_mano AND status = 'pendiente'"),
     terminar: db.prepare(`UPDATE trabajos SET status = 'listo', progress = 1, result = ?, error = NULL, updated_at = ? WHERE id = ?`),
     repetir: db.prepare(`UPDATE trabajos SET status = 'pendiente', run_at = ?, error = ?,
       progress = 0, stage = '', updated_at = ? WHERE id = ?`),
@@ -181,7 +182,7 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
       if (manejadores.has(type)) throw new Error(`El tipo de trabajo "${type}" ya está registrado`);
       manejadores.set(type, { handler, concurrency: opts?.concurrency ?? 4 });
     },
-    enqueue({ type, payload, groupId, key, dependsOn = [], maxAttempts = 3 }) {
+    enqueue({ type, payload, groupId, key, dependsOn = [], maxAttempts = 3, aMano = false }) {
       // Un manejador ya cancelado o detenido no debe dejar trabajos nuevos.
       enCurso.getStore()?.control.signal.throwIfAborted();
       const previo = key === undefined ? undefined : q.porClave.get(key);
@@ -189,7 +190,7 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
       const id = randomUUID();
       atomico(() => {
         const t = ahora();
-        q.crear.run(id, type, groupId, key ?? null, json(payload), maxAttempts, t, t, quien().id);
+        q.crear.run(id, type, groupId, key ?? null, json(payload), maxAttempts, t, t, quien().id, aMano ? 1 : 0);
         for (const d of dependsOn) {
           if (!q.porId.get(d)) throw new Error(`No existe el trabajo del que depende: ${d}`);
           q.depender.run(id, d);
@@ -222,6 +223,11 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
       if (!job) throw new Error(`No existe el trabajo ${id}`);
       if (job.status !== "fallido" && job.status !== "cancelado") return;
       atomico(() => reiniciar(id));
+      despertar();
+    },
+    completar(id) {
+      q.completar.run(ahora(), id);
+      avisar();
       despertar();
     },
     idle(groupId, timeoutMs = 30_000) {
