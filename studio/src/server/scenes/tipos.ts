@@ -29,7 +29,13 @@ export interface EscenaVisual {
   imagenJobId?: string;
 }
 export interface ProductoVisual { nombre: string; descripcion: string; fotos: string[] }
-export interface PersonaVisual { label: string; descripcion: string; keys: string[] }
+export interface PersonaVisual {
+  label: string; descripcion: string;
+  /** Fotos de la persona. Vacío: la fija la primera escena donde sale. */
+  keys: string[];
+  /** Lo pone el servicio: imagen de esa primera escena. */
+  imagenJobId?: string;
+}
 
 export interface PedidoEscenas {
   groupId: string;

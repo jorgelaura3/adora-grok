@@ -29,6 +29,10 @@ export const Brief = z.object({
 });
 export type Brief = z.infer<typeof Brief>;
 
+/** Quien sale en el video: persona, animal o muñeco. Se describe una vez para que sea igual en todas las escenas. */
+export const Personaje = z.object({ nombre: z.string().trim().min(1), descripcion: z.string().trim().min(1) });
+export type Personaje = z.infer<typeof Personaje>;
+
 export const Escena = z.object({
   numero: z.number().int().min(1),
   objetivo: z.enum(OBJETIVOS),
@@ -36,6 +40,8 @@ export const Escena = z.object({
   hablante: z.string().default("Narrador"),
   voz: z.string(),
   queSeVe: z.string().min(1),
+  /** `nombre` de los personajes que se ven. */
+  personajes: z.array(z.string()).optional(),
   /** Segundos previstos; la duración real sale del audio. */
   inicio: z.number().min(0).optional(),
   fin: z.number().min(0).optional(),
@@ -62,6 +68,7 @@ export const CopyAnuncio = z.object({
 export const Guion = z.object({
   titulo: z.string().min(1),
   angulo: z.string().default(""),
+  personajes: z.array(Personaje).optional(),
   escenas: z.array(Escena).min(1).max(15),
   cierre: Cierre,
   copy: CopyAnuncio,

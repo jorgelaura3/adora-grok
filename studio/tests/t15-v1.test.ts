@@ -487,3 +487,15 @@ it("produce un video completo con Grok Bot", async () => {
   await comprobarVideo(app, fin.videoKey!);
   expect(new Set(enviados)).toEqual(new Set(["text", "voice", "image", "video"]));
 });
+
+it("un video rápido repite a la misma persona: las escenas siguientes reciben la primera imagen donde sale", async () => {
+  const espia = motorEspia(), app = await abrir(espia);
+  const { videos: [v] } = await crear(app, [{ ...item, clips: 6 }]);
+  const { estado } = await terminar(app, v!.id);
+  expect(estado).toBe("completado");
+  const imagenes = espia.pedidos.filter((p) => p.kind === "image"), conPersona = imagenes.filter((p) => p.prompt.includes("- Persona "));
+  const primeras = conPersona.filter((p) => !p.inputs!.some((e) => e.role === "person"));
+  // Una por personaje; todas las demás lo copian.
+  expect(primeras.length).toBe(new Set(conPersona.flatMap((p) => /- Persona (\w+):/.exec(p.prompt)![1])).size);
+  expect(conPersona.length).toBeGreaterThan(primeras.length);
+});

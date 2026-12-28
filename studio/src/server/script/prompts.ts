@@ -44,7 +44,9 @@ const reglasDeImagen = (marca: string, estilo: string) => `# Cómo escribir \`qu
 - No cambies su forma, tamaño ni piezas, y no agregues objetos que nadie mencionó.
 - Muestra un solo ejemplar del producto en cada escena. Si está de pie sobre una superficie, nadie más lo sostiene ni lo toca.
 - La marca impresa se ve entera y de frente, o no se ve. Si la escena corta el producto para enseñar su interior, descríbelo por la cara que no lleva marca ni letras.
-- Si un personaje aparece en varias escenas, descríbelo en todas con las mismas palabras: quién es, edad aproximada, pelo y ropa. También si es un muñeco o un dibujo.
+- \`personajes\` del video: quienes se ven, sean personas, animales, muñecos o dibujos. \`nombre\`: corto y distinto para cada uno; si habla, el mismo que en \`hablante\`. \`descripcion\`: qué o quién es, edad aproximada, tono de piel, pelo o pelaje, y ropa. Vacío si no sale nadie.
+- \`personajes\` de cada escena: los \`nombre\` de quienes se ven en ella de cara o de cuerpo. No cuentes manos sueltas, gente del fondo ni el producto. Si la historia sigue a alguien, es el mismo en todas las escenas, con la misma ropa.
+- En \`queSeVe\`, describe a cada personaje siempre con las mismas palabras que en su \`descripcion\`.
 - En las escenas del problema, si todavía no se presenta el producto, no lo nombres en \`queSeVe\`.${estilo && `
 - Estilo de todo el video: ${estilo}. No hace falta repetirlo en cada escena, pero no lo contradigas.`}`;
 

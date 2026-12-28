@@ -46,10 +46,10 @@ export interface ServicioGuion {
 
 const Texto = z.string().trim();
 const Lleno = Texto.min(1);
-const VisualIA = z.object({ objetivo: z.enum(OBJETIVOS), hablante: Texto, queSeVe: Lleno });
+const VisualIA = z.object({ objetivo: z.enum(OBJETIVOS), hablante: Texto, queSeVe: Lleno, personajes: z.array(Texto).optional() });
 const TarjetaIA = z.object({ titular: Lleno, oferta: Texto, detalle: Texto, llamado: Lleno });
 const BaseIA = z.object({
-  titulo: Lleno, angulo: Texto,
+  titulo: Lleno, angulo: Texto, personajes: z.array(z.object({ nombre: Lleno, descripcion: Lleno })).optional(),
   copy: z.object({ titulo: Lleno, textoPrincipal: Lleno, mensajePrecargado: Texto }),
 });
 /** Un ángulo incompleto se descarta sin invalidar a los demás. */
@@ -74,6 +74,15 @@ function armar(ia: z.output<typeof AjusteIA>, tipo: Escena["tipo"], llamado: str
     }),
     cierre: { ...ia.cierre, llamado, voz: decir(ia.cierre.voz) },
   }));
+}
+/** Nombres que no casan: se le piden otra vez a la IA, pero no son un aviso para la persona. */
+function elencoSuelto({ personajes, escenas }: Guion): string[] {
+  if (!personajes?.length) return [];
+  const nombres = new Set(personajes.map((p) => p.nombre));
+  return [...new Set([
+    ...escenas.flatMap((e) => e.personajes ?? []),
+    ...escenas.filter((e) => e.tipo === "dialogo").map((e) => e.hablante),
+  ])].filter((n) => !nombres.has(n)).map((n) => `Personajes: «${n}» no está en \`personajes\` con ese mismo nombre.`);
 }
 /** Al escribir desde cero todas las escenas hablan. */
 const sinVoz = (g: Guion) => g.escenas.filter((e) => !e.voz).map((e) => `Escena ${e.numero}: no tiene nada que decir.`);
@@ -150,7 +159,7 @@ export function crearServicioGuion(ctx: Ctx): ServicioGuion {
           tematica: t, momentos: repartirMomentos(t.estructura, clips), segundos: segundosPorEscena, angulo, indicaciones, referencia, extra,
         }),
         inputs: fotos(brief),
-        revisar: (g) => revisar(armar(g, t.tipoEscena, llamado)),
+        revisar: (ia) => { const g = armar(ia, t.tipoEscena, llamado); return [...revisar(g), ...elencoSuelto(g)]; },
         impedir: comparar && ((g) => comparar(armar(g, t.tipoEscena, llamado)).graves),
       });
       const guion = armar({ ...ia, angulo: ia.angulo || angulo?.nombre || "" }, t.tipoEscena, llamado);
@@ -196,7 +205,7 @@ export function crearServicioGuion(ctx: Ctx): ServicioGuion {
         prompt: promptPropio(contexto(brief), t, voces, repartirMomentos(t.estructura, voces.length)),
         inputs: fotos(brief),
         // Los avisos de las escenas son sobre el texto del vendedor; la IA no puede corregirlos.
-        revisar: (g) => avisosDeGuion(conVoz(g), brief, revision).filter((a) => !a.startsWith("Escena ")),
+        revisar: (ia) => { const g = conVoz(ia); return [...avisosDeGuion(g, brief, revision).filter((a) => !a.startsWith("Escena ")), ...elencoSuelto(g)]; },
       });
       const guion = conVoz(ia);
       const avisos = avisosDeGuion(guion, brief, revision);
