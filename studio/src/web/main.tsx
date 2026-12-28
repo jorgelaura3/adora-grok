@@ -3,6 +3,7 @@ import "@fontsource-variable/figtree/wght.css";
 import { StrictMode, useEffect, useState, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from "react-router";
+import { Guia } from "./guia/Guia.tsx";
 import { Icono, Marca } from "./marca.tsx";
 import "./styles.css";
 
@@ -39,6 +40,7 @@ function Marco() {
             );
           })}
         </nav>
+        <Guia alAbrir={() => setAbierto(false)} />
       </header>
       <main id="contenido" tabIndex={-1}>
         <Routes>
