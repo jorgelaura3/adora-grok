@@ -8,6 +8,9 @@ export const CALIDADES = ["normal", "economica"] as const;
 export const OBJETIVOS = ["gancho", "problema", "producto", "resultado", "oferta"] as const;
 export const TIPOS_ESCENA = ["narrador", "dialogo", "cancion", "mudo"] as const;
 
+/** Fotos del producto que se pueden subir. La primera es la que sale en el cierre. */
+export const MAX_FOTOS = 10;
+
 /** Clave de un archivo guardado, p. ej. "9f…c2.png". */
 export const AssetKey = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/);
 
@@ -25,7 +28,7 @@ export const Brief = z.object({
   precio: z.string().trim().max(100).default(""),
   prohibido: z.string().trim().max(800).default(""),
   indicaciones: z.string().trim().max(1500).default(""),
-  fotosProducto: z.array(AssetKey).max(4).default([]),
+  fotosProducto: z.array(AssetKey).max(MAX_FOTOS).default([]),
 });
 export type Brief = z.infer<typeof Brief>;
 

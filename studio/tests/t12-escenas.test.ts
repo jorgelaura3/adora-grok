@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, expect, it } from "vitest";
 import type { Ctx } from "../src/server/contracts.ts";
+import { pedidoImagen } from "../src/server/scenes/pedidos.ts";
 import { escenaDeReferencia } from "../src/server/scenes/servicio.ts";
 import type { EscenaVisual, PedidoEscenas, ResultadoClipEscena, ResultadoImagenEscena } from "../src/server/scenes/tipos.ts";
 import type { PedidoImagen, PedidoMotor, PedidoVideo } from "../src/shared/engine.ts";
@@ -462,4 +463,15 @@ it("sin fotos de nada, el producto y las personas se copian sin esperarse en cí
   servicio.repetir({ groupId: "g", numero: guia + 1, que: "imagen" });
   await q.idle("g");
   expect(personasDe(espia.imagenes().at(-1))).toEqual([{ role: "person", key: antes, label: "Ana" }]);
+});
+
+it("con muchas fotos, la imagen lleva a las personas completas y solo las fotos que caben", () => {
+  const fotos = Array.from({ length: 10 }, (_, i) => `f${i}.png`), persona = (label: string, n: number) =>
+    ({ label, descripcion: "Mujer de 30", keys: Array.from({ length: n }, (_, i) => `${label}${i}.png`) });
+  const roles = (personas: ReturnType<typeof persona>[]) => {
+    const { inputs } = pedidoImagen({ aspecto: "9:16", escena: escenas[0]!, estiloVisual: "x", producto: { ...sinFotos, fotos }, personas } as never, fotos, []);
+    return [inputs!.filter((e) => e.role === "product").map((e) => e.key), inputs!.filter((e) => e.role === "person").length];
+  };
+  expect(roles([])).toEqual([fotos, 0]);
+  expect(roles([persona("A", 3), persona("B", 3)])).toEqual([fotos.slice(0, 4), 6]);
 });

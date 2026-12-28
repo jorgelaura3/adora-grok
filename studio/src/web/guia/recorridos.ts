@@ -21,7 +21,7 @@ export const RECORRIDOS: Recorrido[] = [
   { id: "rapido", en: /^\/v1$/, paradas: [
     { titulo: "Son seis pasos cortos", texto: "Puedes volver a cualquiera sin perder lo escrito. El video no se crea hasta que lo confirmas en el último, donde ves el costo.", sobre: [".v1-pasos"] },
     { titulo: "Así se cuenta un anuncio", texto: "Cada color es un momento: el gancho, el problema, el producto, el resultado y la oferta. Las barras de cada tarjeta muestran cómo los reparte.", sobre: [".v1-leyenda"] },
-    { titulo: "Marca el estilo que te guste", texto: "Las recomendadas funcionan bien para casi cualquier negocio. Si marcas varias, sale un video de cada una.", sobre: [".v1-tarjeta"] },
+    { titulo: "Marca el estilo que te guste", texto: "Debajo de cada uno ves para qué negocios va bien. Si marcas varios, sale un video de cada una.", sobre: [".v1-tarjeta"] },
     { titulo: "Sigue cuando estés listo", texto: "Después te preguntamos por tu negocio. Con cinco respuestas cortas basta.", sobre: [".v1-pie .primary"] },
   ] },
   { id: "pasos", en: /^\/v2$/, paradas: [
