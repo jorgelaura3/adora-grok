@@ -7,6 +7,7 @@ import type { VistaVideo } from "../src/server/v1/tipos.ts";
 import type { Motor, PedidoMotor } from "../src/shared/engine.ts";
 import { appDePrueba } from "./helpers.ts";
 
+const DEFECTO = { grave: true, donde: "", momentos: [2, 3], certeza: 95 };
 const quitar: (() => void)[] = [];
 afterEach(() => { for (const q of quitar.splice(0)) q(); });
 
@@ -28,14 +29,18 @@ it("un clip que se deformó se avisa, no se rehace solo, y al rehacerlo el motor
   // El simulador puede consultar la respuesta más de una vez por pedido: se decide por la escena.
   let mala: string | undefined, arreglado = false;
   quitar.push(registrarRespuestaMock((p) => p.prompt.startsWith(TAREA_CLIP) && p.prompt.includes("Licuamás"), ({ prompt }) =>
-    ({ problemas: (mala ??= prompt) === prompt && !arreglado ? [{ detalle: "Al hombre le salen heridas en la cara.", grave: true }, { detalle: "Fondo algo borroso", grave: false }] : [] })));
+    ({ problemas: (mala ??= prompt) === prompt && !arreglado ? [
+      { ...DEFECTO, detalle: "Al hombre le salen heridas en la cara.", donde: "al centro" }, { ...DEFECTO, detalle: "Fondo algo borroso", grave: false },
+      // El aviso falso del video de TORTILÍN: dudoso, o visto en un solo momento.
+      { ...DEFECTO, detalle: "Dedos fusionados", certeza: 60 }, { ...DEFECTO, detalle: "Mano borrosa", momentos: [2, 2, 9] },
+    ] : [] })));
   const s = await abrir(), v = await s.terminar();
   expect([v.estado, s.revisiones().length, s.pedidos.filter((p) => p.kind === "video").length]).toEqual(["completado", 3, 3]);
   expect(s.revisiones()[0]!.inputs!.map((e) => e.role)).toEqual(["first_frame", "media", "media", "media"]);
   // Los cuadros eran solo para mirar.
   for (const { key } of s.revisiones()[0]!.inputs!.slice(1)) expect(await s.ctx.storage.head(key)).toBeNull();
   const aviso = v.avisos.filter((a) => a.includes("mira el clip"));
-  expect(aviso).toEqual([expect.stringMatching(/^Escena \d: mira el clip antes de publicar: Al hombre le salen heridas en la cara\./)]);
+  expect(aviso).toEqual([expect.stringMatching(/^Escena \d: mira el clip antes de publicar: Al hombre le salen heridas en la cara \(al centro\)\. Puedes/)]);
 
   const numero = Number(/\d/.exec(aviso[0]!)![0]), ruta = `/api/videos/${s.id}/escenas/${numero}/rehacer`;
   arreglado = true;
