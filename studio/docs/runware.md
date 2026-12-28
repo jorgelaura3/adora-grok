@@ -45,7 +45,21 @@ Leídos el 2026-12-26 en el esquema de cada página. Están en [`modelos.ts`](..
 | Voz | [MiniMax Speech 2.8 Turbo](https://runware.ai/docs/models/minimax-speech-2-8) | 0,06 por 1000 caracteres | Sin indicaciones de tono |
 | Música | [ACE-Step 1.5](https://runware.ai/docs/models/ace-step-v1-5-xl-turbo) | unos 0,00225 por 60 s | 30 a 300 s, canta en español |
 
-- **Precio estimado:** los clips y las imágenes se calculan con su tarifa. Los textos, la voz y la música son aproximados, porque Runware los cobra por lo que ocupan o tardan.
+## Calidad de los clips
+
+USD por segundo a 9:16 en cada calidad del estudio, leídos el 2026-12-28 en la página de cada modelo. Donde no hay precio, el estudio no ofrece esa calidad y dice por qué.
+
+| Modelo | 480p | 720p (defecto) | 1080p | 2K |
+|---|---|---|---|---|
+| Seedance 1 Pro Fast | 0,00972 | 0,02184 | 0,04896 | – |
+| MiniMax H3 Lite | 0,025 | 0,04 (768p) | – | – |
+| PixVerse V7 | 0,035 | 0,07 | 0,14 | 0,26 |
+| Seedance 2.0 Mini | 0,03798 | 0,08168 | – | – |
+| HappyWan | 0,05 | 0,10 | 0,20 | – |
+
+Con primer cuadro se envía `resolution`; sin él, `width` y `height`. El video terminado mide 1080 × 1920, y 1440 × 2560 en 2K. La imagen inicial no cambia con la calidad: Nano Banana 2 la entrega a 768 × 1376.
+
+- **Precio estimado:** los clips y las imágenes se calculan con su tarifa. El mínimo cuenta revisiones cortas y frases habladas breves; el máximo, todas las correcciones y los clips más largos. Los textos, la voz y la música son aproximados, porque Runware los cobra por lo que ocupan o tardan.
 - **Runware no siempre es el más barato.** Nano Banana 2 cuesta 0,067 en Replicate, y H3 Lite 0,02/s allí hasta el 2026-12-31.
 - Las voces del estudio (enérgica, cercana, cálida, alegre) tienen en cada modelo una de hombre y una de mujer. Se elige según la persona descrita en el guion.
 

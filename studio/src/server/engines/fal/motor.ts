@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { EstadoMotor, Motor, PedidoImagen, PedidoMotor, PedidoVideo } from "../../../shared/engine.ts";
+import { CALIDADES } from "../../../shared/schemas.ts";
 import { ErrorDefinitivo, type Almacen, type Config } from "../../contracts.ts";
 import { ArchivoInvalido, validarClip, validarImagen } from "../../scenes/medios.ts";
 import { leerMedia } from "../grokbot/resultado.ts";
@@ -117,6 +118,7 @@ export function crearMotorFal({ env, db, almacen, url = "https://queue.fal.run",
     const cuadro = cuadroDe(pedido);
     if (!cuadro && !m.aspectos.includes(pedido.aspect)) throw noAdmitido(`${m.nombre} no hace el formato ${pedido.aspect} sin una imagen inicial.`);
     if (!cuadro && entradas.length > m.maxReferencias) throw noAdmitido(`${m.nombre} admite hasta ${m.maxReferencias} fotos.`);
+    if (pedido.kind === "video" && pedido.calidad && !m.precio[pedido.calidad]) throw noAdmitido(`${m.nombre} no hace videos en ${pedido.calidad}.`);
     // Un clip de menos de la mitad no sirve para la escena: mejor no pagarlo.
     if (m.kind === "video" && (pedido as PedidoVideo).seconds > m.segundos.max * 2)
       throw noAdmitido(`${m.nombre} hace clips de hasta ${m.segundos.max} s y se pidieron ${(pedido as PedidoVideo).seconds} s.`);
@@ -191,6 +193,11 @@ export function crearMotorFal({ env, db, almacen, url = "https://queue.fal.run",
       if (pedido.kind !== "image" && pedido.kind !== "video") return null;
       return costoDe(modeloPara(pedido), pedido);
     },
+    calidades({ calidad: _c, ...pedido }) {
+      const { precio } = modeloPara(pedido);
+      return CALIDADES.filter((c) => precio[c]);
+    },
+    modelo: (pedido) => modeloDe(comoFal(pedido).kind, pedido.model)?.nombre,
 
     async start(p, signal) {
       const pedido = comoFal(p);

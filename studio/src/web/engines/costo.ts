@@ -40,7 +40,7 @@ export const pedidosDe = ({ pedidos, usd }: Pick<CostoMotor, "pedidos" | "usd">)
 export const describirCosto = ({ motores }: Costo): string[] =>
   motores.map((m) => `${m.nombre}: ${m.usd ? `${dolares(m.usd)} aproximados, ` : ""}${pedidosDe(m)}.`);
 
-const PIEZA: Record<TipoMotor, [string, string]> = {
+export const PIEZA: Record<TipoMotor, [string, string]> = {
   text: ["texto o revisión", "textos y revisiones"], voice: ["voz", "voces"], music: ["canción", "canciones"], image: ["imagen", "imágenes"], video: ["clip", "clips"],
 };
 export const contarPiezas = (pedidos: Partial<Record<TipoMotor, number>>) =>

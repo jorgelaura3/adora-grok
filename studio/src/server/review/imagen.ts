@@ -97,7 +97,7 @@ export function crearRevisor(ctx: Pick<Ctx, "engines">): RevisorImagen {
     // El motor elegido para las imágenes puede no saber leerlas: entonces revisa el de por defecto.
     const lee = ctx.engines.list().some((m) => m.id === motor && m.kinds.includes("text"));
     const r = await pedirJson(ctx, {
-      ...opts, motor: lee ? motor : undefined, schema: Revision, inputs,
+      ...opts, motor: lee ? motor : undefined, schema: Revision, inputs, corta: true,
       prompt: promptRevision({ escena, estiloVisual, producto, personas }),
     });
     const grave = r.problemas.some((p) => p.grave);

@@ -213,6 +213,25 @@ describe("un invitado no se entera de con qué se hace", () => {
     expect(costo.costo.motores).toEqual([{ motor: "total", nombre: "Total", pedidos: expect.any(Object), usd: { minimo: expect.any(Number), maximo: expect.any(Number) } }]);
     expect(costo.costo.motores[0].usd.minimo).toBeGreaterThan(0);
 
+    // Con la calidad también: el precio de cada una y por qué falta alguna, pero no en qué se va.
+    const admin = await s.como(), { motor: _m, ...deProyecto } = { formato: "ugc-sin-producto", brief, motor: "mock" };
+    for (const [ruta, cuerpo, limite] of [["/costos/videos", pedido, "1080p"], ["/costos/proyectos", { ...deProyecto, formato: "producto-solo" }, "1080p"], ["/costos/proyectos", deProyecto, ""]] as const) {
+      const suyo = await ana(ruta, { ...cuerpo, calidad: "480p" }), completo = await admin(ruta, { ...cuerpo, calidad: "480p" });
+      expect([suyo.status, completo.status], ruta).toEqual([200, 200]);
+      expect(nombra(JSON.stringify(suyo.cuerpo)), ruta).toEqual([]);
+      expect(suyo.cuerpo).not.toHaveProperty("desglose");
+      expect(completo.cuerpo.desglose.length).toBeGreaterThan(1);
+      // Lo demás es lo mismo que ve el administrador, también el motivo palabra por palabra.
+      expect(suyo.cuerpo.calidad).toBe("480p");
+      expect(suyo.cuerpo.calidades).toEqual(completo.cuerpo.calidades);
+      expect(suyo.cuerpo.calidades[0].usd.maximo).toBeGreaterThan(0);
+      if (limite) expect(suyo.cuerpo.calidades[3].motivo).toBe(`Los clips sin voz llegan hasta ${limite} con lo que está elegido ahora.`);
+      // No elige motor: el simulado sería gratis.
+      expect((await ana(ruta, { ...cuerpo, calidad: "480p", motor: "mock" })).cuerpo).toEqual(suyo.cuerpo);
+    }
+    const imposible = await ana("/videos", { ...pedido, calidad: "2k" });
+    expect([imposible.status, imposible.cuerpo.error]).toEqual([400, "Los clips sin voz llegan hasta 1080p con lo que está elegido ahora."]);
+
     const fallido = (await ana(`/videos/${malo}`)).cuerpo;
     expect(fallido.estado).toBe("fallido");
     expect(fallido.error).toMatch(/\S/);
@@ -226,6 +245,19 @@ describe("un invitado no se entera de con qué se hace", () => {
     for (const e of ejemplos) expect([await abre(e.key), await abre(e.portada!)]).toEqual([200, 200]);
 
     for (const [ruta, metodo] of [["/modelos/uso", "PUT"], ["/modelos/proveedor", "PUT"], ["/files/x.png", "PUT"]] as const) expect((await ana(ruta, {}, metodo)).status, ruta).toBe(403);
+  });
+
+  it("los avisos de calidad le llegan enteros", async () => {
+    const s = await abrir();
+    const runware = s.ctx.engines.list().find((m) => m.id === "runware")!, ana = await s.como("Ana");
+    const id = await s.crear(ana, { calidad: "1080p" });
+    runware.calidades = () => ["480p", "720p"];
+    expect((await ana(`/videos/${id}/escenas/1/rehacer`, { que: "clip" })).status).toBeLessThan(300);
+    await s.quieto(id);
+    const { avisos, pedido: suyo } = (await ana(`/videos/${id}`)).cuerpo;
+    expect(suyo.calidad).toBe("1080p");
+    expect(avisos.join("\n")).toContain("Escena 1: este clip salió en 720p y no en 1080p, porque los clips sin voz no se hacen en esa calidad");
+    expect(nombra(avisos.join())).toEqual([]);
   });
 
   it("toda ruta con un id está clasificada: una nueva tiene que decir de quién es", async () => {

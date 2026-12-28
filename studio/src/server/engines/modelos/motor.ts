@@ -1,6 +1,6 @@
 // Motor que no genera nada: mira la tabla de modelos y le pasa cada pedido al proveedor elegido.
 import type { DatabaseSync } from "node:sqlite";
-import { topeAudio, type Motor, type PedidoMotor, type PedidoVoz, type TipoMotor } from "../../../shared/engine.ts";
+import { calidadesDe, topeAudio, type Motor, type PedidoMotor, type PedidoVideo, type PedidoVoz, type TipoMotor } from "../../../shared/engine.ts";
 import { ErrorDefinitivo } from "../../contracts.ts";
 import { CATALOGO, usoDe, USOS, type ModeloElegible, type Uso } from "./catalogo.ts";
 
@@ -72,6 +72,11 @@ export function crearMotorModelos(tabla: Tabla, motores: () => Motor[]): Motor {
       const { motor, modelo } = elegido(usoDe(pedido));
       return motor.costo ? motor.costo(con(pedido, modelo)) : 0;
     },
+    calidades(pedido) {
+      const { motor, modelo } = elegido(usoDe(pedido));
+      return calidadesDe(motor, con(pedido, modelo) as PedidoVideo);
+    },
+    modelo: (pedido) => tabla.modeloDe(usoDe(pedido)).nombre,
     async start(pedido, signal) {
       const { motor, modelo } = elegido(usoDe(pedido));
       const { externalId } = await motor.start(con(pedido, modelo), signal);

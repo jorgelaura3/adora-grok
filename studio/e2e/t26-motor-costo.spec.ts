@@ -81,8 +81,10 @@ for (const [pantalla, width] of [["escritorio", 1280], ["movil", 375]] as const)
       return r.fulfill({ status: 503, json: { error: "Prueba terminada" } });
     });
     await hastaResumen(page);
-    await expect(page.getByRole("radio").first()).toHaveAccessibleName("Grok Bot");
+    await expect(page.getByRole("group", { name: "Con qué se hace" }).getByRole("radio").first()).toHaveAccessibleName("Grok Bot");
     await expect(costo(page)).toContainText("14 a 36 ejecuciones");
+    // El paso de la duración ya preguntó su precio: aquí cuenta lo que pide el resumen.
+    estimados.splice(0, estimados.length - 1);
     await page.getByText("Otros motores").click();
     // Con el teclado: la que no está lista se salta.
     await page.getByRole("radio", { name: "Grok Bot" }).focus();

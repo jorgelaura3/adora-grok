@@ -34,6 +34,24 @@ async function entrar(page: Page, clave: string, nombre?: string) {
 }
 const desborde = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
+/** Abre «Paso a paso» con precios puestos aquí: el simulado no cobra. Lo demás es la respuesta real, ya limpia si es un invitado. */
+async function verPrecios(page: Page) {
+  await page.route("**/api/costos/proyectos", async (ruta) => {
+    const r = await (await ruta.fetch()).json();
+    const usd = (n: number) => ({ minimo: n, maximo: n + 1 });
+    r.calidades = ["480p", "720p", "1080p"].map((id, i) => ({ id, usd: usd(i + 1) })).concat({ id: "2k", usd: null, motivo: "Los clips sin voz llegan hasta 1080p con lo que está elegido ahora." } as never);
+    await ruta.fulfill({ json: r });
+  });
+  await page.goto(`${url}/v2/nuevo?formato=producto-solo`);
+  const grupo = page.getByRole("group", { name: "Calidad del video" }), precio = page.getByRole("region", { name: "Precio estimado" });
+  await expect(precio).toContainText("de US$ 2.00 a 3.00");
+  await grupo.getByRole("radio", { name: "1080p" }).check();
+  await expect(precio).toContainText("de US$ 3.00 a 4.00");
+  await expect(grupo).toContainText("de US$ 1.00 a 2.00");
+  await expect(grupo).toContainText("Para probar ideas, 480p: US$ 2.00 menos.");
+  await expect(grupo).toContainText("No disponible: los clips sin voz llegan hasta 1080p");
+}
+
 test("un invitado entra con su nombre, no ve los modelos y sale", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await entrar(page, INVITADO, "Ana María");
@@ -66,6 +84,11 @@ test("un invitado entra con su nombre, no ve los modelos y sale", async ({ page 
   await expect(page.getByRole("link", { name: "Descargar video" })).toBeVisible({ timeout: 40_000 });
   await expect(page.locator("main")).not.toContainText(/modelo|motor|simulado/i);
 
+  await verPrecios(page);
+  await expect(page.getByText("Precio por modelo")).toHaveCount(0);
+  await expect(page.locator("main")).not.toContainText(/modelo|motor|simulado/i);
+  await page.screenshot({ path: test.info().outputPath("precios-invitado.png"), fullPage: true });
+
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 700 });
     await page.getByRole("button", { name: "Menú" }).click();
@@ -81,6 +104,9 @@ test("un invitado entra con su nombre, no ve los modelos y sale", async ({ page 
 test("el administrador ve quién pidió cada video y cuánto gastó", async ({ page }) => {
   await page.addInitScript((v) => localStorage.setItem("adora-guia", v), VISTAS);
   await entrar(page, CLAVE);
+  await verPrecios(page);
+  await page.getByText("Precio por modelo").click();
+  await expect(page.locator(".desglose")).toContainText("Simulado");
   await page.goto(`${url}/videos`);
   await expect(page.locator(".vid-tarjeta").first()).toContainText("Ana María");
   await page.getByRole("link", { name: "Gasto por invitado" }).click();

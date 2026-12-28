@@ -2,7 +2,7 @@
 import type { Guion } from "../../shared/schemas.ts";
 import type { AudioVoz, ResultadoNarracion } from "../audio/module.ts";
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx, type Trabajo } from "../contracts.ts";
-import type { Lienzo } from "../montage/ffmpeg.ts";
+import { lienzoDe } from "../montage/lienzo.ts";
 import { TIPO_CLIP } from "../scenes/servicio.ts";
 import type { CargaClip, EscenaVisual, ResultadoClipEscena } from "../scenes/tipos.ts";
 import { TIPO_CANCION, type ResultadoCancion } from "../music/module.ts";
@@ -62,12 +62,6 @@ function indicaciones({ item, toma, tomas }: PedidoVideoV1): string {
 }
 
 export const seDice = (t: string) => palabras(t).length > 0;
-
-/** `VIDEO_SALIDA=180x320` achica el resultado para pruebas. */
-function lienzo(ctx: Ctx): Lienzo | undefined {
-  const m = /^(\d+)x(\d+)$/.exec(ctx.config.env.VIDEO_SALIDA ?? "");
-  return m ? { ancho: Number(m[1]), alto: Number(m[2]) } : undefined;
-}
 
 /** Lo que hace falta para que una persona diga ese texto en su propio clip. */
 export const dicho = (texto: string) => ({ segundos: palabras(texto).length / PALABRAS_POR_SEGUNDO + 0.5, text: texto });
@@ -138,7 +132,7 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla): { encolarPiezas: Enco
 
   /** Todas las piezas a la vez: la voz y las imágenes no se esperan entre sí. Una canción sí va primero: si no sale, no se gasta en lo demás. */
   function encolarPiezas(fila: FilaVideo, guion: Guion, estiloVisual: string) {
-    const { id, pedido: { brief, item, motor } } = fila;
+    const { id, pedido: { brief, item, motor, calidad } } = fila;
     const { audio, catalogo, escenas } = ctx.services;
     // En los diálogos habla el propio clip; el narrador pone lo demás.
     const partes = [
@@ -171,7 +165,7 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla): { encolarPiezas: Enco
       };
     };
     escenas.encolar({
-      groupId: id, prefijo: id, escenas: guion.escenas.map(visual), estiloVisual, aspecto: "9:16", motor,
+      groupId: id, prefijo: id, escenas: guion.escenas.map(visual), estiloVisual, aspecto: "9:16", calidad, motor,
       personas: elenco.map(({ nombre, descripcion }) => ({ label: nombre, descripcion, keys: [] })), dependsOn: cancion ? [cancion] : [],
       producto: { nombre: brief.marca, descripcion: [brief.queVende, brief.comoFunciona].filter(Boolean).join("\n"), fotos: brief.fotosProducto },
     });
@@ -261,7 +255,7 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla): { encolarPiezas: Enco
         ...(foto ? { fotoKey: foto } : { fondoKey: clips.at(-1)!.keyImagen }),
         ...(cierre && (cancion ? { seconds: cierre.seconds } : { vozKey: cierre.key })),
       },
-      musicaKey: musicaKey ?? undefined, cancion: cancion && { key: cancion.key, seconds: cancion.seconds, fundido: cancion.fundido }, estilo: pedido.item.estilo, salida: lienzo(ctx),
+      musicaKey: musicaKey ?? undefined, cancion: cancion && { key: cancion.key, seconds: cancion.seconds, fundido: cancion.fundido }, estilo: pedido.item.estilo, salida: lienzoDe(ctx, pedido.calidad),
     }, { signal, onProgress: progress });
     signal.throwIfAborted();
     if (!posteriores().some((t) => t.status === "listo")) tabla.guardarVideo(p.videoId, r.key, avisosAlDia(p.videoId, p.escenas));

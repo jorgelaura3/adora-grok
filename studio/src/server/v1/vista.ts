@@ -1,6 +1,6 @@
 // El estado de un video se calcula a partir de sus trabajos; solo la cancelación es un dato propio.
 import type { Brief, Etapa, EstadoVideo, Guion } from "../../shared/schemas.ts";
-import { ETAPAS } from "../../shared/schemas.ts";
+import { conCalidad, ETAPAS } from "../../shared/schemas.ts";
 import type { Ctx, Trabajo } from "../contracts.ts";
 import { TIPO_CLIP, TIPO_IMAGEN } from "../scenes/servicio.ts";
 import type { CargaClip, CargaImagen, ResultadoClipEscena, ResultadoImagenEscena } from "../scenes/tipos.ts";
@@ -127,7 +127,7 @@ export function ver(ctx: Ctx, tabla: Tabla, v: FilaVideo): VistaVideo {
       numero: e.numero, ...(e.imagen && { imagenKey: e.imagen.key }), ...(e.clip && { clipKey: e.clip.key }),
     })),
     ...(catalogo.tematica(item.tematica).tipoEscena === "cancion" && { cantado: true }),
-    pedido: { brief, item }, ...(pedidoPor && { pedidoPor }),
+    pedido: { brief, item, ...conCalidad(v.pedido.calidad) }, ...(pedidoPor && { pedidoPor }),
     ...(v.pedido.motor && { motor: { id: v.pedido.motor, nombre: ctx.engines.list().find((m) => m.id === v.pedido.motor)?.nombre ?? v.pedido.motor, ...(v.pedido.motorDeducido && { deducido: true as const }) } }),
   };
 }

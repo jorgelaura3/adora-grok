@@ -257,3 +257,9 @@ Empiezan en L36 porque se escribieron primero en otro repositorio; se conserva e
 - Root cause: with three scenes, the question and the answer were merged into one scene, where only one person may speak. Nothing checked who spoke.
 - Rule: the question has its own scene, and the code checks that the reporter asks first and the other person answers. A script written by the user is not checked.
 - Enforced by: `studio/tests/t11-guion.test.ts`
+
+## L78 — The lowest price in the estimate was above the real cost
+- Symptom: a three-scene street interview was quoted at 1.61 to 2.37 USD and cost 1.0855.
+- Root cause: the minimum priced every short review as a full script and every spoken clip at its assumed length, not at the shorter length real lines have.
+- Rule: the minimum uses what was measured on real orders, the maximum keeps the worst case, and every measured order becomes a test that must fall inside the range.
+- Enforced by: `studio/tests/t80-calidad.test.ts`

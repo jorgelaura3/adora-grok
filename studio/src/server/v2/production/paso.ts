@@ -6,7 +6,12 @@ import { ESTILO_BASE } from "../../montage/styles/index.ts";
 import type {} from "../styles/servicio.ts";
 import { error } from "../projects/errores.ts";
 import type { Previsto } from "../../costs/tipos.ts";
-import type { Guion } from "../../../shared/schemas.ts";
+import { CALIDAD_NORMAL, type Guion } from "../../../shared/schemas.ts";
+import { sinGuion, TEXTO } from "../../costs/prever.ts";
+import { comprobarMotor, motorPorDefecto } from "../../engines/registry.ts";
+import { revisaClips } from "../../review/clip.ts";
+import { conCalidadPosible } from "../../scenes/calidad.ts";
+import { prepararDatos } from "../projects/datos.ts";
 import { guionSupuesto } from "../../v1/supuesto.ts";
 import { medidas } from "../projects/contexto.ts";
 import { personasDe } from "./avatar.ts";
@@ -16,6 +21,8 @@ import type {
   Estimacion, PedidoProduccion, PlanProduccion, ProduccionProyecto, ProductorFormato, ServicioProduccion, VideoProyecto, VideoTerminado, VistaVideoProyecto,
 } from "./tipos.ts";
 
+/** La estrategia, los ángulos y el guion: cada uno se pide corregir una vez si trae defectos. */
+const TEXTOS = 3;
 const TIPO_ENTREGA = "produccion.entrega";
 interface CargaEntrega { guionId: string; nombre: string; jobId: string; /** Mantiene el estilo que la persona eligió para el video anterior. */ mismoEstilo?: true }
 
@@ -118,10 +125,19 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
   function previstos(p: Proyecto, guion: Guion, e: Estimacion): Previsto[] {
     const { archivo, avatar } = catalogo.formato(p.datos.formato);
     return previstosDe(e, guion, {
-      motor: p.motor, maxCorrecciones: ctx.services.maxCorreccionesImagen ?? 0, conPersona: avatar,
+      motor: p.motor, calidad: p.datos.calidad, revisaClips: revisaClips(ctx, p.motor), maxCorrecciones: ctx.services.maxCorreccionesImagen ?? 0, conPersona: avatar,
       // Con grabación de pantalla, las fotos solo salen en la tarjeta final.
       fotos: archivo?.tipo === "video" && !e.detalleClips ? [] : p.datos.brief.fotosProducto,
     });
+  }
+  /** Lo que se pediría para un video de esa duración, antes de tener su guion. */
+  function supuestos(p: Proyecto): Previsto[] {
+    const { clips, segundosPorEscena } = medidas(catalogo.formato(p.datos.formato), p.datos.duracion);
+    const { personas, avatar } = catalogo.formato(p.datos.formato);
+    const guion = guionSupuesto({ clips, guionPropio: "" }, avatar ? "dialogo" : "narrador", segundosPorEscena);
+    if (personas === 2) guion.escenas.forEach((x, i) => { x.hablante = i % 2 ? "Luis" : "Ana"; });
+    const e = productores.get(p.datos.formato)?.estimar?.(p, guion);
+    return e ? previstos(p, guion, e) : [];
   }
   const o409 = <T>(calcular: () => T): T => {
     try { return calcular(); } catch (e) { throw e instanceof ErrorDefinitivo ? error(409, e.message) : e; }
@@ -146,20 +162,20 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
       const videos = guiones.map((g) => {
         const e = productor.estimar?.(p, g.guion);
         if (!e) return { guionId: g.id, titulo: g.guion.titulo, estimacion: null };
-        pedidos.push(...previstos(p, g.guion, e));
+        pedidos.push(...previstos(p, g.guion, e).map((x) => (x.pedido.kind === "video" ? { ...x, pedido: conCalidadPosible(ctx, p.motor, x.pedido) } : x)));
         const { detalleClips: _, ...estimacion } = e;
         return { guionId: g.id, titulo: g.guion.titulo, estimacion };
       });
       const sumar = (k: "minimo" | "maximo") => videos.reduce((s, v) => s + (v.estimacion?.[k] ?? 0), 0);
-      return { videos, minimo: sumar("minimo"), maximo: sumar("maximo"), costo: o409(() => ctx.services.costos.calcular(pedidos)) };
+      return { videos, minimo: sumar("minimo"), maximo: sumar("maximo"), ...o409(() => ({ costo: ctx.services.costos.calcular(pedidos), desglose: ctx.services.costos.desglosar(pedidos) })) };
     },
-    comprobarPrecio(p) {
-      const { clips, segundosPorEscena } = medidas(catalogo.formato(p.datos.formato), p.datos.duracion);
-      const { personas, avatar } = catalogo.formato(p.datos.formato);
-      const guion = guionSupuesto({ clips, guionPropio: "" }, avatar ? "dialogo" : "narrador", segundosPorEscena);
-      if (personas === 2) guion.escenas.forEach((x, i) => { x.hablante = i % 2 ? "Luis" : "Ana"; });
-      const e = productores.get(p.datos.formato)?.estimar?.(p, guion);
-      if (e) ctx.services.costos.calcular(previstos(p, guion, e));
+    comprobarPrecio(p) { ctx.services.costos.calcular(supuestos(p)); },
+    cotizar(datos, motor = motorPorDefecto(ctx.config.env)) {
+      const p: Proyecto = { id: "", motor, creado: "", datos: prepararDatos(ctx, datos), leer: () => null, version: () => 0 };
+      try {
+        comprobarMotor(ctx.engines, ["text"], motor);
+        return ctx.services.costos.cotizar([{ motor, pedido: TEXTO, minimo: TEXTOS, maximo: TEXTOS * 2 }, ...sinGuion(supuestos(p))], p.datos.calidad ?? CALIDAD_NORMAL);
+      } catch (e) { throw e instanceof ErrorDefinitivo ? error(400, e.message) : e; }
     },
     ver(id) {
       const p = proyectos.proyecto(id);

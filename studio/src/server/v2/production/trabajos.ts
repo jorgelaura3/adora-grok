@@ -7,7 +7,9 @@ import type { AudioVoz, ResultadoNarracion } from "../../audio/module.ts";
 import { analizar, recortar, type Onda, type Tramo } from "../../audio/sonido.ts";
 import { pesoTexto } from "../../audio/texto.ts";
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx } from "../../contracts.ts";
-import { ffmpeg, sondear, type Lienzo } from "../../montage/ffmpeg.ts";
+import type { Calidad } from "../../../shared/schemas.ts";
+import { ffmpeg, sondear } from "../../montage/ffmpeg.ts";
+import { lienzoDe } from "../../montage/lienzo.ts";
 import type { EntradaMontaje, EscenaMontaje } from "../../montage/montar.ts";
 import type { ResultadoClipEscena, ResultadoImagenEscena } from "../../scenes/tipos.ts";
 import type { VideoTerminado } from "./tipos.ts";
@@ -23,6 +25,7 @@ export interface CargaToma {
   voz?: VozDeClip;
   /** Duración si no hay voz. */
   segundos?: number;
+  calidad?: Calidad;
 }
 export interface ResultadoToma { key: string; seconds: number; avisos: string[]; /** Si se ve un solo clip, las suyas. */ zonas?: EscenaMontaje["zonas"] }
 export interface CargaMontaje {
@@ -32,19 +35,13 @@ export interface CargaMontaje {
   tarjeta: Omit<EntradaMontaje["tarjeta"], "fondoKey" | "vozKey">;
   /** Clip cuya imagen va de fondo en la tarjeta si no hay foto. */
   fondo: string;
-  musica: boolean; estilo?: string;
+  musica: boolean; estilo?: string; calidad?: Calidad;
   /** Trabajos cuyos avisos se entregan con el video. */
   piezas: string[];
 }
 
 const FPS = 30;
 const AIRE = { antes: 0.12, despues: 0.25 };
-
-/** `VIDEO_SALIDA=180x320` achica el resultado para pruebas. */
-function lienzo(ctx: Ctx): Lienzo | undefined {
-  const m = /^(\d+)x(\d+)$/.exec(ctx.config.env.VIDEO_SALIDA ?? "");
-  return m ? { ancho: Number(m[1]), alto: Number(m[2]) } : undefined;
-}
 
 /** Lleva cada corte a su pausa más cercana. Una pausa sirve para un solo corte y los cortes no cambian de orden. */
 function enPausas(estimados: number[], onda: Onda, habla: Tramo): number[] {
@@ -109,7 +106,7 @@ export function registrarTrabajos(ctx: Ctx) {
       const cuadros = Math.max(1, Math.round((voz ? voz.fin - voz.inicio : c.segundos!) * FPS));
       const dura = cuadros / FPS;
       const trozo = (v: Tramo & { ruta: string }) => ["-ss", v.inicio.toFixed(3), "-i", v.ruta];
-      const { ancho, alto } = lienzo(ctx) ?? { ancho: 1080, alto: 1920 };
+      const { ancho, alto } = lienzoDe(ctx, c.calidad);
       const arriba = 2 * Math.round(alto / 4);
       const entradas: string[] = [], filtros: string[] = [];
       for (const [i, id] of c.cuadros.entries()) {
@@ -156,7 +153,7 @@ export function registrarTrabajos(ctx: Ctx) {
         ...(!c.tarjeta.fotoKey && { fondoKey: resultado<ResultadoClipEscena>(c.fondo, "un clip").keyImagen }),
         ...(c.vozCierre && { vozKey: resultado<{ key: string }>(c.vozCierre, "la voz del cierre").key }),
       },
-      musicaKey: (await audio.musicaDeFondo(pista?.id)) ?? undefined, estilo: c.estilo, salida: lienzo(ctx),
+      musicaKey: (await audio.musicaDeFondo(pista?.id)) ?? undefined, estilo: c.estilo, salida: lienzoDe(ctx, c.calidad),
     };
     const r = await montaje.montar(entrada, { signal, onProgress: progress });
     const avisos = c.piezas.flatMap((id) => (ctx.queue.get(id)?.result as Partial<ResultadoImagenEscena> | null)?.avisos ?? []);

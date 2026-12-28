@@ -1,7 +1,10 @@
 // Lo que hace cada trabajo: generar la imagen clave (con revisión) y animarla.
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx } from "../contracts.ts";
 import type { PedidoMotor, ResultadoMotor } from "../../shared/engine.ts";
+import { CALIDAD_NORMAL } from "../../shared/schemas.ts";
+import { NOMBRE_CALIDAD } from "../engines/registry.ts";
 import { revisaClips } from "../review/clip.ts";
+import { conCalidadPosible } from "./calidad.ts";
 import { ArchivoInvalido, validarClip, validarHabla, validarImagen } from "./medios.ts";
 import { muestraProducto, pedidoClip, pedidoImagen } from "./pedidos.ts";
 import type { CargaClip, CargaImagen, EstadoClip, EstadoImagen, IntentoImagen, ResultadoClipEscena, ResultadoImagenEscena } from "./tipos.ts";
@@ -106,12 +109,14 @@ export function crearTrabajos(ctx: Ctx) {
     const segundos = vozJobId ? resultado<{ seconds?: number }>(vozJobId, "la voz").seconds : c.escena.segundos;
     if (!segundos || !(segundos > 0)) throw new ErrorDefinitivo(`La escena ${c.escena.numero} no tiene una duración válida`);
     const { externalId: previo, rechazos = [] } = (job.state as EstadoClip | null) ?? {};
-    const pedido = pedidoClip(c, keyImagen, fotosDe(c), segundos, [...(c.correcciones ?? []), ...rechazos]);
+    const pedido = conCalidadPosible(ctx, c.motor, pedidoClip(c, keyImagen, fotosDe(c), segundos, [...(c.correcciones ?? []), ...rechazos]));
+    const { calidad = CALIDAD_NORMAL } = pedido, pedida = c.calidad ?? CALIDAD_NORMAL;
+    const avisoCalidad = calidad === pedida ? [] : [`Escena ${c.escena.numero}: este clip salió en ${NOMBRE_CALIDAD[calidad]} y no en ${NOMBRE_CALIDAD[pedida]}, porque ${pedido.audio ? "los clips con personas que hablan" : "los clips sin voz"} no se hacen en esa calidad`];
     // Un clip hablado se recorta a su voz, que ya se comprobó.
     const avisosDe = (seconds: number) => (!pedido.speech && seconds < segundos - 0.5
       ? [`Escena ${c.escena.numero}: el clip dura ${seconds.toFixed(1)} s y hacían falta ${segundos.toFixed(1)} s; el final quedará congelado`] : []);
     const anterior = c.anteriorJobId ? ctx.queue.get(c.anteriorJobId)?.result as ResultadoClipEscena | null | undefined : undefined;
-    if (anterior && Math.abs(anterior.seconds - pedido.seconds) < 0.5) return { ...anterior, avisos: avisosDe(anterior.seconds) };
+    if (anterior && Math.abs(anterior.seconds - pedido.seconds) < 0.5) return { ...anterior, avisos: [...avisosDe(anterior.seconds), ...avisoCalidad] };
     progress(0.1, "Animando escena");
     const guardar = (e: EstadoClip) => save({ rechazos, ...e });
     const { key, valor: seconds } = await generar(pedido, c.motor, signal, previo, (externalId) => guardar({ externalId }), async (k, r) => {
@@ -136,7 +141,7 @@ export function crearTrabajos(ctx: Ctx) {
     }
     return {
       key, seconds, keyImagen, ...(zonas && { zonas }), ...(defectos.length && { defectos }),
-      avisos: [...avisosDe(seconds), ...(defectos.length ? [`Escena ${c.escena.numero}: mira el clip antes de publicar: ${defectos.join("; ")}. Puedes rehacer solo ese clip.`] : [])],
+      avisos: [...avisosDe(seconds), ...avisoCalidad, ...(defectos.length ? [`Escena ${c.escena.numero}: mira el clip antes de publicar: ${defectos.join("; ")}. Puedes rehacer solo ese clip.`] : [])],
     };
   }
 

@@ -1,6 +1,7 @@
 // Modelos de fal.ai como datos. Campos y precios leídos en la página de cada modelo: ver docs/fal.md.
 // Para agregar otro, copia sus campos de https://fal.ai/models/<endpoint>/llms.txt
 import type { Aspecto, Entrada, PedidoImagen, PedidoVideo } from "../../../shared/engine.ts";
+import { CALIDAD_NORMAL } from "../../../shared/schemas.ts";
 
 /** Foto que ya tiene una dirección que fal.ai puede leer. */
 export interface Foto extends Pick<Entrada, "role" | "label"> { url: string }
@@ -11,6 +12,7 @@ interface Comun {
   nombre: string;
   aspectos: readonly Aspecto[];
   maxReferencias: number;
+  /** La que se pide si nadie elige: en video, la calidad de siempre. */
   resolucion: string;
   /** USD por segundo de video o por imagen, según la resolución. */
   precio: Record<string, number>;
@@ -46,7 +48,7 @@ const HAPPYWAN: ModeloVideo = {
   fuente: "https://fal.ai/models/alibaba/happy-wan/image-to-video", leido: "2026-12-22",
   preparar({ pedido, prompt, segundos, primerCuadro, referencias }) {
     const comun = {
-      resolution: this.resolucion, duration: segundos, audio: pedido.audio,
+      resolution: resolucionDe(this, pedido), duration: segundos, audio: pedido.audio,
       // «adaptive» sigue la forma del primer cuadro.
       aspect_ratio: this.aspectos.includes(pedido.aspect) ? pedido.aspect : "adaptive",
     };
@@ -65,7 +67,7 @@ const PIXVERSE: ModeloVideo = {
   resolucion: "720p", precio: { "480p": 0.03552, "720p": 0.07104, "1080p": 0.14208, "2k": 0.2664 },
   fuente: "https://fal.ai/models/pixverse/v7/image-to-video", leido: "2026-12-22",
   preparar({ pedido, prompt, segundos, primerCuadro, referencias }) {
-    const comun = { resolution: this.resolucion, duration: segundos, generate_audio_switch: pedido.audio };
+    const comun = { resolution: resolucionDe(this, pedido), duration: segundos, generate_audio_switch: pedido.audio };
     // Con primer cuadro no recibe formato: usa el de la imagen.
     if (primerCuadro) return { endpoint: "pixverse/v7/image-to-video", entrada: { prompt, image_url: primerCuadro.url, ...comun } };
     if (referencias.length) return {
@@ -118,8 +120,11 @@ export const MODELOS: readonly Modelo[] = [HAPPYWAN, PIXVERSE, NANO_BANANA, SEED
 export const ajustarSegundos = ({ min, max }: ModeloVideo["segundos"], s: number) =>
   Math.min(max, Math.max(min, Math.ceil(Number(s.toFixed(3)))));
 
+/** Los modelos de video de fal.ai nombran sus resoluciones igual que el estudio. */
+const resolucionDe = (m: Modelo, pedido: PedidoImagen | PedidoVideo) => (pedido.kind === "video" ? pedido.calidad ?? CALIDAD_NORMAL : m.resolucion);
+
 export function costoDe(m: Modelo, pedido: PedidoImagen | PedidoVideo, ahora = Date.now()): number {
   const cantidad = m.kind === "video" && pedido.kind === "video" ? ajustarSegundos(m.segundos, pedido.seconds) : 1;
   const rebaja = m.promocion && ahora < Date.parse(m.promocion.hasta) ? m.promocion.factor : 1;
-  return Number((m.precio[m.resolucion]! * rebaja * cantidad).toFixed(4));
+  return Number((m.precio[resolucionDe(m, pedido)]! * rebaja * cantidad).toFixed(4));
 }

@@ -1,7 +1,7 @@
 // Datos del asistente: borrador guardado, validación por paso y armado del pedido. Sin React.
 import type { Catalogo, Tematica } from "../../shared/catalog.ts";
 import { z } from "zod";
-import { AssetKey, MAX_FOTOS, MAX_VIDEOS_POR_PEDIDO, type Angulo, type Brief, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
+import { AssetKey, CALIDAD_NORMAL, CALIDADES, conCalidad, MAX_FOTOS, MAX_VIDEOS_POR_PEDIDO, type Calidad, type Angulo, type Brief, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
 import { dividirTexto, palabras } from "../../server/script/reparto.ts";
 import { PALABRAS_POR_SEGUNDO, SEGUNDOS_CIERRE, SEGUNDOS_POR_ESCENA } from "../../server/script/revision.ts";
 
@@ -51,12 +51,13 @@ export interface Borrador {
   cantidades: Record<string, number>;
   /** Con qué se hacen los videos; null = el de por defecto. */
   motor: string | null;
+  calidad: Calidad;
 }
 export const VACIO: Borrador = {
   paso: "tematica", tematicas: [], referencia: null, modo: "ia", guionPropio: "",
   marca: "", queVende: "", publico: "", dolor: "", oferta: "", comoFunciona: "", beneficios: "",
   precio: "", mostrarPrecio: false, prohibido: "", indicaciones: "", pais: "LA", destino: "whatsapp", voz: "cercano",
-  fotos: [], clips: {}, angulos: [], vistos: [], consulta: null, consultaPara: "", envio: null, cantidades: {}, motor: null,
+  fotos: [], clips: {}, angulos: [], vistos: [], consulta: null, consultaPara: "", envio: null, cantidades: {}, motor: null, calidad: CALIDAD_NORMAL,
 };
 
 const CLAVE = "studio.v1.borrador";
@@ -90,7 +91,7 @@ const Guardado = z.object({
   vistos: lista(z.string().max(1000)),
   consulta: z.string().min(1).nullable().catch(null), consultaPara: texto,
   envio: z.object({ id: z.string().min(1).max(100), pedido: z.string() }).nullable().catch(null),
-  cantidades: numeros(0, MAX.porLinea), motor: z.string().min(1).nullable().catch(null),
+  cantidades: numeros(0, MAX.porLinea), motor: z.string().min(1).nullable().catch(null), calidad: z.enum(CALIDADES).catch(VACIO.calidad),
 });
 /** Un borrador dañado o de otra versión no rompe la pantalla: se pierde solo la parte que no se entiende. */
 export function combinar(previo: unknown): Borrador {
@@ -211,7 +212,8 @@ const limpiar = (a: AnguloEditable): Angulo => {
   const gancho = a.gancho.trim();
   return { nombre: a.nombre.trim() || gancho.slice(0, 60), motivacion: a.motivacion.trim(), gancho, situacion: a.situacion.trim() };
 };
-export function armarPedido(b: Borrador, cat: Catalogo): Pick<PedidoV1, "brief" | "carrito" | "motor"> {
+export type PedidoArmado = Pick<PedidoV1, "brief" | "carrito" | "motor"> & { calidad?: Calidad };
+export function armarPedido(b: Borrador, cat: Catalogo): PedidoArmado {
   const ls = lineas(b, cat).filter((l) => l.cantidad > 0);
   const carrito = elegidas(b, cat).flatMap((t): ItemCarrito[] => {
     const base = { tematica: t.id, clips: clipsDe(b, t), voz: b.voz as ItemCarrito["voz"], indicaciones: "", guionPropio: "", angulos: [], cantidad: 1,
@@ -223,8 +225,16 @@ export function armarPedido(b: Borrador, cat: Catalogo): Pick<PedidoV1, "brief" 
     return Array.from({ length: Math.ceil(angulos.length / MAX.angulosPorItem) }, (_, i) =>
       ({ ...base, angulos: angulos.slice(i * MAX.angulosPorItem, (i + 1) * MAX.angulosPorItem) }));
   });
-  return { brief: armarBrief(b), carrito, ...(b.motor && { motor: b.motor }) };
+  return { brief: armarBrief(b), carrito, ...(b.motor && { motor: b.motor }), ...conCalidad(b.calidad) };
 }
+/** Para ver el precio antes de elegir los ángulos: mientras no haya ninguno, un video por temática. */
+export const pedidoDePrueba = (b: Borrador, cat: Catalogo): PedidoArmado => {
+  const p = armarPedido(b, cat);
+  return p.carrito.length ? p : { ...p, carrito: elegidas(b, cat).map((t): ItemCarrito => ({
+    tematica: t.id, clips: clipsDe(b, t), voz: b.voz as ItemCarrito["voz"], indicaciones: "", guionPropio: "", angulos: [], cantidad: 1,
+    ...(t.grupo === "referencia" && { referencia: b.referencia!.key }),
+  })) };
+};
 
 /** El mismo pedido conserva su id aunque se recargue la página; si cambió algo, es otro pedido. */
 export function prepararEnvio(b: Borrador, cat: Catalogo): NonNullable<Borrador["envio"]> {

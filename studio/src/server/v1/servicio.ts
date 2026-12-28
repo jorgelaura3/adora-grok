@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
-import { AssetKey, MAX_VIDEOS_POR_PEDIDO, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
+import { AssetKey, conCalidad, MAX_VIDEOS_POR_PEDIDO, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
 import { ErrorDefinitivo, type Ctx } from "../contracts.ts";
 import { revisaClips } from "../review/clip.ts";
-import { TEXTO } from "../costs/prever.ts";
+import { sinGuion, TEXTO } from "../costs/prever.ts";
 import type { Previsto } from "../costs/tipos.ts";
 import { comprobarMotor, motorPorDefecto } from "../engines/registry.ts";
 import { ESTILOS } from "../montage/styles/index.ts";
@@ -22,7 +22,7 @@ export type FiltroVideos = (typeof FILTROS)[number];
 
 export interface ServicioVideos {
   crear(pedido: PedidoV1): Promise<{ lote: string; videos: Pick<VistaVideo, "id" | "estado">[] }>;
-  /** Lo que costaría ese pedido, sin crearlo. Falla por lo mismo que `crear`. */
+  /** Lo que costaría ese pedido, sin crearlo. Falla por lo mismo que `crear`, salvo por la calidad: esa trae su motivo. */
   estimarPedido(pedido: PedidoV1): Promise<EstimacionPedido>;
   ver(id: string): VistaVideo;
   deLote(lote: string): VistaVideo[];
@@ -77,18 +77,19 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
   }
 
   /** Lo que pediría un video de esa idea después de su guion. */
-  async function piezasDe({ brief, item, motor }: Pick<PedidoVideoV1, "brief" | "item" | "motor">): Promise<Previsto[]> {
+  async function piezasDe({ brief, item, motor, calidad }: Pick<PedidoVideoV1, "brief" | "item" | "motor" | "calidad">): Promise<Previsto[]> {
     const ajeno = item.referencia ? await ctx.services.referencias.paraGuion(item.referencia, brief) : undefined;
     return tabla.ensayar(() => {
       const id = randomUUID();
-      tabla.crear(id, id, { brief, motor, item, toma: 0, tomas: 1 });
+      tabla.crear(id, id, { brief, motor, item, toma: 0, tomas: 1, ...conCalidad(calidad) });
       const { tipoEscena } = { ...ctx.services.catalogo.tematica(item.tematica), ...(ajeno && { tipoEscena: ajeno.referencia.tipoEscena }) };
       encolarPiezas(tabla.get(id)!, guionSupuesto(item, tipoEscena, ajeno?.segundosPorEscena), "-");
-      return ctx.services.costos.prever(ctx.queue.group(id));
+      const previstos = ctx.services.costos.prever(ctx.queue.group(id));
+      return item.guionPropio.trim() ? previstos : sinGuion(previstos);
     });
   }
-  /** Rechaza el pedido si algo no se puede hacer o no se sabe cuánto cuesta. */
-  async function presupuestar({ brief, carrito, motor }: PedidoV1): Promise<EstimacionPedido> {
+  /** Lo que pediría entero. `calcular` falla si algo no se puede hacer o no se sabe cuánto cuesta. */
+  async function presupuestar<T>({ brief, carrito, motor }: PedidoV1, calcular: (previstos: Previsto[]) => T): Promise<T> {
     const previstos: Previsto[] = [];
     try {
       for (const item of carrito) {
@@ -98,7 +99,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
         for (const p of [{ motor, pedido: TEXTO, minimo: 1, maximo: 2 }, ...await piezasDe({ brief, item, motor })])
           previstos.push({ ...p, minimo: p.minimo * veces, maximo: p.maximo * veces });
       }
-      return { videos: separar(carrito).length, costo: ctx.services.costos.calcular(previstos) };
+      return calcular(previstos);
     } catch (e) { throw e instanceof ErrorDefinitivo ? error(400, e.message) : e; }
   }
 
@@ -144,7 +145,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
       const previo = yaCreado();
       if (previo) return previo;
       await comprobar(pedido);
-      await presupuestar(pedido);
+      await presupuestar(pedido, (previstos) => ctx.services.costos.calcular(previstos, pedido.calidad));
       // Otro envío igual pudo crearlo mientras se comprobaba.
       const simultaneo = yaCreado();
       if (simultaneo) return simultaneo;
@@ -153,7 +154,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
         if (pedidoId) tabla.anotarPedido(pedidoId, lote);
         const videos = separar(pedido.carrito).map((parte) => {
           const id = randomUUID();
-          tabla.crear(id, lote, { brief, motor, ...parte });
+          tabla.crear(id, lote, { brief, motor, ...parte, ...conCalidad(pedido.calidad) });
           ctx.services.recursos.anotar(id, "video", brief.marca);
           ctx.queue.enqueue({ type: TIPO_GUION, groupId: id, key: `${TIPO_GUION}:${id}`, payload: { videoId: id } satisfies CargaGuion });
           return { id, estado: "en_cola" as const };
@@ -163,7 +164,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
     },
     async estimarPedido(pedido) {
       await comprobar(pedido);
-      return presupuestar(pedido);
+      return presupuestar(pedido, (previstos) => ({ videos: separar(pedido.carrito).length, ...ctx.services.costos.cotizar(previstos, pedido.calidad) }));
     },
     ver: verId,
     deLote: (lote) => tabla.lote(lote).filter((v) => ctx.services.recursos.esVisible(v.id)).map((v) => ver(ctx, tabla, v)),

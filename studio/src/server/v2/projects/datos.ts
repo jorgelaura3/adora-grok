@@ -1,4 +1,5 @@
 // Paso «datos»: lo que la persona cuenta de su negocio y el video que quiere.
+import { conCalidad } from "../../../shared/schemas.ts";
 import { ErrorDefinitivo, type Ctx } from "../../contracts.ts";
 import { revisarArchivos } from "../graphics/archivos.ts";
 import { faltaReferencia, fijarReferencia, segundosDeReferencia, sigue } from "../trend/referencia.ts";
@@ -20,14 +21,18 @@ export function prepararDatos(ctx: Ctx, entrada: unknown, antes?: DatosProyecto 
       catalogo.opcion(grupo as any, id);
     }
     // Siempre con el mismo orden de campos, para reconocer un cambio que no cambia nada.
-    return DatosProyecto.parse({ ...d, duracion, duracionAutomatica: (automatica && sigue(d)) || undefined });
+    // Lo que se dibuja con código no tiene calidad que elegir.
+    const calidad = f.usaMotorVideo ? conCalidad(d.calidad).calidad : undefined;
+    return DatosProyecto.parse({ ...d, duracion, duracionAutomatica: (automatica && sigue(d)) || undefined, calidad });
   } catch (e) { throw error(400, (e as Error).message); }
 }
 
 export const pasoDatos = (ctx: Ctx): DefinicionPaso<"datos"> => ({
   id: "datos", nombre: "Datos", orden: ORDEN.datos,
-  editar(_p, antes, cambio) {
+  editar(p, antes, cambio) {
     const nuevos = prepararDatos(ctx, cambio, antes), fijos = fijarReferencia(ctx, nuevos);
+    if (nuevos.calidad && (nuevos.calidad !== antes?.calidad || nuevos.formato !== antes.formato))
+      try { ctx.services.produccion?.comprobarPrecio({ ...p, datos: nuevos }); } catch (e) { throw e instanceof ErrorDefinitivo ? error(400, e.message) : e; }
     // Mandar otra vez el mismo video no es un cambio.
     return fijos.video === antes?.video ? fijos : nuevos;
   },
