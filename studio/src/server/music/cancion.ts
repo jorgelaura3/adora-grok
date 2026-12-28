@@ -5,6 +5,8 @@ import { pesoTexto } from "../audio/texto.ts";
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx } from "../contracts.ts";
 import { ArchivoNoEncontrado } from "../storage/claves.ts";
 import type { Disponibilidad } from "./disponibilidad.ts";
+import { revisaPiezas } from "../review/clip.ts";
+import { escucharLetra } from "./escuchar.ts";
 import { estimarCanto } from "./estimar.ts";
 import { comparar, type Cantada } from "./letra.ts";
 import { clasificar } from "./motivo.ts";
@@ -79,6 +81,9 @@ export const generarCancion = (ctx: Ctx, disponibilidad: Disponibilidad) => asyn
 
   const letra = r.words?.length ? comparar(secciones, r.words, onda) : null;
   if (letra?.defecto) throw await rechazar(`no canta la letra pedida, ${letra.defecto}`);
+  // Es una transcripción, no una medida: sirve para probar con otra canción, que cuesta muy poco, pero no para quedarse sin video.
+  const oida = letra?.palabras || !revisaPiezas(ctx, p.motor) ? undefined : await escucharLetra(ctx, r.key, secciones, onda, { motor: p.motor, signal });
+  if (oida?.defecto && job.attempts < job.maxAttempts) throw await rechazar(`no canta la letra pedida, ${oida.defecto}`);
 
   const escenas = secciones.length - 1;
   const minimo = Math.max(escenas * ESCENA.min + TARJETA.min, secciones.reduce((s, x) => s + pesoTexto(x.texto), 0) / RITMO_IMPOSIBLE);
@@ -97,8 +102,9 @@ export const generarCancion = (ctx: Ctx, disponibilidad: Disponibilidad) => asyn
 
   const avisos: string[] = [];
   // Unas palabras sin tiempos creíbles pueden ser la letra copiada, no lo que se oye.
-  if (!letra?.palabras) avisos.push("Canción: no se pudo comprobar que cante la letra. Escúchala antes de publicar el video.");
-  else if (letra.similitud < 0.95) avisos.push(`Canción: se reconoce un ${Math.round(letra.similitud * 100)} % de la letra. Escúchala antes de publicar el video.`);
+  if (oida?.defecto) avisos.push(`Canción: al escucharla, ${oida.defecto}. Escúchala antes de publicar el video.`);
+  else if (!letra?.palabras && !oida) avisos.push("Canción: no se pudo comprobar que cante la letra. Escúchala antes de publicar el video.");
+  else if (letra && letra.similitud < 0.95) avisos.push(`Canción: se reconoce un ${Math.round(letra.similitud * 100)} % de la letra. Escúchala antes de publicar el video.`);
   if (!letra?.palabras) avisos.push("Canción: los tiempos de los subtítulos son aproximados. Revisa que vayan con la voz.");
 
   const { tramos, total } = repartir(palabras ?? await estimarCanto(ruta, secciones, onda, signal), secciones.length, fin);

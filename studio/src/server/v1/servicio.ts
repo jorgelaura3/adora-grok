@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
 import { AssetKey, MAX_VIDEOS_POR_PEDIDO, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
 import { ErrorDefinitivo, type Ctx } from "../contracts.ts";
+import { revisaClips } from "../review/clip.ts";
 import { TEXTO } from "../costs/prever.ts";
 import type { Previsto } from "../costs/tipos.ts";
 import { comprobarMotor, motorPorDefecto } from "../engines/registry.ts";
@@ -269,10 +270,11 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
         const de = (...tipos: string[]) => [...nuevos.values()].filter((t) => tipos.includes(t.type));
         const imagenes = de(TIPO_IMAGEN).length, clips = de(TIPO_CLIP).map((t) => t.payload as CargaClip);
         const conRevision = !!ctx.services.revisorImagen;
-        const maximo = imagenes * (conRevision ? 2 : 1) + clips.length + de("voz.escena", "voz.narracion").length;
+        const porClip = clips.some((c) => revisaClips(ctx, c.motor)) ? 2 : 1;
+        const maximo = imagenes * (conRevision ? 2 : 1) + clips.length * porClip + de("voz.escena", "voz.narracion").length;
         return {
           costo: costoDe(ctx.services.costos.prever([...nuevos.values()])),
-          minimo: maximo - clips.filter((c) => c.anteriorJobId).length, maximo, puedeCorregir: conRevision && imagenes > 0,
+          minimo: maximo - clips.filter((c) => c.anteriorJobId).length * porClip, maximo, puedeCorregir: conRevision && imagenes > 0,
           escenas: clips.map((c) => ({
             numero: c.escena.numero, imagen: nuevos.has(c.imagenJobId), voz: !!c.escena.vozJobId && nuevos.has(c.escena.vozJobId), clip: !c.anteriorJobId,
           })).sort((a, b) => a.numero - b.numero),

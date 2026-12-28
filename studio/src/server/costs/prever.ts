@@ -1,6 +1,7 @@
 // De un trabajo encolado a los pedidos que hará. Usa las mismas funciones con que cada trabajo arma los suyos.
 import { vaPorPartes, type PedidoNarracion, type PedidoVozEscena } from "../audio/voz.ts";
 import type { Ctx, Trabajo } from "../contracts.ts";
+import { revisaClips, revisaPiezas } from "../review/clip.ts";
 import { TIPO_CANCION } from "../music/module.ts";
 import { tramosPrevistos } from "../music/estimar.ts";
 import { pedidoMusica, type PedidoCancion } from "../music/pedido.ts";
@@ -62,16 +63,17 @@ export function crearPrevision(ctx: Ctx) {
         ];
       }
       case TIPO_CLIP: {
+        const revision = (minimo: number): Previsto[] => (revisaClips(ctx, motor) ? [{ motor, pedido: TEXTO, minimo, maximo: 1 }] : []);
         const c = t.payload as CargaClip, { vozJobId, segundos = 0 } = c.escena;
         const pedir = (s: number) => pedidoClip(c, "imagen.png", c.producto.fotos, s);
         // Nadie canta a la medida exacta: hasta tener la canción, cada clip puede durar un poco menos o más.
         if (vozJobId && sinCantar(ctx, vozJobId)) {
           const s = segundosDeVoz(ctx, vozJobId);
-          return [{ motor, pedido: pedir(s - HOLGURA_CANTO), minimo: 1, maximo: 0 }, { motor, pedido: pedir(s + HOLGURA_CANTO), minimo: 0, maximo: 1 }];
+          return [{ motor, pedido: pedir(s - HOLGURA_CANTO), minimo: 1, maximo: 0 }, { motor, pedido: pedir(s + HOLGURA_CANTO), minimo: 0, maximo: 1 }, ...revision(1)];
         }
         const pedido = pedir(vozJobId ? segundosDeVoz(ctx, vozJobId) : segundos);
         // Con un clip anterior quizá no haga falta otro: depende de lo que dure la voz nueva.
-        return [{ motor, pedido, minimo: c.anteriorJobId || (t.state as EstadoClip | null)?.externalId ? 0 : 1, maximo: 1 }];
+        return [{ motor, pedido, minimo: c.anteriorJobId || (t.state as EstadoClip | null)?.externalId ? 0 : 1, maximo: 1 }, ...revision(c.anteriorJobId ? 0 : 1)];
       }
       case "voz.narracion": {
         // Si el audio no se puede cortar con seguridad, cada parte se pide además por separado.
@@ -86,7 +88,10 @@ export function crearPrevision(ctx: Ctx) {
         return [{ motor, pedido: VOZ, minimo: enviado(t) ? 0 : 1, maximo: 1 + (length > 1 ? length : 0) }];
       }
       case "voz.escena": return [{ motor, pedido: VOZ, minimo: enviado(t) ? 0 : 1, maximo: 1 }];
-      case TIPO_CANCION: return [{ motor, pedido: pedidoMusica(ctx, t.payload as PedidoCancion), minimo: enviado(t) ? 0 : 1, maximo: 1 }];
+      case TIPO_CANCION: return [
+        { motor, pedido: pedidoMusica(ctx, t.payload as PedidoCancion), minimo: enviado(t) ? 0 : 1, maximo: 1 },
+        ...(revisaPiezas(ctx, motor) ? [{ motor, pedido: TEXTO, minimo: 0, maximo: 1 }] : []),
+      ];
       // Un guion con defectos se pide corregir una vez.
       case "v1.guion": return [{ motor, pedido: TEXTO, minimo: enviado(t) ? 0 : 1, maximo: 2 }];
       default: return [];

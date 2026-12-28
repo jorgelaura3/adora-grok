@@ -9,6 +9,7 @@ import { TIPO_CLIP } from "../../scenes/servicio.ts";
 import type { CargaClip, EscenaVisual } from "../../scenes/tipos.ts";
 import { cierreFiel } from "../../v1/cierre.ts";
 import { comoTematica } from "../projects/contexto.ts";
+import { revisaClips } from "../../review/clip.ts";
 import { personasDe } from "./avatar.ts";
 import type { Proyecto } from "../projects/tipos.ts";
 import { asignarLetras, CIERRE, FORMATOS_PERSONAS, hablantes, MAX_HABLA, planear, seDice, type FormatoPersonas, type PlanoPropio, type PlanVideo, type Quien } from "./plan.ts";
@@ -151,7 +152,7 @@ export function crearProductorPersonas(ctx: Ctx, variante?: VarianteFormato): Pr
       const voces = narraciones.reduce((n, { partes }, i) => n + (aparte[i] ? partes.length : 1), 0);
       const revisa = !!ctx.services.revisorImagen;
       const revisiones = revisa ? imagenes : 0;
-      const minimo = imagenes + clips + voces + revisiones;
+      const minimo = imagenes + clips + voces + revisiones + (revisaClips(ctx, p.motor) ? clips : 0);
       // Si el audio no se puede cortar con seguridad, cada parte se pide aparte además de la narración completa.
       const sueltas = narraciones.reduce((n, { partes }, i) => n + (!aparte[i] && partes.length > 1 ? partes.length : 0), 0);
       const { idioma } = catalogo.pais(p.datos.brief.pais);

@@ -1,5 +1,5 @@
 import type { Ctx, Trabajo } from "../contracts.ts";
-import type { CargaClip, CargaImagen, Escenas, EscenaVigente, EscenaVisual, EstadoImagen, PedidoEscenas, PersonaVisual } from "./tipos.ts";
+import type { CargaClip, CargaImagen, Escenas, EscenaVigente, EscenaVisual, EstadoImagen, PedidoEscenas, PersonaVisual, ResultadoClipEscena } from "./tipos.ts";
 
 export const TIPO_IMAGEN = "escena.imagen";
 export const TIPO_CLIP = "escena.clip";
@@ -150,8 +150,10 @@ export function crearEscenas(ctx: Ctx): Escenas {
         const imagenId = que === "imagen"
           ? imagenNueva(imagen, groupId, { ...clip.payload, personas: actuales }, imagen.payload.escena, [...new Set([...(imagen.payload.correcciones ?? []), ...rechazos])]) : imagen.id;
         const c = clip.payload;
+        // Con otra imagen, lo que falló en el clip anterior ya no viene al caso.
+        const correcciones = que === "clip" ? [...new Set([...(c.correcciones ?? []), ...((clip.result as ResultadoClipEscena | null)?.defectos ?? [])])] : undefined;
         const clipId = encolarTrabajo(TIPO_CLIP, groupId, {
-          ...c, personas: actuales, version: siguiente(TIPO_CLIP, groupId, c), imagenJobId: imagenId, anteriorJobId: undefined,
+          ...c, personas: actuales, version: siguiente(TIPO_CLIP, groupId, c), imagenJobId: imagenId, anteriorJobId: undefined, correcciones,
           dependsOn: c.dependsOn.map((d) => (d === c.imagenJobId ? imagenId : d)),
         });
         return { imagen: imagenId, clip: clipId };

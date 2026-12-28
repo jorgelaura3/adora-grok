@@ -79,7 +79,8 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 - **Un solo ejemplar por escena**, y nadie lo toca si está apoyado: si no, aparece duplicado.
 - **La marca, entera y de frente, o que no se vea.** Un encuadre que la corta la convierte en otra palabra («SUN»).
 - **Una descripción escrita no basta para repetir a una persona:** cada imagen inventa otra cara. En los videos rápidos, la primera imagen donde sale un personaje es ahora la referencia de las demás (L70). Falta comprobarlo con un video real.
-- **ACE-Step no siempre canta toda la letra:** en ZUMBI faltaron los dos primeros versos y dijo «Sombí» (28-12-2026, un intento). El estudio avisa de que no pudo comprobarlo: escucha la canción antes de publicar.
+- **ACE-Step no siempre canta toda la letra:** en ZUMBI faltaron los dos primeros versos y dijo «Sombí» (28-12-2026, un intento). El estudio ya la transcribe con Gemini y pide otra si falta un verso (L71); cuesta menos de 0,02 USD.
+- **Los clips se miran, pero no se rehacen solos:** la revisión avisa y la persona decide, porque un clip cuesta de 0,15 a 0,50 USD. Con Grok Bot no se miran, para no gastar cuota.
 - **La marca puede confundirse con otra palabra:** «ZUMBI» convirtió a un hombre en zombi al animar la imagen. Todos los pedidos aclaran ya que es solo un nombre (L69).
 - **Gemini puede escribir un guion entero sin tildes,** y se ve en los subtítulos. El estudio ya lo pide otra vez (L68).
 - **Pide que sobre los objetos no aparezcan letras ni dibujos nuevos.** Un clip mudo de crochet llenó el termo de símbolos falsos a mitad de la toma.

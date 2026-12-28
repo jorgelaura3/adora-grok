@@ -40,7 +40,7 @@ function productor(ctx: Ctx, formato: string, voz: string, direccion: (p: Pedido
       ...(exigeFoto && !proyecto.datos.brief.fotosProducto.length ? ["Falta al menos una foto del producto."] : []),
       ...faltanMotores(ctx, proyecto, ["image", "video", ...(hayVoz(proyecto) ? ["voice" as const] : [])]),
     ],
-    estimar: (_, guion) => estimacion(ctx, guion, { narradas: guion.escenas, filmadas: guion.escenas.length }),
+    estimar: (p, guion) => estimacion(ctx, guion, { narradas: guion.escenas, filmadas: guion.escenas.length, motor: p.motor }),
     producir(p) {
       const { brief } = hechos(ctx, p), { estiloVisual, escena } = direccion(p);
       const dependsOn = comprobarArchivos(p, { fotos: brief.fotosProducto });

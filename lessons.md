@@ -215,3 +215,9 @@ Empiezan en L36 porque se escribieron primero en otro repositorio; se conserva e
 - Root cause: every scene image was generated at the same time, with only a written description in common. Only the product had a reference image.
 - Rule: the script lists its characters once, and each scene names who is in it. The first image that shows a character is the reference for the rest, and the reviewer compares against it.
 - Enforced by: `studio/tests/t12-escenas.test.ts`, `studio/tests/t15-v1.test.ts`
+
+## L71 — Broken clips and songs reached the finished video without a warning
+- Symptom: a man turned into a zombie in one clip, and a song skipped its first two lines. The studio reported the first as fine and only said it "could not check" the second.
+- Root cause: images were reviewed, but nothing looked at the clip after it was animated. The song was only checked when the engine returned the words, and ACE-Step does not.
+- Rule: three frames of each clip are compared with its first image, and the person is told what broke. A song without words is transcribed and compared with its lyrics, and is requested again when a line is missing.
+- Enforced by: `studio/tests/t31-revisar-clips.test.ts`, `studio/tests/t21-musical.test.ts`

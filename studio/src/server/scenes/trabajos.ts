@@ -1,6 +1,7 @@
 // Lo que hace cada trabajo: generar la imagen clave (con revisión) y animarla.
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx } from "../contracts.ts";
 import type { PedidoMotor, ResultadoMotor } from "../../shared/engine.ts";
+import { revisaClips } from "../review/clip.ts";
 import { ArchivoInvalido, validarClip, validarHabla, validarImagen } from "./medios.ts";
 import { muestraProducto, pedidoClip, pedidoImagen } from "./pedidos.ts";
 import type { CargaClip, CargaImagen, EstadoClip, EstadoImagen, ResultadoClipEscena, ResultadoImagenEscena } from "./tipos.ts";
@@ -104,7 +105,7 @@ export function crearTrabajos(ctx: Ctx) {
     const segundos = vozJobId ? resultado<{ seconds?: number }>(vozJobId, "la voz").seconds : c.escena.segundos;
     if (!segundos || !(segundos > 0)) throw new ErrorDefinitivo(`La escena ${c.escena.numero} no tiene una duración válida`);
     const { externalId: previo, rechazos = [] } = (job.state as EstadoClip | null) ?? {};
-    const pedido = pedidoClip(c, keyImagen, fotosDe(c), segundos, rechazos);
+    const pedido = pedidoClip(c, keyImagen, fotosDe(c), segundos, [...(c.correcciones ?? []), ...rechazos]);
     // Un clip hablado se recorta a su voz, que ya se comprobó.
     const avisosDe = (seconds: number) => (!pedido.speech && seconds < segundos - 0.5
       ? [`Escena ${c.escena.numero}: el clip dura ${seconds.toFixed(1)} s y hacían falta ${segundos.toFixed(1)} s; el final quedará congelado`] : []);
@@ -122,7 +123,20 @@ export function crearTrabajos(ctx: Ctx) {
       if (e instanceof ArchivoInvalido) guardar({ rechazos: [...new Set([...rechazos, e.message])] });
       throw e;
     });
-    return { key, seconds, keyImagen, avisos: avisosDe(seconds) };
+    let defectos: string[] = [];
+    if (revisaClips(ctx, c.motor)) {
+      progress(0.95, "Revisando clip");
+      // El clip ya está hecho y pagado: si la revisión no sale, se entrega igual.
+      defectos = await ctx.services.revisorClip!({ key, imagen: keyImagen, seconds, escena: c.escena, producto: c.producto, motor: c.motor, signal }).catch((e) => {
+        signal.throwIfAborted();
+        console.warn(`No se pudo revisar el clip de la escena ${c.escena.numero}: ${mensaje(e)}`);
+        return [];
+      });
+    }
+    return {
+      key, seconds, keyImagen, ...(defectos.length && { defectos }),
+      avisos: [...avisosDe(seconds), ...(defectos.length ? [`Escena ${c.escena.numero}: mira el clip antes de publicar: ${defectos.join("; ")}. Puedes rehacer solo ese clip.`] : [])],
+    };
   }
 
   return { imagen, clip };
