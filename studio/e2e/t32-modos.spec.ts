@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -10,6 +10,8 @@ let servidor: ChildProcess, url = "", datos = "";
 test.describe.configure({ mode: "serial" });
 // El servidor de las demás pruebas no tiene contraseña: este sí, con sus propios datos y en un puerto libre.
 test.beforeAll(async () => {
+  // Publicada hace días: es cuando el navegador guardaría la página por su cuenta.
+  utimesSync("dist/index.html", new Date("2026-01-01"), new Date("2026-01-01"));
   datos = mkdtempSync(join(tmpdir(), "t32-e2e-"));
   servidor = spawn("node_modules/.bin/tsx", ["src/server/main.ts"], {
     env: { PATH: process.env.PATH, HOME: datos, PORT: "0", DATA_DIR: datos, MOTOR: "mock", VIDEO_SALIDA: "180x320", ESTUDIO_CLAVE: CLAVE, ESTUDIO_CLAVE_INVITADO: INVITADO }, stdio: ["ignore", "pipe", "inherit"],

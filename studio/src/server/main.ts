@@ -10,6 +10,8 @@ if (existsSync(envFile)) process.loadEnvFile(envFile);
 const studio = await crearApp();
 const dist = join(import.meta.dirname, "../../dist");
 if (existsSync(dist)) {
+  // Sin esto el navegador guarda la página: tras salir seguiría abierta, y tras publicar se vería la versión anterior.
+  studio.app.use("/*", async (c, next) => { await next(); if (c.res.headers.get("content-type")?.startsWith("text/html")) c.header("Cache-Control", "no-store"); });
   studio.app.use("/*", serveStatic({ root: dist }));
   studio.app.get("/*", (c, next) => (c.req.path.startsWith("/api/") ? next() : serveStatic({ root: dist, path: "index.html" })(c, next)));
 }
