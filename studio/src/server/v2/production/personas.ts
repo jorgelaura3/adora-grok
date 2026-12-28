@@ -164,7 +164,7 @@ export function crearProductorPersonas(ctx: Ctx, variante?: VarianteFormato): Pr
           ...(h && { speech: { text: h.tramos.map((t) => t.texto.trim()).join(" "), language: idioma, speaker: h.quien } }),
         };
       });
-      return { imagenes, clips, voces, revisiones, detalleClips, minimo, maximo: minimo + sueltas + (revisa ? 2 * imagenes * (ctx.services.maxCorreccionesImagen ?? 0) : 0) };
+      return { imagenes, clips, voces, revisiones, detalleClips, locucion: narraciones.flatMap((n) => n.partes.map((x) => x.texto)).join("\n\n"), minimo, maximo: minimo + sueltas + (revisa ? 2 * imagenes * (ctx.services.maxCorreccionesImagen ?? 0) : 0) };
     },
     producir(p) {
       const { proyecto: { id: groupId, datos, motor }, prefijo, guion } = p;

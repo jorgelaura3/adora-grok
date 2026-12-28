@@ -1,7 +1,7 @@
 // De la cuenta de cada formato a pedidos con precio.
 import type { Entrada } from "../../../shared/engine.ts";
 import { conCalidad, type Calidad, type Guion } from "../../../shared/schemas.ts";
-import { revisiones, TEXTO, VOZ } from "../../costs/prever.ts";
+import { revisiones, TEXTO, vozDe } from "../../costs/prever.ts";
 import type { Previsto } from "../../costs/tipos.ts";
 import { segundosDeClip } from "../../scenes/pedidos.ts";
 import { palabras } from "../../script/reparto.ts";
@@ -38,12 +38,13 @@ export function previstosDe(e: Estimacion, guion: Guion, { maxCorrecciones, moto
   });
   const deClips = revisaClips ? e.clips : 0, textos = e.minimo - e.imagenes - e.clips - e.voces - e.revisiones - deClips;
   // `maximo` suma una imagen y una revisión por corrección, y las partes de una narración que no se pudo cortar.
-  const correcciones = e.revisiones * maxCorrecciones;
+  const correcciones = e.revisiones * maxCorrecciones, sueltas = e.maximo - e.minimo - 2 * correcciones;
+  const voz = (pedidos: number) => vozDe((e.locucion ?? "").slice(0, Math.ceil((e.locucion?.length ?? 0) / Math.max(1, pedidos))));
   return [
     { motor, pedido: { kind: "image", prompt: "-", aspect: e.detalleClips?.[0]?.aspect ?? "9:16", inputs }, minimo: e.imagenes, maximo: e.imagenes + correcciones },
     { motor, pedido: TEXTO, minimo: textos, maximo: textos },
     ...revisiones(motor, e.revisiones + deClips, e.revisiones + deClips + correcciones),
-    { motor, pedido: VOZ, minimo: e.voces, maximo: e.voces + e.maximo - e.minimo - 2 * correcciones },
+    { motor, pedido: voz(e.voces), minimo: e.voces, maximo: e.voces }, { motor, pedido: voz(sueltas), minimo: 0, maximo: sueltas },
     ...minimo.map((c) => clip(c, { minimo: 1, maximo: 0 })), ...maximo.map((c) => clip(c, { minimo: 0, maximo: 1 })),
   ];
 }

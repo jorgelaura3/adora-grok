@@ -96,7 +96,7 @@ export function crearTarea(m: Modelo, pedido: PedidoMotor, adjuntos: Adjunto[]):
       guia.push(`${nombre} ${(inputs[campo] ??= []).push(a.url)} es ${describir(a)}`);
     }
     return {
-      taskType: "textInference", ...comun, outputFormat: "JSON", settings: { maxTokens: 16_384, thinkingLevel: "low" },
+      taskType: "textInference", ...comun, outputFormat: "JSON", settings: { maxTokens: 32_768, thinkingLevel: "low" },
       ...(adjuntos.length && { inputs }),
       // Obligatorio con salida JSON. Sin `strict: false` Runware exige el modo estricto, que no admite nuestros esquemas y devuelve un JSON roto.
       jsonSchema: { name: "respuesta", strict: false, schema: pedido.jsonSchema },
@@ -147,13 +147,17 @@ export function crearTarea(m: Modelo, pedido: PedidoMotor, adjuntos: Adjunto[]):
 
 /** Lo que ocupa un guion típico: el texto que se pide no dice cuánto se responderá. Los reales costaron entre 0,04 y 0,05 USD con Gemini 3.5 Flash, que cobra también lo que piensa. */
 const TOKENS_TEXTO = { entrada: 3000, salida: 5000 };
+/** Un guion largo escribe más: cada escena ocupa unos 250 tokens, y las primeras ya están contadas. */
+const TOKENS_ESCENA = 250, ESCENAS_CONTADAS = 8;
 /** Mirar una imagen o un clip y decir si sirve: unos 0,026 USD medidos en videos reales. */
 const SALIDA_REVISION = 2500;
 /** Una narración típica, para cuando se pregunta el precio sin tener aún el texto. */
 const CARACTERES_VOZ = 300;
+const salidaDe = (p: PedidoMotor) => (p.kind === "text" && p.corta ? SALIDA_REVISION
+  : TOKENS_TEXTO.salida + TOKENS_ESCENA * Math.max(0, ((p.kind === "text" && p.escenas) || 0) - ESCENAS_CONTADAS));
 export function costoDe(m: Modelo, pedido: PedidoMotor): number {
   comprobar(m, pedido);
-  const usd = m.kind === "text" ? Math.max(TOKENS_TEXTO.entrada, pedido.prompt.length / 3) * m.usdEntrada + (pedido.kind === "text" && pedido.corta ? SALIDA_REVISION : TOKENS_TEXTO.salida) * m.usdSalida
+  const usd = m.kind === "text" ? Math.max(TOKENS_TEXTO.entrada, pedido.prompt.length / 3) * m.usdEntrada + salidaDe(pedido) * m.usdSalida
     : m.kind === "image" ? m.usd
     : m.kind === "voice" ? (pedido.prompt.length > 1 ? pedido.prompt.length : CARACTERES_VOZ) * m.usdCaracter
     : ajustarSegundos((pedido as PedidoVideo).seconds, m.segundos) * (m.kind === "video" ? calidadDe(m, pedido as PedidoVideo).usdSegundo : m.usdSegundo);

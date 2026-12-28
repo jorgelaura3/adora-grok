@@ -3,10 +3,12 @@ import type { Catalogo, Formato } from "../../shared/catalog.ts";
 import type { Cotizacion } from "../../server/costs/tipos.ts";
 import { Desglose, PrecioTotal, SelectorCalidad } from "../engines/Calidad.tsx";
 import { useCosto } from "../engines/costo.ts";
-import { LIMITE, MAX, type Errores } from "../v1/borrador.ts";
+import { errorDeSegundos, LIMITE, MAX, type Errores } from "../v1/borrador.ts";
 import { Campo } from "../v1/campos.tsx";
+import { CampoSegundos, OpcionPropia } from "../v1/Duracion.tsx";
+import { medidas } from "../../server/v2/projects/medidas.ts";
 import { Fotos, Video } from "./Archivos.tsx";
-import { duracionesDe, esTendencia, maxFotos, minFotos, opcionesDe, paraPrecio, type Ficha } from "./ficha.ts";
+import { duracionesDe, escritosDe, esTendencia, maxFotos, minFotos, opcionesDe, paraPrecio, type Ficha } from "./ficha.ts";
 import { Tendencia } from "./Tendencia.tsx";
 
 export const GRUPO: Record<Formato["opciones"][number], [nombre: string, vacio: string]> = {
@@ -25,12 +27,12 @@ export function FormFicha({ x, f, cat, errores, cambiar, alSubir, proyecto, moto
     ({ id, max: LIMITE[id], valor: x[id] as string, error: errores[id], alCambiar: (v: string) => cambiar({ [id]: v }) });
   const [extras, setExtras] = useState(!!(x.comoFunciona || x.beneficios || x.prohibido || x.indicaciones));
   const moneda = cat.paises.find((p) => p.id === x.pais)?.moneda ?? "$";
-  const comoOriginal = esTendencia(f), base = duracionesDe(f, x.duracion);
+  const comoOriginal = esTendencia(f), base = duracionesDe(f), propia = escritosDe(x, f);
   const largos: [string, number | null][] = comoOriginal ? [["Como el original", null], ...base] : base;
   const duracion = largos.some(([, s]) => s === x.duracion) ? x.duracion : comoOriginal ? null : base[1]![1];
   // «Voz del clip» es lo mismo que no elegir.
   const listas = f.opciones.map((g) => [g, opcionesDe(cat, g).filter((o) => o.id !== "original")] as const);
-  const precio = useCosto<Cotizacion>("/costos/proyectos", paraPrecio(x, f, motor));
+  const precio = useCosto<Cotizacion>("/costos/proyectos", propia !== undefined && errorDeSegundos(propia) ? null : paraPrecio(x, f, motor));
   return (
     <>
       <div className="v1-dos">
@@ -77,11 +79,16 @@ export function FormFicha({ x, f, cat, errores, cambiar, alSubir, proyecto, moto
         <div className="v1-opciones">
           {largos.map(([nombre, s]) => (
             <label key={nombre} className="panel v1-opcion">
-              <input type="radio" name="duracion" checked={duracion === s} onChange={() => cambiar({ duracion: s })} />
+              <input type="radio" name="duracion" checked={propia === undefined && duracion === s} onChange={() => cambiar({ duracion: s, personalizada: undefined })} />
               <span>{nombre}{s !== null && <small className="muted">unos {s} s</small>}</span>
             </label>
           ))}
+          <OpcionPropia nombre="duracion" elegida={propia !== undefined} elegir={() => cambiar({ personalizada: `${duracion ?? base[1]![1]}` })} />
         </div>
+        {propia !== undefined && (
+          <CampoSegundos id="segundos" valor={propia} error={errores.segundos} alCambiar={(personalizada) => cambiar({ personalizada })}
+            escenas={(s) => (comoOriginal ? "Las escenas siguen a las del original." : `Saldrán ${medidas(f, s).clips} escenas y la tarjeta final.`)} />
+        )}
       </fieldset>
       {listas.length > 0 && (
         <div className="v1-dos">

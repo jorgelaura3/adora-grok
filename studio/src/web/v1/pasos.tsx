@@ -5,7 +5,8 @@ import type { EstimacionPedido } from "../../server/v1/tipos.ts";
 import type { Catalogo, Tematica } from "../../shared/catalog.ts";
 import { Desglose, PrecioTotal, SelectorCalidad } from "../engines/Calidad.tsx";
 import { useCosto } from "../engines/costo.ts";
-import { deReferencia, disponibles, duraciones, clipsDe, elegidas, LIMITE, lineas, MAX, medirGuion, pedidoDePrueba, segundos } from "./borrador.ts";
+import { deReferencia, disponibles, duraciones, clipsDe, elegidas, escritos, LIMITE, lineas, MAX, medirGuion, pedidoDePrueba, segundos, segundosDe, validar } from "./borrador.ts";
+import { CampoSegundos, OpcionPropia } from "./Duracion.tsx";
 import { Campo, Hilo, LeyendaHilo, MensajeError, type PropsPaso } from "./campos.tsx";
 import { useMuestras } from "../voz/Muestra.tsx";
 
@@ -26,7 +27,7 @@ export function PasoTematica({ b, cambiar, errores, cat }: ConCatalogo) {
     cambiar((a) => ({ tematicas: a.tematicas.includes(id) ? a.tematicas.filter((x) => x !== id) : [...a.tematicas, id] }));
   return (
     <>
-      <p className="muted">Puedes marcar varias: cada una da un video distinto del mismo negocio.</p>
+      <p className="muted">Puedes marcar varias: cada una da un video distinto del mismo negocio. La duración de cada tarjeta es una sugerencia: después puedes elegir otra, de 10 segundos a 3 minutos.</p>
       <div className="row v1-filtros" role="group" aria-label="Filtrar por tipo">
         <button type="button" aria-pressed={!grupo} onClick={() => setGrupo(null)}>Todas</button>
         {[...new Set(todas.map((t) => t.grupo))].map((g) => (
@@ -46,7 +47,7 @@ export function PasoTematica({ b, cambiar, errores, cat }: ConCatalogo) {
               <span className="v1-texto">{t.resumen}</span>
               <span className="muted v1-texto">Va bien para: {t.idealPara.toLowerCase()}</span>
               <span className="v1-datos">
-                {t.duracionIdeal && <span>{t.duracionIdeal[0]} a {t.duracionIdeal[1]} s</span>}
+                {t.duracionIdeal && <span>Sugerido: {t.duracionIdeal[0]} a {t.duracionIdeal[1]} s</span>}
                 <span>{QUIEN[t.voz]}</span>
               </span>
             </label>
@@ -175,7 +176,7 @@ export function PasoNegocio({ b, cambiar, errores, cat, subidas, subir }: ConCat
 }
 export interface Subida { id: string; nombre: string; error?: string }
 
-export function PasoVoz({ b, cambiar, cat }: ConCatalogo) {
+export function PasoVoz({ b, cambiar, errores, cat }: ConCatalogo) {
   const m = medirGuion(b.guionPropio);
   const muestras = useMuestras({ motor: b.motor, pais: b.pais }), tipos = new Set(elegidas(b, cat).map((t) => t.tipoEscena));
   return (
@@ -190,12 +191,19 @@ export function PasoVoz({ b, cambiar, cat }: ConCatalogo) {
             <div className="v1-opciones">
               {duraciones(t).map((o) => (
                 <label key={o.clips} className="panel v1-opcion">
-                  <input type="radio" name={`clips-${t.id}`} checked={clipsDe(b, t) === o.clips}
-                    onChange={() => cambiar((a) => ({ clips: { ...a.clips, [t.id]: o.clips } }))} />
+                  <input type="radio" name={`clips-${t.id}`} checked={escritos(b, t) === undefined && clipsDe(b, t) === o.clips}
+                    onChange={() => cambiar((a) => ({ clips: { ...a.clips, [t.id]: o.clips }, segundos: Object.fromEntries(Object.entries(a.segundos).filter(([id]) => id !== t.id)) }))} />
                   <span>{o.nombre}<small className="muted">unos {segundos(o.clips)} s, {o.clips} escenas</small></span>
                 </label>
               ))}
+              <OpcionPropia nombre={`clips-${t.id}`} tipo={t.tipoEscena} elegida={escritos(b, t) !== undefined}
+                elegir={() => cambiar((a) => ({ segundos: { ...a.segundos, [t.id]: `${segundosDe(a, t)}` } }))} />
             </div>
+            {escritos(b, t) !== undefined && (
+              <CampoSegundos id={`segundos-${t.id}`} tipo={t.tipoEscena} valor={escritos(b, t)!} error={errores[`segundos-${t.id}`]}
+                alCambiar={(v) => cambiar((a) => ({ segundos: { ...a.segundos, [t.id]: v } }))}
+                escenas={() => `Saldrán ${clipsDe(b, t)} escenas y la tarjeta final.`} />
+            )}
           </fieldset>
         )))}
       <fieldset className="v1-grupo">
@@ -225,7 +233,7 @@ export function PasoVoz({ b, cambiar, cat }: ConCatalogo) {
 
 function CalidadYPrecio({ b, cambiar, cat }: Omit<ConCatalogo, "errores">) {
   const pedido = pedidoDePrueba(b, cat), sinAngulos = !lineas(b, cat).some((l) => l.cantidad);
-  const { datos, error, calculando } = useCosto<EstimacionPedido>("/costos/videos", pedido);
+  const { datos, error, calculando } = useCosto<EstimacionPedido>("/costos/videos", Object.keys(validar("voz", b, cat)).length ? null : pedido);
   return (
     <>
       <SelectorCalidad valor={b.calidad} alCambiar={(calidad) => cambiar({ calidad })} cotizacion={datos} />

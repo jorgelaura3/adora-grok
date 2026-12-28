@@ -25,7 +25,7 @@ export const RECORRIDOS: Recorrido[] = [
     { titulo: "Sigue cuando estés listo", texto: "Después te preguntamos por tu negocio. Con cinco respuestas cortas basta.", sobre: [".v1-pie .primary"] },
   ] },
   { id: "pasos", en: /^\/v2$/, paradas: [
-    { titulo: "Elige quién cuenta tu anuncio", texto: "Cada tarjeta es un formato, con lo que dura y lo que necesitas tener a mano, como fotos del producto.", sobre: [".v2-formatos .vid-tarjeta"] },
+    { titulo: "Elige quién cuenta tu anuncio", texto: "Cada tarjeta es un formato, con la duración que le sugerimos y lo que necesitas tener a mano, como fotos del producto.", sobre: [".v2-formatos .vid-tarjeta"] },
     { titulo: "Tú apruebas cada parte", texto: "Verás la estrategia, los ángulos, el guion y las personas antes de producir. Si algo no te convence, lo cambias ahí mismo.", sobre: [".v2-formatos"] },
   ] },
   { id: "detalle", en: /^\/videos\/[^/]+$/, paradas: [

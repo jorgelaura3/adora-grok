@@ -51,6 +51,7 @@ export function Inicio() {
       <p className="muted">Avanzas por partes: estrategia, ángulos, guion, personas y producción. En cada una apruebas o pides cambios antes de seguir.</p>
       <Proyectos nombre={(id) => cat?.formatos.find((f) => f.id === id)?.nombre ?? id} />
       <h2>Empieza un video: elige el formato</h2>
+      <p className="muted">La duración de cada formato es una sugerencia: después puedes elegir otra, de 10 segundos a 3 minutos.</p>
       {aMedias && <p className="panel">Dejaste un video a medio llenar. <Link to={`/v2/nuevo?formato=${aMedias.id}`}>Seguir con «{aMedias.nombre}»</Link></p>}
       {error && <div role="alert"><p className="error">No se pudieron cargar los formatos. {error}</p><button type="button" onClick={reintentar}>Intentar otra vez</button></div>}
       {!formatos && !error && <p role="status">Cargando formatos…</p>}
@@ -64,7 +65,7 @@ export function Inicio() {
                 <li key={f.id} className="panel vid-tarjeta">
                   <h4><Link to={`/v2/nuevo?formato=${f.id}`} aria-describedby={`f-${f.id}`}>{f.nombre}</Link></h4>
                   <p id={`f-${f.id}`}>{f.resumen}</p>
-                  <p className="muted v1-datos"><span>{f.duracion[0]} a {f.duracion[1]} s</span>{conGente && <span>{quien(f)}</span>}{pide(f) && <span>{pide(f)}</span>}</p>
+                  <p className="muted v1-datos"><span>Sugerido: {f.duracion[0]} a {f.duracion[1]} s</span>{conGente && <span>{quien(f)}</span>}{pide(f) && <span>{pide(f)}</span>}</p>
                 </li>
               ))}
             </ul>

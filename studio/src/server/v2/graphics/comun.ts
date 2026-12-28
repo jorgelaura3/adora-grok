@@ -127,10 +127,10 @@ export const hayVoz = (proyecto: Proyecto) => (proyecto.leer("guiones")?.guiones
 
 /** `filmadas`: escenas con imagen y clip del motor. `textos` no tiene casilla propia: solo se suma a los totales. */
 export function estimacion(ctx: Ctx, guion: Guion, { narradas, filmadas = 0, textos = 0, motor }: { narradas: EscenaGuion[]; filmadas?: number; textos?: number; motor?: string }): Estimacion {
-  const partes = partesDe(guion, narradas).length, voces = partes ? 1 : 0, revisiones = ctx.services.revisorImagen ? filmadas : 0;
+  const locucion = partesDe(guion, narradas).map((x) => x.texto).join("\n\n"), partes = partesDe(guion, narradas).length, voces = partes ? 1 : 0, revisiones = ctx.services.revisorImagen ? filmadas : 0;
   const minimo = textos + voces + filmadas * 2 + revisiones + (revisaClips(ctx, motor) ? filmadas : 0);
   // Cada corrección es otra imagen y otra revisión. Si la narración no se puede cortar, cada parte se pide además por separado.
-  return { imagenes: filmadas, clips: filmadas, voces, revisiones, minimo, maximo: minimo + (partes > 1 ? partes : 0) + 2 * revisiones * (ctx.services.maxCorreccionesImagen ?? 0) };
+  return { imagenes: filmadas, clips: filmadas, voces, revisiones, locucion, minimo, maximo: minimo + (partes > 1 ? partes : 0) + 2 * revisiones * (ctx.services.maxCorreccionesImagen ?? 0) };
 }
 
 /** Encola el video terminado. Con las mismas piezas y textos devuelve el que ya existe. */

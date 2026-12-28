@@ -15,6 +15,11 @@ export const conCalidad = (c?: Calidad): { calidad?: Calidad } => (c && c !== CA
 export const OBJETIVOS = ["gancho", "problema", "producto", "resultado", "oferta"] as const;
 export const TIPOS_ESCENA = ["narrador", "dialogo", "cancion", "mudo"] as const;
 
+/** Segundos que puede durar un video si la persona escribe la duración. */
+export const DURACION = { min: 10, max: 180 } as const;
+/** Escenas que se piden como mucho. Al escribir o ajustar un guion pueden salir algunas más. */
+export const MAX_CLIPS = 35, MAX_ESCENAS = 50;
+
 /** Fotos del producto que se pueden subir. La primera es la que sale en el cierre. */
 export const MAX_FOTOS = 10;
 
@@ -79,7 +84,7 @@ export const Guion = z.object({
   titulo: z.string().min(1),
   angulo: z.string().default(""),
   personajes: z.array(Personaje).optional(),
-  escenas: z.array(Escena).min(1).max(15),
+  escenas: z.array(Escena).min(1).max(MAX_ESCENAS),
   cierre: Cierre,
   copy: CopyAnuncio,
 });
@@ -93,15 +98,20 @@ export const Angulo = z.object({
 });
 export type Angulo = z.infer<typeof Angulo>;
 
+/** Alcanza para 3 minutos hablados y cabe en un solo pedido de voz o de canción. */
+export const MAX_GUION_PROPIO = 3000;
+
 export const ItemCarrito = z.object({
   tematica: z.string().min(1),
   cantidad: z.number().int().min(1).max(10).default(1),
   /** Si hay ángulos, cada uno es un video y reemplaza a `cantidad`. */
   angulos: z.array(Angulo).max(10).default([]),
-  clips: z.number().int().min(3).max(15).default(6),
+  clips: z.number().int().min(3).max(MAX_CLIPS).default(6),
+  /** Duración escrita por la persona: de ella salen las escenas, en lugar de `clips`. */
+  segundos: z.number().int().min(DURACION.min).max(DURACION.max).optional(),
   voz: z.enum(VOCES).default("cercano"),
   indicaciones: z.string().max(1500).default(""),
-  guionPropio: z.string().max(2500).default(""),
+  guionPropio: z.string().max(MAX_GUION_PROPIO).default(""),
   /** Clave del análisis del anuncio, solo para `clonar`. */
   referencia: z.string().optional(),
   /** Id de `GET /api/estilos`; sin él, el de siempre. */

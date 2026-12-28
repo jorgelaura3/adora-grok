@@ -1,8 +1,9 @@
 import { z } from "zod";
 import type { Entrada } from "../../shared/engine.ts";
 import { Tematica } from "../../shared/catalog.ts";
-import { Guion, OBJETIVOS, type Angulo, type Brief, type Escena } from "../../shared/schemas.ts";
+import { Guion, MAX_ESCENAS, OBJETIVOS, type Angulo, type Brief, type Escena } from "../../shared/schemas.ts";
 import { ErrorDefinitivo, type Ctx, type OpcionesMotor } from "../contracts.ts";
+import { avisosDeDuracion } from "./duracion.ts";
 import { avisosDeEntrevista, ENTREVISTA, momentosDeEntrevista, reglasDeEntrevista } from "./entrevista.ts";
 import { limpiarVoz } from "./limpieza.ts";
 import { pedirJson } from "./pedir.ts";
@@ -24,6 +25,8 @@ export interface PedidoGuion extends Ampliacion<Guion> {
   /** Análisis de un anuncio ajeno, para `clonar`. */
   referencia?: unknown;
   segundosPorEscena?: number;
+  /** Lo que debe durar el video, si lo escribió la persona: un guion corto también se corrige. */
+  duracion?: number;
   /** Lo que el guion copia de la referencia. Se pide corregir todo; si queda algo de `graves`, el guion no se entrega. */
   comparar?(g: Guion): { graves: string[]; dudas: string[] };
 }
@@ -55,9 +58,12 @@ const BaseIA = z.object({
 });
 /** Un ángulo incompleto se descarta sin invalidar a los demás. */
 const AnguloIA = z.object({ nombre: Texto, motivacion: Texto, gancho: Texto, situacion: Texto });
-const GuionIA = (n: number) => BaseIA.extend({ escenas: z.array(VisualIA.extend({ voz: Lleno })).length(n), cierre: TarjetaIA.extend({ voz: Lleno }) });
+/** Con muchas escenas la IA pierde la cuenta por una o dos, y el guion sirve igual. */
+const deTantas = <T extends z.ZodType>(e: T, n: number) =>
+  (n > 15 ? z.array(e).min(n - 2).max(n + 2).meta({ minItems: n, maxItems: n }) : z.array(e).length(n));
+const GuionIA = (n: number) => BaseIA.extend({ escenas: deTantas(VisualIA.extend({ voz: Lleno }), n), cierre: TarjetaIA.extend({ voz: Lleno }) });
 const PropioIA = (n: number) => BaseIA.extend({ escenas: z.array(VisualIA).length(n), cierre: TarjetaIA });
-const AjusteIA = BaseIA.extend({ escenas: z.array(VisualIA.extend({ voz: Texto })).min(1).max(15), cierre: TarjetaIA.extend({ voz: Texto }) });
+const AjusteIA = BaseIA.extend({ escenas: z.array(VisualIA.extend({ voz: Texto })).min(1).max(MAX_ESCENAS), cierre: TarjetaIA.extend({ voz: Texto }) });
 
 const clave = (t: string) => plano(t).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const fotos = (b: Brief): Entrada[] => b.fotosProducto.map((key) => ({ role: "product", key }));
@@ -106,6 +112,9 @@ const MIN_ANGULOS = 3;
 const DeReferencia = Tematica.pick({ estructura: true, tipoEscena: true, estiloVisual: true }).partial();
 const segunReferencia = (t: Tematica, referencia: unknown): Tematica => ({ ...t, ...DeReferencia.safeParse(referencia).data });
 
+/** Un texto largo se reparte en escenas algo más largas. */
+export const segundosDePropio = (clips: number) => (clips > 15 ? 5 : SEGUNDOS_POR_ESCENA);
+
 export function crearServicioGuion(ctx: Ctx): ServicioGuion {
   const contexto = (brief: Brief): Contexto => {
     const { catalogo } = ctx.services;
@@ -148,17 +157,17 @@ export function crearServicioGuion(ctx: Ctx): ServicioGuion {
       return buenos;
     },
 
-    async escribirGuion({ brief, tematica, clips, angulo, indicaciones, referencia, segundosPorEscena = SEGUNDOS_POR_ESCENA, extra, revisar: propios, comparar }, opts) {
+    async escribirGuion({ brief, tematica, clips, angulo, indicaciones, referencia, segundosPorEscena = SEGUNDOS_POR_ESCENA, duracion, extra, revisar: propios, comparar }, opts) {
       const t = segunReferencia(tematicaDe(tematica), referencia);
       const revision = { segundosPorEscena, fuentes: [indicaciones ?? ""] };
       const entrevista = t.id === ENTREVISTA && !referencia;
       const { llamado } = contexto(brief);
-      const revisar = (g: Guion) => [...sinVoz(g), ...(comparar?.(g).dudas ?? []), ...avisosDeGuion(g, brief, revision), ...(entrevista ? avisosDeEntrevista(g) : []), ...(propios?.(g) ?? [])];
+      const revisar = (g: Guion) => [...sinVoz(g), ...(comparar?.(g).dudas ?? []), ...avisosDeGuion(g, brief, revision), ...(duracion ? avisosDeDuracion(g, duracion) : []), ...(entrevista ? avisosDeEntrevista(g) : []), ...(propios?.(g) ?? [])];
       const ia = await pedirJson(ctx, {
         ...opts,
         schema: GuionIA(clips),
         prompt: promptGuion(contexto(brief), {
-          tematica: t, momentos: (entrevista ? momentosDeEntrevista : repartirMomentos)(t.estructura, clips), segundos: segundosPorEscena, angulo, indicaciones, referencia,
+          tematica: t, momentos: (entrevista ? momentosDeEntrevista : repartirMomentos)(t.estructura, clips), segundos: segundosPorEscena, duracion, angulo, indicaciones, referencia,
           extra: [entrevista && reglasDeEntrevista(clips), extra].filter(Boolean).join("\n\n"),
         }),
         inputs: fotos(brief),
@@ -201,7 +210,7 @@ export function crearServicioGuion(ctx: Ctx): ServicioGuion {
       const conVoz = (ia: z.output<ReturnType<typeof PropioIA>>) => armar({
         ...ia, escenas: ia.escenas.map((e, i) => ({ ...e, voz: voces[i]! })), cierre: { ...ia.cierre, voz: "" },
       }, t.tipoEscena, contexto(brief).llamado, false);
-      const revision = { fuentes: [texto], orden: false };
+      const revision = { fuentes: [texto], orden: false, segundosPorEscena: segundosDePropio(clips) };
       const ia = await pedirJson(ctx, {
         ...opts,
         schema: PropioIA(voces.length),

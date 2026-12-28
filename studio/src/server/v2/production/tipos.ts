@@ -53,6 +53,8 @@ export interface Estimacion {
   maximo: number;
   /** Cómo será cada clip, para calcular su precio y saber si el motor lo admite. Sin esto se deduce del guion. No sale en la respuesta. */
   detalleClips?: Pick<PedidoVideo, "aspect" | "seconds" | "audio" | "speech">[];
+  /** Todo lo que se graba con las voces del catálogo, para calcular su precio. No sale en la respuesta. */
+  locucion?: string;
 }
 
 export interface ProductorFormato {
@@ -117,7 +119,7 @@ export interface VistaVideoProyecto {
 export interface VistaProduccion { videos: VistaVideoProyecto[]; avisos: string[] }
 export interface EstimacionProyecto {
   /** null si el formato no la calcula. */
-  videos: { guionId: string; titulo: string; estimacion: Omit<Estimacion, "detalleClips"> | null }[];
+  videos: { guionId: string; titulo: string; estimacion: Omit<Estimacion, "detalleClips" | "locucion"> | null }[];
   minimo: number; maximo: number;
   /** Los mismos pedidos por motor, con el dinero de los que cobran. */
   costo: Costo;

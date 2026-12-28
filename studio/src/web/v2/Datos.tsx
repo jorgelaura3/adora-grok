@@ -10,7 +10,7 @@ import { VideoSeguido } from "./Tendencia.tsx";
 export function PasoDatos(c: PropsPaso<"datos">) {
   const { paso, cat, bor } = c, datos = paso.datos!;
   const f = cat.formatos.find((x) => x.id === datos.formato)!;
-  const borrador = bor.de<Ficha>("ficha"), guardada = aFicha(datos), x = borrador ?? guardada;
+  const borrador = bor.de<Ficha>("ficha"), guardada = aFicha(datos, f), x = borrador ?? guardada;
   const revision = useRevision(x, f, cat);
   if (!c.editable) return <><Resumen x={guardada} c={c} /><Pie c={c} /></>;
 

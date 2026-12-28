@@ -10,6 +10,7 @@ import { opcionesDeTrabajo } from "../script/pedir.ts";
 import { palabras, repartirMomentos } from "../script/reparto.ts";
 import { avisosDeGuion, PALABRAS_POR_SEGUNDO } from "../script/revision.ts";
 import { cierreFiel, fuentesDe } from "./cierre.ts";
+import { medidaDe } from "./supuesto.ts";
 import type { Tabla } from "./tabla.ts";
 import {
   TIPO_GUION, TIPO_MONTAJE, TIPO_VOZ, type CargaGuion, type CargaMontaje, type CargaVoz, type FilaVideo, type PedidoVideoV1, type ResultadoMontaje,
@@ -180,8 +181,9 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla): { encolarPiezas: Enco
     const escenaDe = (clip: string) => (ctx.queue.get(clip)!.payload as CargaClip).escena;
     const antes = new Map((previo.payload as CargaMontaje).escenas.map((e) => [e.numero, escenaDe(e.clip)]));
     const cambiadas = usados.filter((e) => !mismoContenido(antes.get(e.numero)!, escenaDe(e.clip))).map((e) => e.numero);
+    const { segundosPorEscena } = medidaDe(pedido.item, ctx.services.catalogo.tematica(pedido.item.tematica).tipoEscena);
     const suyo = (a: string) => cambiadas.some((n) => a.startsWith(`Escena ${n}: `) || a.startsWith(`Imagen ${n}: `));
-    return [...avisos.filter((a) => !suyo(a)), ...avisosDeGuion(guion!, pedido.brief, { fuentes: fuentesDe(pedido) }).filter(suyo)];
+    return [...avisos.filter((a) => !suyo(a)), ...avisosDeGuion(guion!, pedido.brief, { fuentes: fuentesDe(pedido), segundosPorEscena }).filter(suyo)];
   }
 
   ctx.queue.register(TIPO_GUION, async ({ videoId }: CargaGuion, trabajo) => {
@@ -191,7 +193,7 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla): { encolarPiezas: Enco
     const ajeno = item.referencia ? await ctx.services.referencias.paraGuion(item.referencia, brief,
       [...Object.values(item.angulos[0] ?? {}), item.indicaciones, item.guionPropio]) : undefined;
     const opts = { ...opcionesDeTrabajo(trabajo), motor };
-    const comun = { tematica: item.tematica, clips: item.clips };
+    const comun = { tematica: item.tematica, ...medidaDe(item, tematica.tipoEscena) };
     // Antes de gastar en el guion: otro video pudo descubrir que el motor no canta.
     if (tematica.tipoEscena === "cancion") ctx.services.canciones.comprobar(motor);
     // Si el servidor se cerró con el guion ya guardado, no se pide otro.
@@ -201,7 +203,7 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla): { encolarPiezas: Enco
           ...comun, texto: item.guionPropio, brief: { ...brief, indicaciones: indicacionesPropio(v.pedido) }, referencia: ajeno?.referencia,
         }, opts)
         : await ctx.services.guion.escribirGuion({
-          ...comun, brief, angulo: item.angulos[0], indicaciones: indicaciones(v.pedido) || undefined, ...ajeno,
+          ...comun, duracion: item.segundos, brief, angulo: item.angulos[0], indicaciones: indicaciones(v.pedido) || undefined, ...ajeno,
         }, opts);
     trabajo.signal.throwIfAborted();
     const guion = { ...escrito.guion, cierre: cierreFiel(ctx, v.pedido, escrito.guion.cierre) };

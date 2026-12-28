@@ -9,8 +9,8 @@ export type { PedidoCancion, Seccion } from "./pedido.ts";
 export const TIPO_CANCION = "cancion.generar";
 
 export interface ServicioCanciones {
-  /** Lanza ErrorDefinitivo, con un mensaje para la persona, si el motor no puede cantar. No gasta nada. */
-  comprobar(motor?: string): void;
+  /** Lanza ErrorDefinitivo, con un mensaje para la persona, si el motor no puede cantar, o no tanto. No gasta nada. */
+  comprobar(motor?: string, segundos?: number): void;
   /** Olvida que el motor respondió que no podía, para volver a probarlo. */
   permitir(motor?: string): void;
   /** Una sola canción para todo el video. La misma `clave` devuelve el mismo trabajo. Resultado: `ResultadoCancion`. */
@@ -26,7 +26,7 @@ export default {
     const disponibilidad = crearDisponibilidad(ctx);
     ctx.queue.register(TIPO_CANCION, generarCancion(ctx, disponibilidad));
     ctx.services.canciones = {
-      comprobar(motor) { disponibilidad.comprobar(motor); },
+      comprobar(motor, segundos) { disponibilidad.comprobar(motor, segundos); },
       permitir(motor) {
         // El que canta puede no ser el elegido. Si no hay quien cante, lo dirá el propio trabajo.
         try { disponibilidad.olvidar(ctx.engines.resolve("music", motor).id); } catch { /* nada que olvidar */ }

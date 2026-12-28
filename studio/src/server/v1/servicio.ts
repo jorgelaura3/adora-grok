@@ -3,7 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { AssetKey, conCalidad, MAX_VIDEOS_POR_PEDIDO, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
 import { ErrorDefinitivo, type Ctx } from "../contracts.ts";
 import { revisaClips } from "../review/clip.ts";
-import { sinGuion, TEXTO } from "../costs/prever.ts";
+import { sinGuion, textoDe } from "../costs/prever.ts";
 import type { Previsto } from "../costs/tipos.ts";
 import { comprobarMotor, motorPorDefecto } from "../engines/registry.ts";
 import { ESTILOS } from "../montage/styles/index.ts";
@@ -11,7 +11,10 @@ import type { Tabla } from "./tabla.ts";
 import { TIPO_CLIP, TIPO_IMAGEN } from "../scenes/servicio.ts";
 import type { CargaClip } from "../scenes/tipos.ts";
 import { conTiempos } from "../script/revision.ts";
-import { guionSupuesto } from "./supuesto.ts";
+import { guionSupuesto, medidaDe, supuestoDe } from "./supuesto.ts";
+import type { Tematica } from "../../shared/catalog.ts";
+import { fueraDeRango, rangoDe, segundosHablados } from "../script/duracion.ts";
+import { segundosDe } from "../music/pedido.ts";
 import { TIPO_GUION, type CargaGuion, type Estimacion, type EstimacionPedido, type FilaVideo, type PedidoVideoV1, type VistaVideo } from "./tipos.ts";
 import { dicho, encolarMontaje, seDice, type EncolarPiezas } from "./trabajos.ts";
 import { TIPO_CANCION } from "../music/module.ts";
@@ -55,6 +58,23 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
   async function existe(key: string | undefined) {
     return AssetKey.safeParse(key).success && !!(await ctx.storage.head(key!));
   }
+  /** Lo que se cantará, aproximado mientras no haya guion. */
+  const segundosCantados = (item: ItemCarrito) => {
+    const { escenas, cierre } = supuestoDe(item, "cancion");
+    return segundosDe([...escenas, cierre].map(({ voz }, i) => ({ id: String(i), texto: voz })));
+  };
+  /** Antes de gastar: la duración escrita y el largo del texto propio tienen que caber en lo que sale en un video. */
+  function comprobarDuracion(item: ItemCarrito, { nombre, tipoEscena, grupo }: Tematica) {
+    const { min, max } = rangoDe(tipoEscena);
+    if (item.guionPropio.trim()) {
+      if (item.segundos) throw error(400, "Con tu propio texto la duración sale de lo que escribiste: no se puede elegir otra.");
+      const s = segundosHablados(item.guionPropio, tipoEscena);
+      if (s > max) throw error(400, `En «${nombre}» tu texto dura unos ${s} segundos y un video llega a ${max}. Acórtalo.`);
+    }
+    if (!item.segundos) return;
+    if (grupo === "referencia") throw error(400, `«${nombre}» dura lo que pide el anuncio que subiste: no se puede elegir otra duración.`);
+    if (fueraDeRango(item.segundos, tipoEscena)) throw error(400, `«${nombre}» puede durar entre ${min} y ${max} segundos${tipoEscena === "cancion" ? ", porque una canción más corta no se puede crear" : ""}.`);
+  }
   /** Lo que se puede saber antes de gastar. */
   async function comprobar({ brief, carrito, motor }: PedidoV1) {
     const total = separar(carrito).length;
@@ -64,9 +84,10 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
       let tematica;
       try { tematica = ctx.services.catalogo.tematica(item.tematica); } catch (e) { throw error(400, (e as Error).message); }
       if (item.estilo !== undefined && !Object.hasOwn(ESTILOS, item.estilo)) throw error(400, `No existe el estilo «${item.estilo}».`);
+      comprobarDuracion(item, tematica);
       if (tematica.tipoEscena === "cancion") {
         cantadas.add(item.tematica);
-        try { ctx.services.canciones.comprobar(motor); } catch (e) { throw error(400, `«${tematica.nombre}» necesita una canción. ${(e as Error).message}`); }
+        try { ctx.services.canciones.comprobar(motor, segundosCantados(item)); } catch (e) { throw error(400, `«${tematica.nombre}» necesita una canción. ${(e as Error).message}`); }
       }
       if (tematica.grupo === "referencia" && !item.referencia) throw error(400, "Primero sube el anuncio que quieres usar de referencia.");
       if (item.referencia && !(await existe(item.referencia))) throw error(400, "No se encontró el análisis del anuncio de referencia.");
@@ -83,11 +104,12 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
       const id = randomUUID();
       tabla.crear(id, id, { brief, motor, item, toma: 0, tomas: 1, ...conCalidad(calidad) });
       const { tipoEscena } = { ...ctx.services.catalogo.tematica(item.tematica), ...(ajeno && { tipoEscena: ajeno.referencia.tipoEscena }) };
-      encolarPiezas(tabla.get(id)!, guionSupuesto(item, tipoEscena, ajeno?.segundosPorEscena), "-");
+      encolarPiezas(tabla.get(id)!, ajeno ? guionSupuesto(item, tipoEscena, ajeno.segundosPorEscena) : supuestoDe(item, tipoEscena), "-");
       const previstos = ctx.services.costos.prever(ctx.queue.group(id));
       return item.guionPropio.trim() ? previstos : sinGuion(previstos);
     });
   }
+  const escribir = (item: ItemCarrito) => textoDe(medidaDe(item, ctx.services.catalogo.tematica(item.tematica).tipoEscena).clips);
   /** Lo que pediría entero. `calcular` falla si algo no se puede hacer o no se sabe cuánto cuesta. */
   async function presupuestar<T>({ brief, carrito, motor }: PedidoV1, calcular: (previstos: Previsto[]) => T): Promise<T> {
     const previstos: Previsto[] = [];
@@ -96,7 +118,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
         // Las copias y los ángulos cambian lo que se dice, no cuánto se pide.
         const veces = item.angulos.length || item.cantidad;
         // Un guion con defectos se pide corregir una vez.
-        for (const p of [{ motor, pedido: TEXTO, minimo: 1, maximo: 2 }, ...await piezasDe({ brief, item, motor })])
+        for (const p of [{ motor, pedido: escribir(item), minimo: 1, maximo: 2 }, ...await piezasDe({ brief, item, motor })])
           previstos.push({ ...p, minimo: p.minimo * veces, maximo: p.maximo * veces });
       }
       return calcular(previstos);
@@ -288,7 +310,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
       const { estado } = estadoDe(v, actuales(ctx, id));
       if (v.guion || !guion || (estado !== "fallido" && estado !== "cancelado")) return servicio.estimar(id, (videos) => videos.reintentar(id));
       // Sin guion todavía no hay piezas encoladas: se suponen, como al crear.
-      const costo = costoDe([...ctx.services.costos.prever([guion]).map((p) => ({ ...p, motor: v.pedido.motor })), ...await piezasDe(v.pedido)]);
+      const costo = costoDe([...ctx.services.costos.prever([guion]).map((p) => ({ ...p, motor: v.pedido.motor, pedido: escribir(v.pedido.item) })), ...await piezasDe(v.pedido)]);
       const sumar = (k: "minimo" | "maximo") => costo.motores.reduce((n, m) => n + m.pedidos[k], 0);
       return { costo, minimo: sumar("minimo"), maximo: sumar("maximo"), puedeCorregir: !!ctx.services.revisorImagen, escenas: [] };
     },

@@ -6,7 +6,7 @@ import { palabras } from "./reparto.ts";
 export const PALABRAS_POR_SEGUNDO = 2.4;
 /** Cantando se dicen menos palabras: las vocales se alargan. */
 export const PALABRAS_CANTADAS_POR_SEGUNDO = 1.8;
-const ritmoDe = (tipo?: Escena["tipo"]) => (tipo === "cancion" ? PALABRAS_CANTADAS_POR_SEGUNDO : PALABRAS_POR_SEGUNDO);
+export const ritmoDe = (tipo?: Escena["tipo"]) => (tipo === "cancion" ? PALABRAS_CANTADAS_POR_SEGUNDO : PALABRAS_POR_SEGUNDO);
 export const SEGUNDOS_POR_ESCENA = 4;
 export const SEGUNDOS_CIERRE = 5;
 const MINIMO_ESCENA = 3;

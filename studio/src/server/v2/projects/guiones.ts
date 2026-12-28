@@ -3,11 +3,13 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { Guion } from "../../../shared/schemas.ts";
 import type { Ctx } from "../../contracts.ts";
+import { avisosDeDuracion } from "../../script/duracion.ts";
 import { avisosDeGuion, conTiempos } from "../../script/revision.ts";
 import type { Parecido } from "../../clone/copias.ts";
 import { guiaDeReferencia } from "../trend/referencia.ts";
-import { agregado, comoTematica, conHechos, crearRevisor, medidas, seccionEstrategia, supuestosEnGuion } from "./contexto.ts";
+import { agregado, comoTematica, conHechos, crearRevisor, seccionEstrategia, supuestosEnGuion } from "./contexto.ts";
 import { error } from "./errores.ts";
+import { fueraDeLoSugerido, medidas } from "./medidas.ts";
 import { ORDEN, type AnguloProyecto, type DefinicionPaso, type GuionesProyecto, type GuionProyecto, type Proyecto, type VistaProyecto } from "./tipos.ts";
 
 const TIPO = "proyecto.guion", TIPO_AJUSTE = "proyecto.ajuste";
@@ -33,6 +35,7 @@ function preparar(ctx: Ctx, p: Proyecto) {
   const guia = guiaDeReferencia(ctx, p.datos, brief);
   const tematica = guia?.tematica ?? comoTematica(catalogo, p.datos);
   const { clips, segundosPorEscena } = guia ?? medidas(formato, p.datos.duracion);
+  const duracion = fueraDeLoSugerido(formato, p.datos.duracion) ? p.datos.duracion : undefined;
   const propuestos = p.leer("angulos")?.propuestos ?? [], elegidos = p.leer("angulos")?.elegidos ?? [];
   const extra = seccionEstrategia(estrategia);
   const supuestos = (g: Guion, fuentes: string[]) => supuestosEnGuion(g, crearRevisor(estrategia, p.datos.brief, fuentes));
@@ -50,14 +53,14 @@ function preparar(ctx: Ctx, p: Proyecto) {
     return guia?.comparar(g, [nombre, motivacion, gancho, situacion, ...delAngulo, ...escrito.map((t) => (notas.includes(t) ? sinCitas(t) : t))]) ?? { graves: [], dudas: [] };
   };
   return {
-    guia, copias, brief, tematica, clips, segundosPorEscena, extra, supuestos, propios,
+    guia, copias, brief, tematica, clips, segundosPorEscena, duracion, extra, supuestos, propios,
     angulos: elegidos.map((id) => propuestos.find((a) => a.id === id)!),
     /** Con una sola persona, la IA a veces le cambia el nombre entre escenas. */
     unaVoz(g: Guion): Guion {
       const quien = g.escenas.find((e) => e.voz)?.hablante;
       return normalizar(formato.personas === 1 && quien ? { ...g, escenas: g.escenas.map((e) => ({ ...e, hablante: quien })) } : g);
     },
-    avisos: ({ guion: g, ...p }: GuionProyecto, fuentes: string[]) => [...parecidos(copias(p)(g)), ...avisosDeGuion(g, brief, { segundosPorEscena, fuentes }), ...propios(fuentes)(g), ...supuestos(g, fuentes).dudosos],
+    avisos: ({ guion: g, ...p }: GuionProyecto, fuentes: string[]) => [...parecidos(copias(p)(g)), ...avisosDeGuion(g, brief, { segundosPorEscena, fuentes }), ...(duracion ? avisosDeDuracion(g, duracion) : []), ...propios(fuentes)(g), ...supuestos(g, fuentes).dudosos],
     huella: (a: AnguloProyecto) => resumir(brief, tematica, clips, segundosPorEscena, extra, a, ...(guia ? [guia.clave] : [])),
   };
 }
@@ -103,7 +106,7 @@ export function pasoGuiones(ctx: Ctx): DefinicionPaso<"guiones"> {
     if (!a) throw error(409, "Ese ángulo ya no está elegido.");
     const { nombre, motivacion, gancho, situacion, escrito } = a;
     const r = await servicio.escribirGuion({
-      brief: c.brief, tematica: c.tematica, clips: c.clips, segundosPorEscena: c.segundosPorEscena, extra: c.extra,
+      brief: c.brief, tematica: c.tematica, clips: c.clips, segundosPorEscena: c.segundosPorEscena, duracion: c.duracion, extra: c.extra,
       angulo: { nombre, motivacion, gancho, situacion },
       // El ángulo es una idea de la IA; de él solo son datos los trozos que escribió la persona.
       indicaciones: escrito.length ? `Datos que el vendedor escribió en el ángulo: ${escrito.join("; ")}` : undefined,
