@@ -24,13 +24,13 @@ export function Nuevo() {
 /** Valida una ficha y lleva el foco a lo primero que falte. */
 export function useRevision(x: Ficha, f: Formato, cat: Catalogo) {
   const [intentado, setIntentado] = useState(0);
-  const [subiendo, setSubiendo] = useState({ fotos: 0, video: 0 });
+  const [subiendo, setSubiendo] = useState({ fotos: 0, video: 0, cierre: 0 });
   const formulario = useRef<HTMLFormElement>(null);
   useEffect(() => { if (intentado) formulario.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus(); }, [intentado]);
-  const errores = revisarFicha(x, f, cat, subiendo.fotos + subiendo.video);
+  const errores = revisarFicha(x, f, cat, subiendo.fotos + subiendo.video + subiendo.cierre);
   return {
     formulario, errores: intentado ? errores : {},
-    alSubir: (que: "fotos" | "video", n: number) => setSubiendo((s) => ({ ...s, [que]: n })),
+    alSubir: (que: "fotos" | "video" | "cierre", n: number) => setSubiendo((s) => ({ ...s, [que]: n })),
     /** false si falta algo; en ese caso lo muestra. */
     bien() { if (!Object.keys(errores).length) return true; setIntentado((n) => n + 1); return false; },
   };

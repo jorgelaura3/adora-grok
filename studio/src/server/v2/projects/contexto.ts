@@ -129,7 +129,7 @@ const ES_COMPRADOR = /^(?:(?:el|la|los|las|tus?|sus?|un|una) )?(?:client|comprad
  * `dichos`: notas y textos de la persona, en orden.
  */
 export function crearRevisor(e: Estrategia, brief: Brief, dichos: string[] = []) {
-  const { prohibido: _p, fotosProducto: _f, ...ficha } = conHechos(brief, e);
+  const { prohibido: _p, fotosProducto: _f, cierre: _c, ...ficha } = conHechos(brief, e);
   const conocido = Object.values(ficha).flat().join("\n");
   const publico = clavesDe(brief.publico).palabras;
   const correcciones = e.supuestos.flatMap((s) => (s.estado === "corregido" ? [s.correccion!] : []));

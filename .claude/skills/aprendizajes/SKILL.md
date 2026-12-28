@@ -152,6 +152,13 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 - Un clip en el que alguien habla se pide en segundos enteros: una palabra de más en cada una de 35 escenas suma medio minuto.
 - Una narración de 36 partes se corta por sus pausas si las de entre partes son claramente más largas que las de dentro (en simulación, 0,9 s sirve y 0,7 s no). Si no, se pide de nuevo por partes. Con la voz real de 3 minutos falta comprobarlo.
 
+## Llamada a la acción a medida (28-12-2026)
+- **Pedido de la persona dueña:** «absolutamente customizada», con texto o con imagen. Sin nada escrito, el cierre es el de siempre.
+- La IA solo decide el diseño (fondo, formas y dónde va cada cosa, en porcentajes); el código escribe los textos, los separa y corrige el contraste. Así nunca salen letras inventadas ni cortadas.
+- El contraste se mide sobre el fondo ya dibujado, no sobre el color que dice el diseño: con una foto detrás el color declarado no sirve.
+- El diseño se pide una vez por pedido o proyecto. Si no sale, el video lleva el cierre de siempre y lo avisa.
+- Cambiar el cierre de un video hecho no rehace clips: en «Mis videos» desde su tarjeta; en Paso a paso, desde Datos, aprobando otra vez los pasos siguientes.
+
 ## Cómo probar
 - Un simulador más permisivo que el servicio real esconde fallos. Cuando el servicio rechace algo, haz que `studio/tests/runware-falso.ts` lo rechace el mismo día (L58, L59, L62).
 - Un motor nuevo se prueba también por la puerta de entrada: presupuestar y crear un video de cada temática, no solo pedidos sueltos (L63).

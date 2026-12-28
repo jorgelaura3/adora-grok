@@ -125,6 +125,15 @@ for (const [pantalla, width, colorScheme] of [["escritorio", 1280, "light"], ["m
       const id = page.url().split("/v2/")[1]!.split(/[/?#]/)[0]!;
       const datos = async () => ((await (await page.request.get(`/api/proyectos/${id}`)).json()) as any).pasos[0].datos;
       expect((await datos()).duracion).toBe(95);
+      // Al volver a los datos sigue ahí; cambiarla por una sugerida aguanta una recarga.
+      await page.getByRole("button", { name: /^Datos/ }).click();
+      await page.getByRole("button", { name: "Hacer cambios" }).click();
+      await expect(campo).toHaveValue("95");
+      await grupo.getByRole("radio", { name: "Corto" }).check();
+      await expect(campo).toHaveCount(0);
+      await page.reload();
+      await page.getByRole("button", { name: /^Datos/ }).click();
+      await expect(grupo.getByRole("radio", { name: "Corto" })).toBeChecked();
     });
   });
 }

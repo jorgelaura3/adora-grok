@@ -4,8 +4,9 @@ import { api, ApiError } from "../api.ts";
 import { nombreCalidad } from "../engines/Calidad.tsx";
 import { UsoMotores } from "../engines/Costo.tsx";
 import { useAccion, useSeguir } from "../v1/seguir.ts";
-import { anguloDe, Avance, Avisos, enlaceDescarga, terminado, useTemas, type Video } from "../v1/video.tsx";
+import { anguloDe, Avance, Avisos, enlaceDescarga, nombrarTema, terminado, useCatalogo, type Video } from "../v1/video.tsx";
 import { fecha } from "./Biblioteca.tsx";
+import { Cierre } from "./Cierre.tsx";
 import { Escena } from "./Escena.tsx";
 import { explicar, useEstimacion } from "./estimar.ts";
 import { Confirmar, Copiable } from "./partes.tsx";
@@ -16,7 +17,7 @@ type Pregunta = { que: "borrar" | "reintentar" } | { que: "imagen" | "clip"; num
 export function Detalle() {
   const { id = "" } = useParams();
   const navegar = useNavigate();
-  const tema = useTemas();
+  const cat = useCatalogo(), tema = nombrarTema(cat);
   const { datos: v, aviso, noExiste, poner, recargar } = useSeguir(id, (signal) => api<Video>(`/videos/${id}`, { signal }), (x) => !terminado(x));
   const accion = useAccion();
   const [pregunta, setPregunta] = useState<Pregunta>();
@@ -114,13 +115,8 @@ export function Detalle() {
                         alRehacer={(que) => { accion.olvidar(); setPregunta({ que, numero: e.numero }); }} />
                     );
                   })}
-                  <li className="panel vid-cierre" aria-labelledby="cierre">
-                    <h3 id="cierre">Tarjeta final</h3>
-                    <dl className="vid-guion">
-                      <div><dt>Se dice</dt><dd>{guion.cierre.voz.trim() || "Sin palabras"}</dd></div>
-                      <div><dt>Se lee</dt><dd>{[guion.cierre.titular, guion.cierre.oferta, guion.cierre.detalle, guion.cierre.llamado].filter(Boolean).map((t) => <span key={t}>{t}</span>)}</dd></div>
-                    </dl>
-                  </li>
+                  <Cierre cierre={guion.cierre} brief={brief} sugerido={cat?.destinos.find((d) => d.id === brief.destino)?.descripcion ?? guion.cierre.llamado} ruta={`/videos/${id}/cierre`} cantado={v.cantado}
+                    editable={editable} ocupado={accion.activa} error={errorDe("cierre")} alCambiar={(cambio) => enviar("cierre", "/cierre", cambio, "PATCH")} alDesactualizado={recargar} />
                 </ol>
               </section>
             </>

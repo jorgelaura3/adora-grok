@@ -52,7 +52,17 @@ export function medirTexto(t: string, tam: number, peso: Peso): number {
 /** Espacio entre palabras, en proporción al tamaño. */
 export const ESPACIO = 0.3;
 
-export interface Caja { ancho: number; alto: number; max: number; min: number; peso: Peso; interlinea?: number }
+export const MONEDA = /^[¿¡(“"]*(S\/\.?|[A-Z]{0,3}\$|Bs\.?|Q|Gs\.?|€|£|₡|₲|USD|MXN|COP|PEN|CLP|ARS|BOB|PYG|CRC|GTQ|EUR)$/;
+/** Con `monedas`, «S/ 99» es una sola palabra: no se parte entre dos líneas. */
+export function enPalabras(t: string, monedas = false): string[] {
+  const r: string[] = [];
+  for (const p of limpiar(t).split(" ").filter(Boolean)) {
+    if (monedas && r.length && MONEDA.test(r.at(-1)!) && /^\d/.test(p)) r.push(`${r.pop()} ${p}`); else r.push(p);
+  }
+  return r;
+}
+
+export interface Caja { ancho: number; alto: number; max: number; min: number; peso: Peso; interlinea?: number; /** Ver `enPalabras`. */ monedas?: boolean }
 export interface TextoAjustado { lineas: string[]; tam: number; paso: number; alto: number; ancho: number }
 
 function repartir(palabras: string[], tam: number, c: Caja, partir: boolean): string[] | null {
@@ -78,7 +88,7 @@ function repartir(palabras: string[], tam: number, c: Caja, partir: boolean): st
 
 /** El mayor tamaño con el que el texto cabe en la caja; si ni el mínimo alcanza, lo corta con «…». */
 export function ajustar(t: string, c: Caja): TextoAjustado {
-  const palabras = limpiar(t).split(" ").filter(Boolean);
+  const palabras = enPalabras(t, c.monedas);
   const inter = c.interlinea ?? 1.18;
   const hacer = (lineas: string[], tam: number): TextoAjustado => ({
     lineas, tam, paso: tam * inter, alto: lineas.length * tam * inter,

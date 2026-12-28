@@ -26,6 +26,19 @@ export const MAX_FOTOS = 10;
 /** Clave de un archivo guardado, p. ej. "9f…c2.png". */
 export const AssetKey = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/);
 
+export const USOS_IMAGEN = ["tal_cual", "referencia"] as const;
+/** Cómo quiere la persona su llamada a la acción. Lo vacío queda como siempre. */
+export const CierreMedida = z.object({
+  /** Lo que se dice y se lee en el botón; vacío = lo que corresponde al `destino`. */
+  boton: z.string().trim().max(60).default(""),
+  /** El diseño, en palabras. Lo que va entre comillas se puede escribir tal cual en la pantalla. */
+  instrucciones: z.string().trim().max(1500).default(""),
+  imagen: AssetKey.optional(),
+  /** `tal_cual`: la imagen es la pantalla final. `referencia`: se copia su diseño, no sus textos. */
+  usoImagen: z.enum(USOS_IMAGEN).default("referencia"),
+});
+export type CierreMedida = z.infer<typeof CierreMedida>;
+
 export const Brief = z.object({
   marca: z.string().trim().min(1).max(100),
   queVende: z.string().trim().min(1).max(500),
@@ -41,6 +54,7 @@ export const Brief = z.object({
   prohibido: z.string().trim().max(800).default(""),
   indicaciones: z.string().trim().max(1500).default(""),
   fotosProducto: z.array(AssetKey).max(MAX_FOTOS).default([]),
+  cierre: CierreMedida.optional(),
 });
 export type Brief = z.infer<typeof Brief>;
 

@@ -4,7 +4,7 @@ import { Desglose, nombreCalidad, SelectorCalidad } from "../engines/Calidad.tsx
 import { CostoEstimado } from "../engines/Costo.tsx";
 import { useCosto } from "../engines/costo.ts";
 import { SelectorMotor } from "../engines/SelectorMotor.tsx";
-import { armarPedido, clipsDe, elegidas, lineas, MAX, segundosDe, totalVideos, validar, type Paso } from "./borrador.ts";
+import { armarPedido, clipsDe, elegidas, lineas, MAX, resumirCierre, segundosDe, totalVideos, validar, type Paso } from "./borrador.ts";
 import { MensajeError, type PropsPaso } from "./campos.tsx";
 
 export const cuenta = (n: number) => `${n} ${n === 1 ? "video" : "videos"}`;
@@ -18,6 +18,7 @@ export function PasoResumen({ b, cambiar, errores, cat, ir }: PropsPaso & { cat:
     ["Marca", b.marca], ["Vendes", b.queVende], ["Público", b.publico], ["Oferta", b.oferta],
     ["Precio", b.precio && `${b.precio}${b.mostrarPrecio ? ", se muestra en el video" : ", no se muestra"}`],
     ["País", cat.paises.find((p) => p.id === b.pais)?.nombre ?? ""], ["Lleva a", cat.destinos.find((d) => d.id === b.destino)?.nombre ?? ""],
+    ["Cierre", resumirCierre(b.cierre)],
     ["Voz", cat.voces.find((v) => v.id === b.voz)?.nombre ?? ""], ["Guion", b.modo === "propio" ? "Tu texto" : "Lo escribe la IA"],
   ];
   return (

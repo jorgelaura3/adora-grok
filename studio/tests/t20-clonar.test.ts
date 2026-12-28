@@ -524,7 +524,7 @@ describe("producción", () => {
 it("el asistente pide con la referencia y olvida la temática si no la hay", () => {
   const cat = cargarCatalogo();
   const b: Borrador = {
-    ...VACIO, ...brief, beneficios: "", tematicas: ["clonar", "crochet"], referencia: { id: "r", key: "a.json", nombre: "Demostración", clips: 7, segundos: 33 },
+    ...VACIO, ...brief, cierre: VACIO.cierre, beneficios: "", tematicas: ["clonar", "crochet"], referencia: { id: "r", key: "a.json", nombre: "Demostración", clips: 7, segundos: 33 },
     angulos: [{ id: "a", elegido: true, nombre: "A", gancho: "G", motivacion: "", situacion: "" }],
   };
   const { carrito } = PedidoV1.parse(armarPedido(combinar(JSON.parse(JSON.stringify(b))), cat));

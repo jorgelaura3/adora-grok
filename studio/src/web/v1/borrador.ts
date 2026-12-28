@@ -1,7 +1,7 @@
 // Datos del asistente: borrador guardado, validación por paso y armado del pedido. Sin React.
 import type { Catalogo, Tematica } from "../../shared/catalog.ts";
 import { z } from "zod";
-import { AssetKey, CALIDAD_NORMAL, CALIDADES, conCalidad, MAX_CLIPS, MAX_FOTOS, MAX_GUION_PROPIO, MAX_VIDEOS_POR_PEDIDO, type Calidad, type Angulo, type Brief, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
+import { AssetKey, CALIDAD_NORMAL, CALIDADES, conCalidad, MAX_CLIPS, MAX_FOTOS, MAX_GUION_PROPIO, MAX_VIDEOS_POR_PEDIDO, USOS_IMAGEN, type Calidad, type Angulo, type Brief, type CierreMedida, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
 import { escenasPara, medidaPropia, rangoDe, fueraDeRango, segundosHablados } from "../../server/script/duracion.ts";
 import { dividirTexto, palabras } from "../../server/script/reparto.ts";
 import { SEGUNDOS_CIERRE, SEGUNDOS_POR_ESCENA } from "../../server/script/revision.ts";
@@ -14,9 +14,25 @@ export type Paso = (typeof PASOS)[number]["id"];
 
 export const LIMITE = {
   marca: 100, queVende: 500, publico: 200, dolor: 800, oferta: 300, comoFunciona: 1200,
-  precio: 100, prohibido: 800, indicaciones: 1500, guionPropio: MAX_GUION_PROPIO, beneficio: 120,
+  precio: 100, prohibido: 800, indicaciones: 1500, guionPropio: MAX_GUION_PROPIO, beneficio: 120, boton: 60, instrucciones: 1500,
 } as const;
 export const MAX = { fotos: MAX_FOTOS, beneficios: 6, porLinea: 10, angulosPorItem: 10, items: 20, videos: MAX_VIDEOS_POR_PEDIDO, vistos: 40 } as const;
+
+/** La llamada a la acción mientras se escribe. */
+export interface CierreEditable { boton: string; instrucciones: string; imagen: { key: string; nombre: string } | null; usoImagen: CierreMedida["usoImagen"] }
+const SIN_CIERRE: CierreEditable = { boton: "", instrucciones: "", imagen: null, usoImagen: "referencia" };
+export const aCierreEditable = (c?: CierreMedida): CierreEditable =>
+  (c ? { boton: c.boton, instrucciones: c.instrucciones, usoImagen: c.usoImagen, imagen: c.imagen ? { key: c.imagen, nombre: "de la llamada a la acción" } : null } : SIN_CIERRE);
+/** Lo que se envía; nada si queda como siempre. */
+export function cierreDe({ imagen, usoImagen, ...c }: CierreEditable): CierreMedida | undefined {
+  const boton = c.boton.trim(), instrucciones = c.instrucciones.trim();
+  return boton || instrucciones || imagen ? { boton, instrucciones, ...(imagen && { imagen: imagen.key }), usoImagen: imagen ? usoImagen : "referencia" } : undefined;
+}
+/** En una línea, para los resúmenes. */
+export function resumirCierre({ boton, instrucciones, imagen, usoImagen }: CierreEditable): string {
+  const talCual = imagen && usoImagen === "tal_cual";
+  return [boton.trim() && `Botón «${boton.trim()}»`, imagen && (talCual ? "tu imagen tal cual" : "con el diseño de tu imagen"), !talCual && instrucciones.trim()].filter(Boolean).join(". ");
+}
 
 export interface AnguloEditable extends Angulo {
   id: string; elegido: boolean;
@@ -37,6 +53,7 @@ export interface Borrador {
   precio: string; mostrarPrecio: boolean; prohibido: string; indicaciones: string;
   pais: string; destino: string; voz: string;
   fotos: { key: string; nombre: string }[];
+  cierre: CierreEditable;
   /** Escenas elegidas por temática; si falta, se usa la duración intermedia. */
   clips: Record<string, number>;
   /** Segundos escritos por la persona, por temática. Si hay, mandan sobre `clips`. */
@@ -60,7 +77,7 @@ export const VACIO: Borrador = {
   paso: "tematica", tematicas: [], referencia: null, modo: "ia", guionPropio: "",
   marca: "", queVende: "", publico: "", dolor: "", oferta: "", comoFunciona: "", beneficios: "",
   precio: "", mostrarPrecio: false, prohibido: "", indicaciones: "", pais: "LA", destino: "whatsapp", voz: "cercano",
-  fotos: [], clips: {}, segundos: {}, angulos: [], vistos: [], consulta: null, consultaPara: "", envio: null, cantidades: {}, motor: null, calidad: CALIDAD_NORMAL,
+  fotos: [], cierre: SIN_CIERRE, clips: {}, segundos: {}, angulos: [], vistos: [], consulta: null, consultaPara: "", envio: null, cantidades: {}, motor: null, calidad: CALIDAD_NORMAL,
 };
 
 const CLAVE = "studio.v1.borrador";
@@ -86,6 +103,9 @@ const Guardado = z.object({
   precio: texto, mostrarPrecio: z.boolean().catch(false), prohibido: texto, indicaciones: texto,
   pais: z.string().catch(VACIO.pais), destino: z.string().catch(VACIO.destino), voz: z.string().catch(VACIO.voz),
   fotos: lista(z.object({ key: AssetKey, nombre: z.string().catch("sin nombre") })),
+  cierre: z.object({
+    boton: texto, instrucciones: texto, imagen: z.object({ key: AssetKey, nombre: texto }).nullable().catch(null), usoImagen: z.enum(USOS_IMAGEN).catch("referencia"),
+  }).catch(SIN_CIERRE),
   clips: numeros(3, 15), segundos: z.record(z.string(), z.unknown()).catch({}).transform((r) => Object.fromEntries(Object.entries(r).filter((e): e is [string, string] => typeof e[1] === "string"))),
   angulos: lista(z.object({
     id: z.string().min(1).catch(() => crypto.randomUUID()), elegido: z.boolean().catch(false),
@@ -205,7 +225,7 @@ export function validar(paso: Paso, b: Borrador, cat: Catalogo, subiendo = 0): E
     if (lista.length > MAX.beneficios) e.beneficios = `Deja ${MAX.beneficios} beneficios como máximo; escribiste ${lista.length}.`;
     else if (lista.some((x) => x.length > LIMITE.beneficio)) e.beneficios = `Cada beneficio admite hasta ${LIMITE.beneficio} caracteres.`;
     if (b.mostrarPrecio && !b.precio.trim()) e.precio = "Escribe el precio o desmarca la opción de mostrarlo.";
-    if (subiendo) e.fotos = "Espera a que terminen de subir las fotos.";
+    if (subiendo) e.fotos = "Espera a que terminen de subir tus imágenes.";
   }
   if (paso === "angulos") {
     const dentro = b.angulos.filter((a) => a.elegido);
@@ -223,12 +243,13 @@ export function validar(paso: Paso, b: Borrador, cat: Catalogo, subiendo = 0): E
 }
 
 export function armarBrief(b: Borrador): Brief {
+  const cierre = cierreDe(b.cierre);
   const t = (s: string) => s.trim();
   return {
     marca: t(b.marca), queVende: t(b.queVende), publico: t(b.publico), dolor: t(b.dolor), oferta: t(b.oferta), comoFunciona: t(b.comoFunciona),
     beneficios: listaBeneficios(b), pais: b.pais as Brief["pais"], destino: b.destino as Brief["destino"],
     mostrarPrecio: b.mostrarPrecio, precio: t(b.precio), prohibido: t(b.prohibido), indicaciones: t(b.indicaciones),
-    fotosProducto: b.fotos.map((f) => f.key),
+    fotosProducto: b.fotos.map((f) => f.key), ...(cierre && { cierre }),
   };
 }
 const limpiar = (a: AnguloEditable): Angulo => {

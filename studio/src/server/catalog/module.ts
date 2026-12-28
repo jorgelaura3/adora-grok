@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Catalogo, type Formato, type Opcion, type Tematica } from "../../shared/catalog.ts";
+import type { Brief } from "../../shared/schemas.ts";
 import { ErrorDefinitivo, type Modulo } from "../contracts.ts";
 
 export interface ServicioCatalogo {
@@ -9,6 +10,8 @@ export interface ServicioCatalogo {
   formato(id: string): Formato;
   opcion(grupo: keyof Catalogo["opciones"], id: string): Opcion;
   pais(id: string): Catalogo["paises"][number];
+  /** Lo que se dice y se lee en el botón final: lo que escribió la persona o lo que toca según el destino. */
+  llamado(brief: Pick<Brief, "destino" | "cierre">): string;
 }
 declare module "../contracts.ts" { interface Servicios { catalogo: ServicioCatalogo } }
 
@@ -32,6 +35,7 @@ export function crearCatalogo(todo: Catalogo): ServicioCatalogo {
     formato: (id) => buscar(todo.formatos, id, "el formato"),
     opcion: (g, id) => buscar(todo.opciones[g], id, `la opción de ${g}`),
     pais: (id) => buscar(todo.paises, id, "el país"),
+    llamado: ({ destino, cierre }) => cierre?.boton || buscar(todo.destinos, destino, "el destino").descripcion,
   };
 }
 
