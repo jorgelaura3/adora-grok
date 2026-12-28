@@ -43,10 +43,15 @@ function visuales(f: Ficha, momentos: Momento[]) {
   return momentos.map(({ objetivos }, i) => {
     // Con pocas escenas una junta varios momentos; la última debe quedarse con la oferta.
     const objetivo = (i === momentos.length - 1 ? objetivos.at(-1) : objetivos[0])!;
-    return { objetivo, hablante: ["Ana", "Luis"][i % 2]!, queSeVe: plano(objetivo)(`${f.marca}, ${corto(f.queVende, 80)}`) };
+    const hablante = ["Ana", "Luis"][i % 2]!, queSeVe = plano(objetivo)(`${f.marca}, ${corto(f.queVende, 80)}`);
+    return { objetivo, hablante, queSeVe, personajes: queSeVe.toLowerCase().includes("persona joven") ? [hablante] : [] };
   });
 }
 
+const personajes = [
+  { nombre: "Ana", descripcion: "Mujer joven de unos treinta años, piel morena, pelo negro largo, blusa amarilla." },
+  { nombre: "Luis", descripcion: "Hombre joven de unos treinta años, piel clara, pelo castaño corto, camisa azul." },
+];
 const cierre = (f: Ficha) => ({ titular: corto(f.marca, 40), oferta: f.oferta, detalle: f.beneficios[0] ?? "", llamado: f.llamado });
 const copy = (f: Ficha) => ({
   titulo: corto(f.oferta || f.marca, 40),
@@ -92,6 +97,7 @@ function guion({ prompt }: PedidoTexto) {
   return {
     titulo: `${f.marca}: ${angulo?.nombre ?? "un día más simple"}`,
     angulo: angulo?.motivacion || "Resolver un problema diario sin complicarse.",
+    personajes,
     escenas: visuales(f, leerBloque<Momento[]>(prompt, "escenas")!)
       .map((e, i) => ({ ...e, voz: i === 0 && angulo ? angulo.gancho : voz(e.objetivo)(f.marca) })),
     cierre: { ...cierre(f), voz: `${f.marca} te espera. ${f.llamado}.` },
@@ -101,7 +107,7 @@ function guion({ prompt }: PedidoTexto) {
 
 function propio({ prompt }: PedidoTexto) {
   const f = leerBloque<Ficha>(prompt, "ficha")!;
-  return { titulo: `${f.marca}: guion propio`, angulo: "", escenas: visuales(f, leerBloque<Momento[]>(prompt, "escenas")!), cierre: cierre(f), copy: copy(f) };
+  return { titulo: `${f.marca}: guion propio`, angulo: "", personajes, escenas: visuales(f, leerBloque<Momento[]>(prompt, "escenas")!), cierre: cierre(f), copy: copy(f) };
 }
 
 /** Cambia la escena que nombra la nota, o la primera, para que el ajuste se note. */

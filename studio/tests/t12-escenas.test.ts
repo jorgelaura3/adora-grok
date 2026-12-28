@@ -407,3 +407,59 @@ it("la referencia busca el nombre como palabra completa", () => {
   const e = (numero: number, queSeVe: string): EscenaVisual => ({ numero, objetivo: "problema", queSeVe, segundos: 3 });
   expect(escenaDeReferencia([e(1, "Una consola encendida"), e(2, "La crema Sol, sobre la mesa")], "Sol")?.numero).toBe(2);
 });
+
+const ANA = { label: "Ana", descripcion: "Mujer de treinta años, pelo negro, blusa amarilla", keys: [] };
+const LUIS = { label: "Luis", descripcion: "Hombre de cincuenta años, barba gris, camisa azul", keys: [] };
+const conElenco = (...quienes: string[][]): EscenaVisual[] => escenas.map((e, i) => ({ ...e, nombraProducto: true, personas: quienes[i] ?? [] }));
+const personasDe = (p: PedidoMotor | undefined) => (p?.inputs ?? []).filter((e) => e.role === "person");
+
+it("una persona sin fotos sale igual en todas: copia la primera escena donde aparece", async () => {
+  const { ctx, q, servicio, espia, start } = await montar();
+  start();
+  const { imagenes } = servicio.encolar(pedido({ personas: [ANA, LUIS], escenas: conElenco(["Ana"], ["Ana", "Luis"], [], ["Luis", "Ana"]) }));
+  expect((await q.idle("g")).every((t) => t.status === "listo")).toBe(true);
+  const clave = (i: number) => claveImagen(ctx, imagenes[i]!);
+  const imagen = (n: number) => espia.de(n, "image")[0]!;
+  expect(personasDe(imagen(1))).toEqual([]);
+  expect(imagen(1).prompt).toContain(ANA.descripcion);
+  // A Luis lo fija la 2, que a su vez copia a Ana de la 1.
+  expect(personasDe(imagen(2))).toEqual([{ role: "person", key: clave(0), label: "Ana" }]);
+  expect(imagen(2).prompt).toContain("La imagen adjunta de Ana es otra escena");
+  expect(personasDe(imagen(3))).toEqual([]);
+  expect(imagen(3).prompt).not.toContain(ANA.descripcion);
+  expect(new Set(personasDe(imagen(4)).map((e) => `${e.label} ${e.key}`))).toEqual(new Set([`Ana ${clave(0)}`, `Luis ${clave(1)}`]));
+  // El clip ya parte de su imagen: ni fotos ni ficha de más.
+  for (const c of espia.clips()) expect([personasDe(c), c.prompt.includes("PERSONAS:")]).toEqual([[], false]);
+});
+
+it("dos personas que aparecen juntas comparten la imagen, y se envía una sola vez", async () => {
+  const { ctx, q, servicio, espia, start } = await montar();
+  start();
+  const { imagenes } = servicio.encolar(pedido({ personas: [ANA, LUIS], escenas: conElenco(["Ana", "Luis"], ["Ana", "Luis"]) }));
+  await q.idle("g");
+  expect(personasDe(espia.de(2, "image")[0])).toEqual([{ role: "person", key: claveImagen(ctx, imagenes[0]!), label: "Ana y Luis" }]);
+});
+
+it("sin fotos de nada, el producto y las personas se copian sin esperarse en círculo", async () => {
+  const { ctx, q, servicio, espia, start } = await montar();
+  start();
+  const todas = conElenco(...escenas.map(() => ["Ana"]));
+  const { imagenes } = servicio.encolar(pedido({ producto: sinFotos, personas: [ANA], escenas: todas }));
+  expect((await q.idle("g")).every((t) => t.status === "listo")).toBe(true);
+  const guia = todas.indexOf(escenaDeReferencia(todas, "Licuamás")!);
+  expect(guia).toBeGreaterThan(0);
+  expect(personasDe(espia.de(guia + 1, "image")[0])).toEqual([{ role: "person", key: claveImagen(ctx, imagenes[0]!), label: "Ana" }]);
+  const ultima = espia.de(escenas.length, "image")[0]!;
+  expect(ultima.inputs).toContainEqual({ role: "product", key: claveImagen(ctx, imagenes[guia]!) });
+
+  // Al cambiar la primera para que muestre el producto, copia a la guía y a la persona que ya era.
+  const antes = claveImagen(ctx, imagenes[0]!);
+  servicio.cambiar({ groupId: "g", numero: 1, escena: { queSeVe: "Ana levanta el Licuamás en la terraza" } });
+  await q.idle("g");
+  const nueva = espia.imagenes().at(-1)!;
+  expect(nueva.inputs).toEqual([{ role: "product", key: claveImagen(ctx, imagenes[guia]!) }, { role: "person", key: antes, label: "Ana" }]);
+  // Y al rehacer otra, sigue copiando la primera, no a sí misma.
+  servicio.repetir({ groupId: "g", numero: guia + 1, que: "imagen" });
+  await q.idle("g");
+  expect(personasDe(espia.imagenes().at(-1))).toEqual([{ role: "person", key: antes, label: "Ana" }]);
+});

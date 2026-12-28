@@ -156,8 +156,11 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla): { encolarPiezas: Enco
     if (cancion) repartir(cancion, [...guion.escenas.map((e) => String(e.numero)), CIERRE]);
     else if (partes.length)
       repartir(audio.encolarNarracion({ groupId: id, clave: "v1", partes, voz: item.voz, pais: brief.pais, motor }), partes.map((p) => p.id));
-    const visual = ({ numero, queSeVe, objetivo, tipo, voz, hablante, inicio = 0, fin = 0 }: Guion["escenas"][number]): EscenaVisual => {
-      const base = { numero, queSeVe, objetivo, nombraProducto: true };
+    // Dos personajes con el mismo nombre no se distinguen: vale el primero.
+    const elenco = [...new Map((guion.personajes ?? []).toReversed().map((p) => [p.nombre, p])).values()].toReversed();
+    const nombres = new Set(elenco.map((p) => p.nombre));
+    const visual = ({ numero, queSeVe, objetivo, tipo, voz, hablante, personajes = [], inicio = 0, fin = 0 }: Guion["escenas"][number]): EscenaVisual => {
+      const base = { numero, queSeVe, objetivo, nombraProducto: true, personas: personajes.filter((n) => nombres.has(n)) };
       const vozJobId = voces.get(String(numero));
       if (vozJobId) return { ...base, vozJobId };
       if (tipo === "mudo" || !seDice(voz)) return { ...base, segundos: Math.max(SEGUNDOS_MUDA, fin - inicio) };
@@ -168,7 +171,8 @@ export function registrarTrabajos(ctx: Ctx, tabla: Tabla): { encolarPiezas: Enco
       };
     };
     escenas.encolar({
-      groupId: id, prefijo: id, escenas: guion.escenas.map(visual), estiloVisual, aspecto: "9:16", motor, dependsOn: cancion ? [cancion] : [],
+      groupId: id, prefijo: id, escenas: guion.escenas.map(visual), estiloVisual, aspecto: "9:16", motor,
+      personas: elenco.map(({ nombre, descripcion }) => ({ label: nombre, descripcion, keys: [] })), dependsOn: cancion ? [cancion] : [],
       producto: { nombre: brief.marca, descripcion: [brief.queVende, brief.comoFunciona].filter(Boolean).join("\n"), fotos: brief.fotosProducto },
     });
     encolarMontaje(ctx, id, guion);

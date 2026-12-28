@@ -27,7 +27,14 @@ const fichaPersonas = (personas: PersonaVisual[]) =>
   personas.length ? `PERSONAS:\n${personas.map((p) => `- Persona ${p.label}: ${p.descripcion}`).join("\n")}` : "";
 
 const unir = (...partes: string[]) => partes.filter(Boolean).join("\n\n");
-const entradasPersonas = (personas: PersonaVisual[]) => personas.flatMap((p) => p.keys.map((key): Entrada => ({ role: "person", key, label: p.label })));
+/** Una misma imagen puede mostrar a varias personas: se envía una vez, con los nombres de todas. */
+export const entradasPersonas = (personas: PersonaVisual[]) => [...new Set(personas.flatMap((p) => p.keys))].map((key): Entrada =>
+  ({ role: "person", key, label: personas.filter((p) => p.keys.includes(key)).map((p) => p.label).join(" y ") }));
+
+const conservar = (personas: PersonaVisual[]) => [
+  personas.some((p) => p.keys.length && !p.imagenJobId) && "Cada persona conserva la cara, el pelo y el cuerpo de sus imágenes adjuntas.",
+  personas.some((p) => p.imagenJobId) && `La imagen adjunta de ${personas.filter((p) => p.imagenJobId).map((p) => p.label).join(" y ")} es otra escena de este mismo anuncio: reconoce a cada quien por su descripción y haz exactamente al mismo, con la misma cara, edad, piel, pelo, cuerpo y ropa. Copia solo eso: el lugar, la pose, el encuadre y los objetos son los de ESCENA.`,
+].filter(Boolean).join(" ");
 const entradasProducto = (keys: string[]): Entrada[] => keys.map((key) => ({ role: "product", key }));
 
 export function pedidoImagen(c: CargaImagen, fotos: string[], correcciones: string[]): PedidoImagen {
@@ -41,7 +48,7 @@ export function pedidoImagen(c: CargaImagen, fotos: string[], correcciones: stri
       producto(c),
       fotos.length ? "Las imágenes de producto adjuntas mandan sobre cómo es el producto; no copies su fondo ni su encuadre." : "",
       fichaPersonas(c.personas),
-      c.personas.length ? "Cada persona conserva la cara, el pelo y el cuerpo de sus imágenes adjuntas." : "",
+      conservar(c.personas),
       "Un solo plano, con objetos posibles y manos correctas. Sin texto, subtítulos, logotipos añadidos ni marcas de agua.",
       corregir(correcciones),
     ),
@@ -58,7 +65,9 @@ export function pedidoClip(c: CargaClip, imagen: string, fotos: string[], segund
   const { escena } = c;
   const { speech } = escena;
   const audio = escena.audio ?? !!speech;
-  const oyentes = c.personas.map((p) => p.label).filter((l) => speech?.speaker && l !== speech.speaker);
+  // Sin saber quién de los que se ven es quien habla, no se manda callar a nadie.
+  const conocido = c.personas.some((p) => p.label === speech?.speaker || p.keys.length);
+  const oyentes = conocido ? c.personas.map((p) => p.label).filter((l) => speech?.speaker && l !== speech.speaker) : [];
   const habla = speech
     ? [
       `${speech.speaker ? `La persona ${speech.speaker}` : "La persona"} habla con gestos naturales y los labios sincronizados.`,
@@ -79,8 +88,9 @@ export function pedidoClip(c: CargaClip, imagen: string, fotos: string[], segund
       `ESTILO: ${c.estiloVisual}`,
       habla,
       producto(c),
-      fichaPersonas(c.personas),
-      c.personas.length ? "Cada persona conserva en todo el clip la cara, el pelo y el cuerpo de sus imágenes adjuntas; la imagen inicial manda sobre la ropa, el lugar y el encuadre." : "",
+      // La imagen inicial ya las muestra: describirlas solo hace falta para saber quién habla, y algunos modelos admiten poco texto.
+      fichaPersonas(speech ? c.personas : c.personas.filter((p) => p.keys.length)),
+      c.personas.some((p) => p.keys.length) ? "Cada persona conserva en todo el clip la cara, el pelo y el cuerpo de sus imágenes adjuntas; la imagen inicial manda sobre la ropa, el lugar y el encuadre." : "",
       "Movimiento coherente con el estilo y con la escena; nada se deforma sin motivo. Las personas y los personajes terminan con la misma cara, piel, pelo y ropa con que empiezan. Sobre los objetos no aparecen letras ni dibujos nuevos, y los que ya tienen no cambian. No aparecen objetos, manos ni personas que no estén en la escena. Sin texto ni subtítulos.",
       corregir(rechazos),
     ),

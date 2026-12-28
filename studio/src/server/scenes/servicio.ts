@@ -1,5 +1,5 @@
 import type { Ctx, Trabajo } from "../contracts.ts";
-import type { CargaClip, CargaImagen, Escenas, EscenaVigente, EscenaVisual, EstadoImagen, PedidoEscenas } from "./tipos.ts";
+import type { CargaClip, CargaImagen, Escenas, EscenaVigente, EscenaVisual, EstadoImagen, PedidoEscenas, PersonaVisual } from "./tipos.ts";
 
 export const TIPO_IMAGEN = "escena.imagen";
 export const TIPO_CLIP = "escena.clip";
@@ -58,14 +58,21 @@ export function crearEscenas(ctx: Ctx): Escenas {
   /** Número libre: la vigente no siempre es la última si después hubo un intento que no salió. */
   const siguiente = (tipo: string, groupId: string, c: CargaImagen | CargaClip) => versiones(tipo, groupId, c).length + 1;
 
+  /** La primera imagen que fijó el producto. Una escena anterior a ella se creó sin esperarla. */
+  const guiaDe = (groupId: string, prefijo: string) => ctx.queue.group(groupId).find((t) => {
+    const c = t.payload as CargaImagen;
+    return t.type === TIPO_IMAGEN && c.prefijo === prefijo && c.esReferencia;
+  })?.id;
+
   /** Sin `correcciones` si cambió lo que se ve: los rechazos hablaban de la escena anterior. */
   const imagenNueva = (imagen: EscenaVigente["imagen"], groupId: string, clip: CargaClip, escena: EscenaVisual, correcciones?: string[]) => {
     const c = imagen.payload;
+    const referenciaJobId = c.referenciaJobId ?? (c.esReferencia ? imagen.id : guiaDe(groupId, clip.prefijo));
     return encolarTrabajo(TIPO_IMAGEN, groupId, {
       // La imagen pudo prestarla otra escena: la nueva es de la escena del clip.
-      ...c, prefijo: clip.prefijo, personas: c.personas.map((x) => clip.personas.find((y) => y.label === x.label) ?? x), escena: { ...escena, numero: clip.escena.numero }, correcciones, version: siguiente(TIPO_IMAGEN, groupId, clip),
+      ...c, prefijo: clip.prefijo, personas: c.personas.map((x) => fijada({ ...(clip.personas.find((y) => y.label === x.label) ?? x), imagenJobId: x.imagenJobId }, imagen.id)), escena: { ...escena, numero: clip.escena.numero }, correcciones, version: siguiente(TIPO_IMAGEN, groupId, clip),
       // Las demás escenas copiaron el producto de esta: su nueva versión también debe copiarlo.
-      referenciaJobId: c.referenciaJobId ?? (c.esReferencia ? imagen.id : undefined),
+      referenciaJobId, dependsOn: [...new Set([...c.dependsOn, ...(referenciaJobId ? [referenciaJobId] : [])])],
     });
   };
 
@@ -88,18 +95,35 @@ export function crearEscenas(ctx: Ctx): Escenas {
       const { groupId, prefijo, producto, aspecto, motor, dependsOn = [] } = p;
       const comun = (escena: EscenaVisual) => ({
         prefijo, version: 1, escena, producto, aspecto, motor, estiloVisual: p.estiloVisual,
-        personas: (p.personas ?? []).filter((x) => escena.personas?.includes(x.label) ?? true),
+        personas: quienes(escena),
       });
+      const quienes = (escena: EscenaVisual) => (p.personas ?? []).filter((x) => escena.personas?.includes(x.label) ?? true);
       const conImagen = p.escenas.filter((e) => e.imagenDe === undefined && !e.imagenJobId);
       const guia = producto.fotos.length || p.sinReferencia ? undefined : escenaDeReferencia(conImagen, producto.nombre);
 
       return atomico(() => {
-        const imagen = (escena: EscenaVisual, referenciaJobId?: string) => encolarTrabajo(TIPO_IMAGEN, groupId, {
-          ...comun({ ...escena, queSeVe: loQueSeVe(escena) }), esReferencia: escena === guia, referenciaJobId,
-          dependsOn: referenciaJobId ? [...dependsOn, referenciaJobId] : dependsOn,
-        });
+        const propias = new Map<number, string>();
+        const sinFoto = (p.personas ?? []).some((x) => !x.keys.length);
+        /** Crea antes las imágenes que copia: la del producto y la primera de cada persona sin fotos. Nunca hay vueltas: las de personas son de escenas anteriores. */
+        const imagen = (escena: EscenaVisual): string => {
+          const hecha = propias.get(escena.numero);
+          if (hecha) return hecha;
+          // La guía puede copiar a una persona de una escena anterior; esa todavía no muestra el producto y no la espera.
+          const antes = sinFoto && !!guia && conImagen.indexOf(escena) < conImagen.indexOf(guia);
+          const referenciaJobId = guia && escena !== guia && !antes ? imagen(guia) : undefined;
+          const personas = quienes(escena).map((x) => {
+            const primera = x.keys.length ? escena : conImagen.find((e) => quienes(e).includes(x))!;
+            return primera === escena ? x : { ...x, imagenJobId: imagen(primera) };
+          });
+          const id = encolarTrabajo(TIPO_IMAGEN, groupId, {
+            ...comun({ ...escena, queSeVe: loQueSeVe(escena) }), personas, esReferencia: escena === guia, referenciaJobId,
+            dependsOn: [...new Set([...dependsOn, ...(referenciaJobId ? [referenciaJobId] : []), ...personas.flatMap((x) => x.imagenJobId ?? [])])],
+          });
+          propias.set(escena.numero, id);
+          return id;
+        };
         const referencia = guia && imagen(guia);
-        const propias = new Map(conImagen.map((e) => [e.numero, e === guia ? referencia! : imagen(e, referencia)]));
+        conImagen.forEach(imagen);
         const imagenes = p.escenas.map((e) => e.imagenJobId ?? propias.get(e.imagenDe ?? e.numero)!);
         const clips = p.escenas.map((escena, i) => encolarTrabajo(TIPO_CLIP, groupId, {
           ...comun(escena), imagenJobId: imagenes[i]!, referenciaJobId: referencia,
@@ -156,6 +180,9 @@ export function crearEscenas(ctx: Ctx): Escenas {
     },
   };
 }
+
+/** Al rehacer la imagen que fijó a alguien, la nueva lo copia de la anterior: las demás escenas ya lo hicieron. */
+const fijada = (p: PersonaVisual, imagenJobId: string): PersonaVisual => (p.keys.length || p.imagenJobId ? p : { ...p, imagenJobId });
 
 /** Lo que muestra la imagen fija de la escena. */
 const loQueSeVe = (e: EscenaVisual) => e.fotograma ?? e.queSeVe;

@@ -19,6 +19,9 @@ export function crearTrabajos(ctx: Ctx) {
     !muestraProducto(c) ? [] : c.producto.fotos.length || !c.referenciaJobId ? c.producto.fotos
       : [resultado<ResultadoImagenEscena>(c.referenciaJobId, "la imagen de referencia").key];
 
+  const conCara = (c: CargaImagen) => c.personas.map((p) => (p.keys.length || !p.imagenJobId ? p
+    : { ...p, keys: [resultado<ResultadoImagenEscena>(p.imagenJobId, `la imagen de ${p.label}`).key] }));
+
   /** `guardar(undefined)` olvida el pedido externo: si su entrega no sirve, el reintento debe pedir otra. */
   async function generar<T>(pedido: PedidoMotor, motor: string | undefined, signal: AbortSignal, resumeId: string | undefined,
     guardar: (externalId?: string) => void, validar: (key: string, r: ResultadoMotor) => Promise<T>) {
@@ -34,9 +37,10 @@ export function crearTrabajos(ctx: Ctx) {
     }
   }
 
-  async function imagen(c: CargaImagen, { job, signal, progress, save }: ContextoTrabajo): Promise<ResultadoImagenEscena> {
+  async function imagen(carga: CargaImagen, { job, signal, progress, save }: ContextoTrabajo): Promise<ResultadoImagenEscena> {
     let estado = (job.state as EstadoImagen | null) ?? { intentos: [] };
     const guardar = (e: EstadoImagen) => { estado = e; save(e); };
+    const c = { ...carga, personas: conCara(carga) };
     const fotos = fotosDe(c);
     const avisos: string[] = [];
     const maximo = 1 + (ctx.services.maxCorreccionesImagen ?? MAX_CORRECCIONES);

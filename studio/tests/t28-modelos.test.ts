@@ -148,3 +148,20 @@ it("la imagen y el clip aclaran que la marca es solo un nombre: «ZUMBI» convir
   for (const { prompt } of [pedidoImagen(c, [], []), pedidoClip(c, "i.png", [], 3)]) expect(prompt).toContain("«ZUMBI» es solo el nombre de la marca");
   expect(pedidoClip(c, "i.png", [], 3).prompt).toContain("terminan con la misma cara");
 });
+
+it("con dos personas descritas y una corrección, los pedidos caben en el modelo que menos texto admite", async () => {
+  const s = await appDePrueba(CLAVES);
+  const { tematicas } = (await (await s.app.request("/api/catalog")).json()) as { tematicas: { estiloVisual?: string }[] };
+  const estiloVisual = tematicas.map((t) => t.estiloVisual ?? "").sort((a, b) => b.length - a.length)[0]!;
+  const descripcion = "Mujer de treinta y cinco años, piel morena clara, pelo castaño oscuro recogido en una coleta, chaqueta de mezclilla azul, playera blanca y pantalón negro.";
+  const carga = {
+    aspecto: "9:16", estiloVisual,
+    producto: { nombre: "TORTILÍN", descripcion: "Tortilladora eléctrica que aplasta y cuece la tortilla en un minuto, con platos antiadherentes, tapa verde menta y asa crema. Se conecta a la corriente y avisa con una luz.", fotos: ["a.png"] },
+    personas: ["Entrevistadora", "Entrevistado"].map((label) => ({ label, descripcion, keys: ["b.png"], imagenJobId: "1" })),
+    escena: { numero: 4, objetivo: "producto", nombraProducto: true, queSeVe: "Plano medio de la entrevistada de treinta y cinco años con coleta y chaqueta de mezclilla, mostrando con orgullo la tortilladora eléctrica TORTILÍN, un aparato redondo de color verde menta con dos platos negros antiadherentes y un asa de color crema en el frente." },
+  } as never;
+  const correccion = ["El producto tiene otra asa y la marca es ilegible (el asa es negra y debería ser crema; la marca dice «TORTLIN»)"];
+  // Seedream 4.5 y Seedance 1 Pro Fast: 3.000 caracteres, y el motor añade la lista de imágenes.
+  expect(pedidoImagen(carga, ["a.png"], correccion).prompt.length).toBeLessThan(2800);
+  expect(pedidoClip(carga, "i.png", ["a.png"], 5).prompt.length).toBeLessThan(2800);
+});

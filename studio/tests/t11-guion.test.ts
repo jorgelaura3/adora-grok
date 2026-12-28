@@ -129,6 +129,17 @@ describe("guion", () => {
     responder(() => mala);
     expect((await s.escribirGuion({ brief, tematica: "crochet", clips: 3 })).avisos).toEqual(["Ortografía: el guion está escrito sin tildes."]);
   });
+  it("si un nombre no está entre los personajes se pide de nuevo, sin avisar a la persona", async () => {
+    const { guion: s } = (await appDePrueba(env)).ctx.services;
+    const voces = ["¿Otra vez?", "Míralo.", "Pídelo."];
+    const con = (nombre: string) => ({ ...respuesta(...voces), personajes: [{ nombre: "Ana", descripcion: "Mujer de treinta años" }],
+      escenas: voces.map((voz, i) => ({ ...escena(voz), hablante: nombre, personajes: [nombre], objetivo: ["gancho", "producto", "oferta"][i]! })) });
+    const pedidos = responder(() => con("Anita"), () => con("Ana"));
+    expect((await s.escribirGuion({ brief, tematica: "objeto-habla", clips: 3 })).guion.escenas[0]!.personajes).toEqual(["Ana"]);
+    expect(pedidos).toHaveLength(2);
+    responder(() => con("Anita"));
+    expect((await s.escribirGuion({ brief, tematica: "objeto-habla", clips: 3 })).avisos).toEqual([]);
+  });
   it("corrige una vez el orden y el idioma, y luego avisa", async () => {
     const { guion: s } = (await appDePrueba(env)).ctx.services;
     const mala = { ...respuesta("Are you tired of this?", "Míralo.", "Pídelo."), escenas: ["Are you tired of this?", "Míralo.", "Pídelo."].map(escena) };

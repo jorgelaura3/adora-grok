@@ -209,3 +209,9 @@ Empiezan en L36 porque se escribieron primero en otro repositorio; se conserva e
 - Root cause: the clip prompt used the brand name inside the scene description, and the model read it as "zombie". Nothing said that it was only a name, and clips are not reviewed.
 - Rule: every image and clip request states that the brand is only a name, and that people end with the look they started with. Watch every clip before delivering.
 - Enforced by: `studio/tests/t28-modelos.test.ts`
+
+## L70 — People changed from scene to scene in quick videos
+- Symptom: in the TORTILÍN and ZUMBI videos the same character had another face, hair or clothes in each scene, and the dog in MOTITA changed color.
+- Root cause: every scene image was generated at the same time, with only a written description in common. Only the product had a reference image.
+- Rule: the script lists its characters once, and each scene names who is in it. The first image that shows a character is the reference for the rest, and the reviewer compares against it.
+- Enforced by: `studio/tests/t12-escenas.test.ts`, `studio/tests/t15-v1.test.ts`
