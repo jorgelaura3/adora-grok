@@ -17,6 +17,8 @@ import { ESCENA, repartir, TARJETA } from "../src/server/music/tramos.ts";
 import type { VistaVideo } from "../src/server/v1/tipos.ts";
 import type { Motor, PedidoMotor, PedidoMusica, ResultadoMotor, TipoMotor } from "../src/shared/engine.ts";
 import type { Palabra } from "../src/shared/schemas.ts";
+import { registrarRespuestaMock } from "../src/server/engines/mock/respuestas.ts";
+import { TAREA_ESCUCHAR } from "../src/server/music/escuchar.ts";
 import { appDePrueba } from "./helpers.ts";
 import { TAREA_REVISION } from "../src/server/review/imagen.ts";
 
@@ -314,6 +316,28 @@ describe("video cantado", () => {
     expect(m.musica().lyrics).toBe(propio);
     expect(m.musica().prompt).not.toContain("coro");
     expect(cancionDe(app, id).partes.at(-1)).toMatchObject({ id: "cierre", words: [] });
+  });
+
+  it("si el motor no dice qué cantó, se escucha: sin un verso se pide otra canción, y al final se avisa cuál falta", async () => {
+    const m = motorCantor();
+    m.cambiar = ({ words: _, ...r }) => r;
+    let oida = (_: string[]) => "";
+    const quitar = registrarRespuestaMock((p) => p.prompt.startsWith(TAREA_ESCUCHAR), () => ({
+      seEscucho: true, letra: oida((m.pedidos.findLast((p) => p.kind === "music") as PedidoMusica).lyrics!.split("\n\n").map((b) => b.replaceAll("\n", " "))),
+    }));
+    try {
+      const app = await m.abrir();
+      // La primera se come el primer verso; la segunda está completa.
+      oida = (versos) => (m.cuenta("music") === 1 ? versos.slice(1) : versos).join(" ");
+      const bien = await terminar(app, await crear(app));
+      expect([bien.estado, m.cuenta("music")]).toEqual(["completado", 2]);
+      expect(bien.avisos).toEqual([expect.stringContaining("aproximados")]);
+      oida = (versos) => versos.slice(1).join(" ");
+      m.pedidos.length = 0;
+      const mal = await terminar(app, await crear(app));
+      expect([mal.estado, m.cuenta("music")]).toEqual(["completado", 3]);
+      expect(mal.avisos).toContainEqual(expect.stringContaining(`falta el verso «${mal.guion!.escenas[0]!.voz}»`));
+    } finally { quitar(); }
   });
 
   it("sin palabras del motor avisa que no se pudo comprobar", async () => {

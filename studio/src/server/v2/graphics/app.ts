@@ -117,7 +117,7 @@ export function productorApp(ctx: Ctx): ProductorFormato {
     estimar(proyecto, original) {
       const { guion } = partir(original);
       const enCelular = conGrabacion(guion.escenas);
-      return estimacion(ctx, guion, { narradas: narradas(proyecto, guion.escenas, enCelular), filmadas: guion.escenas.length - enCelular.size });
+      return estimacion(ctx, guion, { narradas: narradas(proyecto, guion.escenas, enCelular), filmadas: guion.escenas.length - enCelular.size, motor: proyecto.motor });
     },
     producir(pedido) {
       const { guion, nombres } = partir(pedido.guion), p = { ...pedido, guion }, video = grabacionDe(p.proyecto);

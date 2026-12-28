@@ -67,7 +67,7 @@ export interface PedidoCambio {
 
 export interface ResultadoImagenEscena { key: string; avisos: string[] }
 /** `seconds` es la duración medida del archivo. */
-export interface ResultadoClipEscena { key: string; seconds: number; keyImagen: string; avisos: string[] }
+export interface ResultadoClipEscena { key: string; seconds: number; keyImagen: string; avisos: string[]; /** Lo que la revisión vio mal. */ defectos?: string[] }
 
 interface CargaComun {
   prefijo: string; version: number; escena: EscenaVisual; producto: ProductoVisual; estiloVisual: string;
@@ -87,6 +87,8 @@ export interface CargaClip extends CargaComun {
   imagenJobId: string;
   /** Clip de la misma imagen: si la voz nueva pide los mismos segundos, se aprovecha en vez de generar otro. */
   anteriorJobId?: string;
+  /** Lo que salió mal en el clip que este reemplaza. */
+  correcciones?: string[];
 }
 export interface EstadoClip {
   externalId?: string;
@@ -136,10 +138,16 @@ export type RevisorImagen = (args: OpcionesMotor & {
   key: string; escena: EscenaVisual; estiloVisual: string; producto: ProductoVisual; personas: PersonaVisual[]; signal: AbortSignal;
 }) => Promise<{ aprobada: boolean; puntaje: number; motivo: string }>;
 
+/** Devuelve los problemas graves, vacío si no hay. */
+export type RevisorClip = (args: {
+  key: string; imagen: string; seconds: number; escena: EscenaVisual; producto: ProductoVisual; motor?: string; signal: AbortSignal;
+}) => Promise<string[]>;
+
 declare module "../contracts.ts" {
   interface Servicios {
     escenas: Escenas;
     revisorImagen?: RevisorImagen;
+    revisorClip?: RevisorClip;
     /** Imágenes nuevas que se piden, como máximo, si la revisión rechaza la primera. Por defecto, 2. */
     maxCorreccionesImagen?: number;
   }

@@ -15,6 +15,7 @@ import { cierreFiel } from "../../v1/cierre.ts";
 import type { PedidoVideoV1 } from "../../v1/tipos.ts";
 import type { Proyecto } from "../projects/tipos.ts";
 import type { Estimacion, PedidoProduccion, PlanProduccion, VideoTerminado } from "../production/tipos.ts";
+import { revisaClips } from "../../review/clip.ts";
 import { personasDe } from "../production/avatar.ts";
 import { TIPO_VOZ, type CargaVoz } from "../production/trabajos.ts";
 
@@ -131,9 +132,9 @@ export function faltanMotores(ctx: Ctx, proyecto: Proyecto, tipos: ("image" | "v
 export const hayVoz = (proyecto: Proyecto) => (proyecto.leer("guiones")?.guiones ?? []).some(({ guion }) => partesDe(guion, guion.escenas).length);
 
 /** `filmadas`: escenas con imagen y clip del motor. `textos` no tiene casilla propia: solo se suma a los totales. */
-export function estimacion(ctx: Ctx, guion: Guion, { narradas, filmadas = 0, textos = 0 }: { narradas: EscenaGuion[]; filmadas?: number; textos?: number }): Estimacion {
+export function estimacion(ctx: Ctx, guion: Guion, { narradas, filmadas = 0, textos = 0, motor }: { narradas: EscenaGuion[]; filmadas?: number; textos?: number; motor?: string }): Estimacion {
   const partes = partesDe(guion, narradas).length, voces = partes ? 1 : 0, revisiones = ctx.services.revisorImagen ? filmadas : 0;
-  const minimo = textos + voces + filmadas * 2 + revisiones;
+  const minimo = textos + voces + filmadas * 2 + revisiones + (revisaClips(ctx, motor) ? filmadas : 0);
   // Cada corrección es otra imagen y otra revisión. Si la narración no se puede cortar, cada parte se pide además por separado.
   return { imagenes: filmadas, clips: filmadas, voces, revisiones, minimo, maximo: minimo + (partes > 1 ? partes : 0) + 2 * revisiones * (ctx.services.maxCorreccionesImagen ?? 0) };
 }
