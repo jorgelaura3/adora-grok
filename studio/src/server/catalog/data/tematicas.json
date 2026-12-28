@@ -10,7 +10,6 @@
       22,
       32
     ],
-    "recomendada": true,
     "idealPara": "Productos cotidianos y servicios locales",
     "estructura": [
       {
@@ -51,7 +50,6 @@
       15,
       22
     ],
-    "recomendada": false,
     "idealPara": "Productos que se notan al usarlos",
     "estructura": [
       {
@@ -84,7 +82,6 @@
       22,
       32
     ],
-    "recomendada": false,
     "idealPara": "Reemplazar una solución antigua",
     "estructura": [
       {
@@ -125,7 +122,6 @@
       20,
       30
     ],
-    "recomendada": false,
     "idealPara": "Problemas que empeoran con el tiempo",
     "estructura": [
       {
@@ -166,7 +162,6 @@
       22,
       32
     ],
-    "recomendada": false,
     "idealPara": "Explicar una causa oculta con humor",
     "estructura": [
       {
@@ -207,7 +202,6 @@
       22,
       32
     ],
-    "recomendada": true,
     "idealPara": "Hogar, niños y cuidado personal",
     "estructura": [
       {
@@ -248,7 +242,6 @@
       22,
       32
     ],
-    "recomendada": false,
     "idealPara": "Productos con un funcionamiento que se puede mostrar",
     "estructura": [
       {
@@ -289,7 +282,6 @@
       22,
       35
     ],
-    "recomendada": false,
     "idealPara": "Software, servicios y cursos",
     "estructura": [
       {
@@ -330,7 +322,6 @@
       30,
       45
     ],
-    "recomendada": false,
     "idealPara": "Productos con un «por qué funciona» que se puede ver",
     "estructura": [
       {
@@ -371,7 +362,6 @@
       30,
       45
     ],
-    "recomendada": false,
     "idealPara": "Conectar con una situación reconocible",
     "estructura": [
       {
@@ -412,7 +402,6 @@
       30,
       45
     ],
-    "recomendada": false,
     "idealPara": "Que recuerden la marca",
     "estructura": [
       {
@@ -449,7 +438,6 @@
       30,
       60
     ],
-    "recomendada": false,
     "idealPara": "Marcas emotivas y volver a impactar a interesados",
     "estructura": [
       {
@@ -487,7 +475,6 @@
     "voz": "referencia",
     "tipoEscena": "narrador",
     "duracionIdeal": null,
-    "recomendada": false,
     "idealPara": "Aprovechar un formato que ya funciona",
     "estructura": [],
     "estiloVisual": ""
