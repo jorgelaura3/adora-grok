@@ -268,7 +268,7 @@ export interface OpcionesDiseno {
 export async function dibujarDiseno(o: OpcionesDiseno) {
   const W = (H * o.lienzo.ancho) / o.lienzo.alto, vista = `0 0 ${W} ${H}`, { tipo } = o.diseno.fondo;
   const [foto, cuadro] = await Promise.all([
-    o.foto ? incrustar(o.foto, o.dir, "foto", o.signal) : null, o.fondo ? incrustar(o.fondo, o.dir, "fondo", o.signal, H) : null,
+    o.foto ? incrustar(o.foto, o.dir, "foto", o.signal) : null, o.fondo ? incrustar(o.fondo, o.dir, "fondo", o.signal, Math.max(H, o.lienzo.alto)) : null,
   ]);
   const imagen = tipo === "foto" ? foto ?? cuadro : tipo === "video" || tipo === "escena" ? cuadro ?? foto : null;
   const puestos = componer(o.diseno, o.textos, { W, foto: !!foto, pedidos: o.pedidos });

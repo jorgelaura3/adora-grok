@@ -1,17 +1,20 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { TAREA_CIERRE } from "../src/server/cierre/prompt.ts";
 import { componer, dibujarDiseno, dibujarPantalla, DisenoCierre, textosPedidos } from "../src/server/montage/diseno.ts";
 import { TAREA_REVISION } from "../src/server/review/imagen.ts";
+import type { Cotizacion } from "../src/server/costs/tipos.ts";
 import type { VistaVideo } from "../src/server/v1/tipos.ts";
 import { grupoDe } from "../src/server/v2/avatar/servicio.ts";
 import type { VistaProduccion } from "../src/server/v2/production/tipos.ts";
 import type { Motor, PedidoMotor } from "../src/shared/engine.ts";
-import { Guion } from "../src/shared/schemas.ts";
-import { combinar } from "../src/web/v1/borrador.ts";
+import { CALIDADES, Guion } from "../src/shared/schemas.ts";
+import { aCierreEditable, combinar } from "../src/web/v1/borrador.ts";
+import { FICHA_VACIA, paraPrecio } from "../src/web/v2/ficha.ts";
+import { cargarCatalogo } from "../src/server/catalog/module.ts";
 import { appDePrueba } from "./helpers.ts";
 
 const carpetas: string[] = [];
@@ -75,6 +78,27 @@ describe("el diseño", () => {
     expect(parecido(punto(salida, 2, 44), [254, 0, 0])).toBe(true);
   });
 
+  it("en 2K es el mismo dibujo que en 1080p, con más puntos", async () => {
+    const dir = carpeta(), foto = join(dir, "producto.png");
+    ff("-f", "lavfi", "-i", "testsrc2=s=1200x900", "-frames:v", "1", foto);
+    const diseno = disenar([
+      bloque("titular", 8, 12, 84, 14, "#111111"), bloque("foto", 20, 28, 60, 26, "#000000", { placa: { forma: "redondeada", relleno: "#ffffff", borde: "#b3001b" } }),
+      bloque("precio", 8, 58, 84, 8, "#ffffff", { placa: { forma: "pildora", relleno: "#b3001b", borde: null } }), bloque("boton", 12, 70, 76, 8, "#ffffff", { icono: "flecha", placa: { forma: "redondeada", relleno: "#12355b", borde: null } }),
+    ], ["#ffd400"]);
+    const chica = (ruta: string) => execFileSync("ffmpeg", ["-v", "error", "-i", ruta, "-vf", "scale=270:480:flags=area,format=gray", "-f", "rawvideo", "-"]);
+    for (const que of ["diseno", "pantalla"] as const) {
+      const [normal, grande] = await Promise.all(([[1080, 1920], [1440, 2560]] as const).map(async ([ancho, alto]) => {
+        const salida = join(dir, `${que}-${ancho}.png`), suya = join(dir, `${que}${ancho}`), lienzo = { ancho, alto };
+        mkdirSync(suya);
+        if (que === "diseno") await dibujarDiseno({ diseno, textos, foto, lienzo, dir: suya, salida }); else await dibujarPantalla({ imagen: foto, lienzo, dir: suya, salida });
+        const cabecera = readFileSync(salida);
+        expect([cabecera.readUInt32BE(16), cabecera.readUInt32BE(20)]).toEqual([ancho, alto]);
+        return chica(salida);
+      }));
+      expect(normal!.reduce((n, v, i) => n + Math.abs(v - grande![i]!), 0) / normal!.length, que).toBeLessThan(2);
+    }
+  }, 60_000);
+
   it("lee lo que se pidió entre comillas", () => expect(textosPedidos("Arriba «Solo hoy» y abajo \"Envío gratis\"")).toEqual(["Solo hoy", "Envío gratis"]));
   it("un borrador de antes se abre sin cierre", () => expect(combinar({ marca: "A" }).cierre).toEqual({ boton: "", instrucciones: "", imagen: null, usoImagen: "referencia" }));
 });
@@ -83,8 +107,8 @@ const env = { ENGINE_POLL_MS: "5", JOBS_BACKOFF_MS: "5", VIDEO_SALIDA: "180x320"
 const esDiseno = (p: PedidoMotor) => p.kind === "text" && p.prompt.startsWith(TAREA_CIERRE);
 const ROJO = [179, 0, 27], VERDE = [0, 128, 0];
 
-async function abrir() {
-  const s = await appDePrueba(env), mock = s.ctx.engines.list().find((m) => m.id === "mock")!;
+async function abrir(extra: Record<string, string> = {}) {
+  const s = await appDePrueba({ ...env, ...extra }), mock = s.ctx.engines.list().find((m) => m.id === "mock")!;
   const espia = { pedidos: [] as PedidoMotor[], fallar: (_: PedidoMotor) => false };
   s.ctx.engines.register({
     ...mock, id: "espia", nombre: "Espía",
@@ -207,6 +231,68 @@ describe("Crear video", () => {
   });
 });
 
+describe("con la calidad del video", () => {
+  const datosDe = async (s: S, ruta: string, cuerpo: object) => {
+    const r = await s.pedir(`costos/${ruta}`, cuerpo);
+    expect([r.status, r.cuerpo.error]).toEqual([200, undefined]);
+    return r.cuerpo as Cotizacion;
+  };
+  const usd = (c: Cotizacion) => Object.fromEntries(c.calidades.map((x) => [x.id, x.usd]));
+  const fila = (c: Cotizacion, tipo: string) => c.desglose.filter((f) => f.tipo === tipo).reduce((n, f) => n + f.pedidos.maximo, 0);
+
+  it.each([
+    ["videos", { tematica: "entrevista-callejera", cantidad: 2 }, {}], ["proyectos", {}, { formato: "ugc-sin-producto" }],
+  ])("en %s, el diseño y su imagen suman lo mismo en todas, una sola vez y con el nombre de su modelo", async (ruta, item, datos) => {
+    // Con una clave de mentira solo se calcula: estimar no llama a nadie.
+    const s = await abrir({ MOTOR: "modelos", RUNWARE_API_KEY: "clave-de-prueba" });
+    const cotizar = (c?: object, extra: object = {}) => datosDe(s, ruta, ruta === "videos" ? { ...pedido(c, item), ...extra } : { ...datos, brief: { ...brief, ...(c && { cierre: c }) }, ...extra });
+    const sin = await cotizar(), con = await cotizar(cierre({ instrucciones: "En una playa" }));
+    // Un modelo de texto (dos veces como mucho) y una imagen, a su precio.
+    const cada = (c: Cotizacion, tipo: string) => { const f = c.desglose.find((x) => x.tipo === tipo)!; return f.usd!.maximo / f.pedidos.maximo; };
+    expect([fila(con, "text") - fila(sin, "text"), fila(con, "image") - fila(sin, "image"), fila(con, "video") - fila(sin, "video")]).toEqual([2, 1, 0]);
+    const extra = cada(sin, "image") + 2 * con.desglose.find((x) => x.tipo === "text")!.usd!.maximo / fila(con, "text");
+    expect(con.calidades.map((c) => c.id)).toEqual([...CALIDADES]);
+    const [a, b] = [usd(sin), usd(con)], sumas = CALIDADES.map((c) => b[c]!.maximo - a[c]!.maximo);
+    for (const x of sumas) { expect(x).toBeCloseTo(sumas[0]!, 3); expect(x).toBeGreaterThan(cada(sin, "image")); expect(x).toBeLessThan(extra * 1.5); }
+    // Mismas filas: ninguna sin nombre de modelo.
+    const nombres = (c: Cotizacion) => c.desglose.map((f) => [f.tipo, f.modelo, f.proveedor]).sort();
+    expect(nombres(con)).toEqual(nombres(sin));
+    expect(nombres(con)).toContainEqual(["image", expect.stringMatching(/Nano Banana|Seedream/), "Runware"]);
+    const alta = await cotizar(cierre({ instrucciones: "En una playa" }), { calidad: "1080p" });
+    expect(alta.costo.motores.reduce((n, m) => n + m.usd!.maximo, 0)).toBeCloseTo(b["1080p"]!.maximo, 3);
+    expect(usd(await cotizar(cierre({ boton: "Pide ya", imagen: "cierre.png", usoImagen: "tal_cual" })))).toEqual(a);
+  });
+
+  it("la pantalla de Paso a paso pregunta el precio con el cierre, sin repetirlo con cada letra", () => {
+    const f = cargarCatalogo().formatos.find((x) => x.id === "ugc-sin-producto")!;
+    const de = (extra: object) => paraPrecio({ ...FICHA_VACIA, cierre: { ...aCierreEditable(), ...extra } }, f);
+    expect(de({}).brief).not.toHaveProperty("cierre");
+    expect(de({ instrucciones: "Fondo rojo" }).brief).toMatchObject({ cierre: { instrucciones: "-" } });
+    expect(de({ instrucciones: "Fondo rojo" })).toEqual(de({ instrucciones: "Fondo rojo con" }));
+    expect(de({ boton: "Pide" })).toEqual(de({ boton: "Pide ya" }));
+  });
+
+  it("en 2K el cierre a medida mide 1440 x 2560, y cambiarlo después conserva la calidad", async () => {
+    const s = await abrir({ VIDEO_SALIDA: "" });
+    const r = await s.pedir("videos", { ...pedido(cierre({ instrucciones: "Fondo rojo" }), { clips: 3 }), calidad: "2k" });
+    expect([r.status, r.cuerpo.error]).toEqual([201, undefined]);
+    const id = r.cuerpo.videos[0].id as string;
+    const comprobar = async (color: number[]) => {
+      await s.ctx.queue.idle(id, 150_000);
+      const v = (await s.pedir(`videos/${id}`)).cuerpo as VistaVideo;
+      expect([v.estado, v.error, v.pedido.calidad]).toEqual(["completado", undefined, "2k"]);
+      const ruta = await s.ctx.storage.local(v.videoKey!);
+      expect(execFileSync("ffprobe", ["-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height", "-of", "csv=p=0", ruta], { encoding: "utf8" }).trim()).toBe("1440,2560");
+      expect(punto(ruta, 3, 97)).toSatisfy((c: number[]) => parecido(c, color));
+    };
+    await comprobar(ROJO);
+    s.espia.pedidos.length = 0;
+    expect((await s.pedir(`videos/${id}/cierre`, { cierre: cierre({ imagen: "cierre.png", usoImagen: "tal_cual" }) }, "PATCH")).status).toBe(200);
+    await comprobar(VERDE);
+    expect(s.tipos()).toEqual([]);
+  }, 240_000);
+});
+
 describe("Paso a paso", () => {
   const guion = Guion.parse({
     titulo: "Desayuno", angulo: "", escenas: (["gancho", "producto"] as const).map((objetivo, i) => ({
@@ -218,7 +304,7 @@ describe("Paso a paso", () => {
 
   it.each(["ugc-sin-producto", "historia-simple"])("%s: lleva el cierre pedido y se cambia después sin repetir las escenas", async (formato) => {
     const s = await abrir(), { proyectos, avatares } = s.ctx.services;
-    const { id } = proyectos.crear({ datos: { formato, brief: { ...brief, cierre: cierre({ instrucciones: "Fondo rojo" }) } } } as Parameters<typeof proyectos.crear>[0]);
+    const { id } = proyectos.crear({ datos: { formato, calidad: "1080p", brief: { ...brief, cierre: cierre({ instrucciones: "Fondo rojo" }) } } } as Parameters<typeof proyectos.crear>[0]);
     const version = (paso: string) => proyectos.ver(id).pasos.find((p) => p.id === paso)!.version;
     const aprobar = (paso: string) => proyectos.aprobar(id, paso, { version: version(paso), aceptarAvisos: true });
     await aprobar("datos");
@@ -257,5 +343,7 @@ describe("Paso a paso", () => {
     await cambiar(cierre({ instrucciones: "Fondo rojo", imagen: "cierre.png", usoImagen: "tal_cual" }));
     expect(await producir()).toSatisfy((c: number[]) => parecido(c, VERDE));
     expect(s.tipos()).toEqual([]);
+    // Lo que se dibuja con código no tiene calidad que elegir.
+    if (formato === "ugc-sin-producto") expect(s.ctx.queue.group(id).findLast((t) => t.type.endsWith("montaje"))!.payload).toMatchObject({ calidad: "1080p" });
   }, 90_000);
 });

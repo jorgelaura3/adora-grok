@@ -81,7 +81,7 @@ function Formulario({ cat, f }: { cat: Catalogo; f: Formato }) {
       </div>
       <p className="muted">{f.resumen} Primero, cuéntanos de tu negocio.</p>
       <form ref={revision.formulario} noValidate onSubmit={crear}>
-        <FormFicha x={x} f={f} cat={cat} errores={errores} cambiar={cambiar} alSubir={revision.alSubir} />
+        <FormFicha motor={motor} x={x} f={f} cat={cat} errores={errores} cambiar={cambiar} alSubir={revision.alSubir} />
         <SelectorMotor valor={motor} alCambiar={(m) => { bor.poner("formato", f.id); bor.poner("motor", m); }} />
         {accion.error && <p role="alert" className="panel v1-fallo"><strong>No se pudo crear el proyecto.</strong> {accion.error} Tus datos siguen aquí.</p>}
         <div className="v1-pie">

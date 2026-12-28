@@ -3,8 +3,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HTTPException } from "hono/http-exception";
-import type { Guion } from "../../../shared/schemas.ts";
+import { conCalidad, type Calidad, type Guion } from "../../../shared/schemas.ts";
 import type { ContextoTrabajo, Ctx } from "../../contracts.ts";
+import { lienzoDe } from "../../montage/lienzo.ts";
 import type { EscenaVisual } from "../../scenes/tipos.ts";
 import { palabras } from "../../script/reparto.ts";
 import { PALABRAS_POR_SEGUNDO, plano } from "../../script/revision.ts";
@@ -15,7 +16,7 @@ import { partirLargas } from "../production/plan.ts";
 import type { PedidoProduccion, PlanProduccion, ProductorFormato } from "../production/tipos.ts";
 import { comprobarArchivos } from "./archivos.ts";
 import { clipDeCelular, leerGrabacion, repartirGrabacion } from "./celular.ts";
-import { CIERRE, encolarMontaje, estimacion, faltanMotores, filmar, hayVoz, hechos, lienzo, narrar, repetirEscena, resultado, resumir, seDice, segundosMuda, type Voces } from "./comun.ts";
+import { CIERRE, encolarMontaje, estimacion, faltanMotores, filmar, hayVoz, hechos, narrar, repetirEscena, resultado, resumir, seDice, segundosMuda, type Voces } from "./comun.ts";
 import { FRANJA } from "./lienzo.ts";
 
 const TIPO_PANTALLA = "grafico.pantalla";
@@ -23,7 +24,7 @@ const FALTA_GRABACION = "Falta la grabación de pantalla de tu app.";
 
 type EscenaGuion = PedidoProduccion["guion"]["escenas"][number];
 /** `escenas` son todas las que muestran la grabación, en orden; `indice` dice cuál es esta. */
-interface CargaPantalla { video: string; indice: number; escenas: { vozId?: string; segundos: number }[] }
+interface CargaPantalla { video: string; indice: number; calidad?: Calidad; escenas: { vozId?: string; segundos: number }[] }
 
 const PANTALLA = /(?<!\p{L})(?:app|aplicacion|pantallas?|celular|telefono|movil|interfaz|grabacion|tablet|laptop|computadora?|monitor|menu|panel)(?!\p{L})/u;
 const muestraPantalla = (e: EscenaGuion) => PANTALLA.test(plano(e.queSeVe));
@@ -45,7 +46,7 @@ export function registrarApp(ctx: Ctx) {
     const dir = await mkdtemp(join(tmpdir(), "pantalla-"));
     try {
       const salida = join(dir, "escena.mp4");
-      await clipDeCelular({ ruta, forma, trozo: repartirGrabacion(duracion, duraciones)[c.indice]!, segundos: seconds, lienzo: lienzo(ctx), salida, signal });
+      await clipDeCelular({ ruta, forma, trozo: repartirGrabacion(duracion, duraciones)[c.indice]!, segundos: seconds, lienzo: lienzoDe(ctx, c.calidad), salida, signal });
       const key = ctx.storage.nuevaClave("mp4");
       await ctx.storage.put(key, { path: salida }, "video/mp4");
       const avisos = duracion < total * 0.75
@@ -129,7 +130,7 @@ export function productorApp(ctx: Ctx): ProductorFormato {
       const voces = narrar(ctx, p, narradas(p.proyecto, guion.escenas, enCelular), { voz: vozDe(p).id, quien: personaDe(p).descripcion, dependsOn });
       const partes = grabadas.map((e) => ({ vozId: voces[e.numero]?.jobId, segundos: segundosMuda(e) }));
       const pantallas = grabadas.map((e, indice) => {
-        const payload: CargaPantalla = { video, indice, escenas: partes };
+        const payload: CargaPantalla = { video, indice, escenas: partes, ...conCalidad(p.proyecto.datos.calidad) };
         return { numero: e.numero, clipJobId: p.encolar({
           type: TIPO_PANTALLA, key: `pantalla:${resumir(payload)}`, payload, dependsOn: [...dependsOn, ...partes.flatMap((x) => (x.vozId ? [x.vozId] : []))],
         }) };

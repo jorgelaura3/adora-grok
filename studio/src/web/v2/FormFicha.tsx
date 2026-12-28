@@ -1,10 +1,13 @@
 import { useState } from "react";
 import type { Catalogo, Formato } from "../../shared/catalog.ts";
+import type { Cotizacion } from "../../server/costs/tipos.ts";
+import { Desglose, PrecioTotal, SelectorCalidad } from "../engines/Calidad.tsx";
+import { useCosto } from "../engines/costo.ts";
 import { LIMITE, MAX, type Errores } from "../v1/borrador.ts";
 import { Campo } from "../v1/campos.tsx";
 import { GrupoCierre } from "../v1/FormCierre.tsx";
 import { Fotos, Video } from "./Archivos.tsx";
-import { duracionesDe, esTendencia, maxFotos, minFotos, opcionesDe, type Ficha } from "./ficha.ts";
+import { duracionesDe, esTendencia, maxFotos, minFotos, opcionesDe, paraPrecio, type Ficha } from "./ficha.ts";
 import { Tendencia } from "./Tendencia.tsx";
 
 export const GRUPO: Record<Formato["opciones"][number], [nombre: string, vacio: string]> = {
@@ -12,9 +15,11 @@ export const GRUPO: Record<Formato["opciones"][number], [nombre: string, vacio: 
   modoVoz: ["Voz", "La del clip"], estiloAnimacion: ["Tipo de animación", "Animación 3D familiar"], estiloGrafico: ["Aspecto de los gráficos", "Plano"], estilo: ["Estilo de edición", "Clásico"],
 };
 
-export function FormFicha({ x, f, cat, errores, cambiar, alSubir, proyecto }: {
+export function FormFicha({ x, f, cat, errores, cambiar, alSubir, proyecto, motor }: {
   /** El que se está editando; sin él, es uno nuevo. */
   proyecto?: string;
+  /** Con qué se hará; sin él, el de por defecto. */
+  motor?: string | null;
   x: Ficha; f: Formato; cat: Catalogo; errores: Errores; cambiar(parte: Partial<Ficha> | ((x: Ficha) => Partial<Ficha>)): void; alSubir(que: "fotos" | "video" | "cierre", n: number): void;
 }) {
   const texto = (id: keyof typeof LIMITE & keyof Ficha) =>
@@ -26,6 +31,7 @@ export function FormFicha({ x, f, cat, errores, cambiar, alSubir, proyecto }: {
   const duracion = largos.some(([, s]) => s === x.duracion) ? x.duracion : comoOriginal ? null : base[1]![1];
   // «Voz del clip» es lo mismo que no elegir.
   const listas = f.opciones.map((g) => [g, opcionesDe(cat, g).filter((o) => o.id !== "original")] as const);
+  const precio = useCosto<Cotizacion>("/costos/proyectos", paraPrecio(x, f, motor));
   return (
     <>
       <div className="v1-dos">
@@ -92,6 +98,10 @@ export function FormFicha({ x, f, cat, errores, cambiar, alSubir, proyecto }: {
           ))}
         </div>
       )}
+      {f.usaMotorVideo && <SelectorCalidad valor={x.calidad} alCambiar={(calidad) => cambiar({ calidad })} cotizacion={precio.datos} />}
+      <PrecioTotal cotizacion={precio.datos} valor={x.calidad} calculando={precio.calculando} error={precio.error} de="por cada video"
+        nota={`Con su estrategia y su guion. Después puedes hacer hasta 3.${f.avatar ? " Crear una persona nueva se cobra aparte." : ""}`} />
+      <Desglose filas={precio.datos?.desglose} />
     </>
   );
 }

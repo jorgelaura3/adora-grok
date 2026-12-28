@@ -1,6 +1,6 @@
 // Productor de los formatos en los que salen personas.
 import { createHash, randomUUID } from "node:crypto";
-import type { Guion } from "../../../shared/schemas.ts";
+import { conCalidad, type Guion } from "../../../shared/schemas.ts";
 import type { Ctx } from "../../contracts.ts";
 import { trabajosDeCierre } from "../../cierre/module.ts";
 import { vaPorPartes } from "../../audio/voz.ts";
@@ -76,9 +76,10 @@ export function crearProductorPersonas(ctx: Ctx, variante?: VarianteFormato): Pr
   function encolarVersiones(p: PedidoProduccion, plan: PlanVideo, voces: Voces, piezas: PlanProduccion["escenas"]): PlanProduccion {
     const { proyecto: { id, datos }, encolar } = p, { guion } = plan;
     const clipDe = (numero: number) => piezas.find((x) => x.numero === numero)!.clipJobId!;
-    const toma = (payload: CargaToma) => encolar({
+    const calidad = conCalidad(datos.calidad);
+    const toma = (pieza: CargaToma) => { const payload = { ...pieza, ...calidad }; return encolar({
       type: TIPO_TOMA, key: `toma:${resumir(payload)}`, payload, dependsOn: [...new Set([...payload.cuadros, ...(payload.voz ? [payload.voz.clip] : [])])],
-    });
+    }); };
     const vozDeClip = (parte: string) => {
       const h = plan.hablas.find((x) => x.tramos.some((t) => t.id === parte));
       return h && { clip: clipDe(h.numero), textos: h.tramos.map((t) => t.texto), parte: h.tramos.findIndex((t) => t.id === parte) };
@@ -101,7 +102,7 @@ export function crearProductorPersonas(ctx: Ctx, variante?: VarianteFormato): Pr
     const estilo = datos.opciones.estilo;
     const comun = {
       tarjeta: { titular, oferta, detalle, llamado, marca: brief.marca, destino: brief.destino, ...(fotoKey && { fotoKey }) },
-      fondo: clipDe(guion.escenas.at(-1)!.numero), musica: formato.musica, ...(estilo && ESTILOS[estilo] && { estilo }),
+      fondo: clipDe(guion.escenas.at(-1)!.numero), musica: formato.musica, ...(estilo && ESTILOS[estilo] && { estilo }), ...calidad,
       piezas: [...new Set(piezas.flatMap((x) => [x.imagenJobId!, x.clipJobId!])), ...trabajosDeCierre(cierreMedida)], ...(cierreMedida && { cierre: cierreMedida }),
     };
     const montar = (nombre: string, escenas: CargaMontaje["escenas"], vozCierre?: string) => {
@@ -200,7 +201,7 @@ export function crearProductorPersonas(ctx: Ctx, variante?: VarianteFormato): Pr
         const salen = (x: EscenaVisual) => personas.filter((q) => x.personas?.includes(q.label) ?? true);
         const imagen = resumir([comun, salen(suya), suya.fotograma ?? suya.queSeVe, suya.objetivo]);
         const segundos = e.segundos && segundosDeClip(e.segundos);
-        return { imagen, clip: resumir([imagen, salen(e), e.queSeVe, e.objetivo, segundos, e.vozJobId && voces[e.numero]!.huella, e.tono, e.speech, ...(e.camara ? [e.camara] : [])]) };
+        return { imagen, clip: resumir([imagen, salen(e), e.queSeVe, e.objetivo, segundos, e.vozJobId && voces[e.numero]!.huella, e.tono, e.speech, ...(e.camara ? [e.camara] : []), ...Object.values(conCalidad(datos.calidad))]) };
       };
       const previas = p.anterior?.escenas ?? [];
       const nuevas: EscenaVisual[] = [];
@@ -215,7 +216,7 @@ export function crearProductorPersonas(ctx: Ctx, variante?: VarianteFormato): Pr
         return { numero: e.numero, imagenJobId, clipJobId: clip?.clipJobId, huellas };
       });
       const ids = nuevas.length ? servicioEscenas.encolar({
-        ...comun, groupId, personas, escenas: nuevas, prefijo: p.anterior ? `${prefijo}-${randomUUID().slice(0, 8)}` : prefijo,
+        ...comun, calidad: datos.calidad, groupId, personas, escenas: nuevas, prefijo: p.anterior ? `${prefijo}-${randomUUID().slice(0, 8)}` : prefijo,
       }) : { imagenes: [], clips: [] };
       return encolarVersiones(p, plan, voces, piezas.map((x, i) => {
         const n = nuevas.findIndex((e) => e.numero === x.numero), { nombre } = plan.visuales[i]!;

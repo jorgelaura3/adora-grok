@@ -72,7 +72,7 @@ export function crearRevisorClip(ctx: Ctx): RevisorClip {
         await ctx.storage.put(k, { path: jpg }, "image/jpeg");
       }
       const inputs: Entrada[] = [{ role: "first_frame", key: imagen }, ...cuadros.map((k, i): Entrada => ({ role: "media", key: k, label: String(i + 1) }))];
-      const { problemas } = await pedirJson(ctx, { motor, signal, schema: RevisionClip, inputs, prompt: prompt({ escena, producto }, cuadros.length) });
+      const { problemas } = await pedirJson(ctx, { motor, signal, schema: RevisionClip, inputs, corta: true, prompt: prompt({ escena, producto }, cuadros.length) });
       const enVarios = (momentos: number[]) => new Set(momentos.filter((m) => cuadros[m - 1])).size >= MOMENTOS_MINIMOS;
       return problemas.filter((p) => p.grave && p.certeza >= CERTEZA_MINIMA && enVarios(p.momentos) && p.detalle.trim())
         .map(({ detalle, donde }) => `${detalle.trim().replace(/\.+$/, "")}${donde.trim() && ` (${donde.trim().replace(/\.+$/, "")})`}`);

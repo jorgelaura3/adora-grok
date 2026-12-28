@@ -1,3 +1,4 @@
+import { conCalidad } from "../../shared/schemas.ts";
 import type { Ctx, Trabajo } from "../contracts.ts";
 import type { CargaClip, CargaImagen, Escenas, EscenaVigente, EscenaVisual, EstadoImagen, PedidoEscenas, PersonaVisual, ResultadoClipEscena } from "./tipos.ts";
 
@@ -126,7 +127,7 @@ export function crearEscenas(ctx: Ctx): Escenas {
         conImagen.forEach(imagen);
         const imagenes = p.escenas.map((e) => e.imagenJobId ?? propias.get(e.imagenDe ?? e.numero)!);
         const clips = p.escenas.map((escena, i) => encolarTrabajo(TIPO_CLIP, groupId, {
-          ...comun(escena), imagenJobId: imagenes[i]!, referenciaJobId: referencia,
+          ...comun(escena), ...conCalidad(p.calidad), imagenJobId: imagenes[i]!, referenciaJobId: referencia,
           dependsOn: [imagenes[i]!, ...(escena.vozJobId ? [escena.vozJobId] : [])],
         }));
         return { imagenes, clips };

@@ -1,6 +1,6 @@
 import type { CierreEncargado } from "../cierre/module.ts";
-import type { Costo } from "../costs/tipos.ts";
-import type { Brief, CierreMedida, Etapa, EstadoVideo, Guion, ItemCarrito } from "../../shared/schemas.ts";
+import type { Costo, Cotizacion } from "../costs/tipos.ts";
+import type { Brief, Calidad, CierreMedida, Etapa, EstadoVideo, Guion, ItemCarrito } from "../../shared/schemas.ts";
 
 export const TIPO_GUION = "v1.guion";
 export const TIPO_VOZ = "v1.voz";
@@ -13,6 +13,8 @@ export interface PedidoVideoV1 {
   motor?: string;
   /** El video es anterior a guardarlo y se averiguó después. */
   motorDeducido?: true;
+  /** Sin ella, 720p. */
+  calidad?: Calidad;
   /** Con varias copias de la misma idea en el lote, cuál es esta (desde 0). */
   toma: number; tomas: number;
 }
@@ -36,7 +38,7 @@ export interface VistaVideo {
   escenas: { numero: number; imagenKey?: string; clipKey?: string }[];
   /** La voz es una sola canción: la letra no se cambia por escena. */
   cantado?: true;
-  pedido: { brief: Brief; item: ItemCarrito };
+  pedido: { brief: Brief; item: ItemCarrito; calidad?: Calidad };
   /** Solo para el administrador: el invitado que lo pidió. */
   pedidoPor?: string;
   /** Con el que se hace todo lo del video. Falta en los que son anteriores a esta opción. */
@@ -58,7 +60,7 @@ export interface Estimacion {
 export interface CambioCierre { cierre?: CierreMedida; /** Lo que se dice al final. */ voz?: string }
 
 /** Lo que costaría un pedido que todavía no se crea. */
-export interface EstimacionPedido { videos: number; costo: Costo }
+export interface EstimacionPedido extends Cotizacion { videos: number }
 
 export interface CargaGuion { videoId: string }
 export interface CargaVoz { narracionId: string; parte: string }

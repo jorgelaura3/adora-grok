@@ -6,7 +6,8 @@ import { revisaClips, revisaPiezas } from "../review/clip.ts";
 import { TIPO_CANCION } from "../music/module.ts";
 import { tramosPrevistos } from "../music/estimar.ts";
 import { pedidoMusica, type PedidoCancion } from "../music/pedido.ts";
-import { pedidoClip, pedidoImagen } from "../scenes/pedidos.ts";
+import { conCalidadPosible } from "../scenes/calidad.ts";
+import { pedidoClip, pedidoImagen, segundosDeClip } from "../scenes/pedidos.ts";
 import { TIPO_CLIP, TIPO_IMAGEN } from "../scenes/servicio.ts";
 import type { CargaClip, CargaImagen, EstadoClip, EstadoImagen } from "../scenes/tipos.ts";
 import { palabras } from "../script/reparto.ts";
@@ -15,6 +16,15 @@ import type { Previsto } from "./tipos.ts";
 
 /** El precio de un texto o una voz no depende de lo que dice. La voz debe existir: hay motores que rechazan una desconocida. */
 export const TEXTO: Previsto["pedido"] = { kind: "text", prompt: "-", jsonSchema: {} };
+const REVISION: Previsto["pedido"] = { ...TEXTO, corta: true };
+/** Lo normal es que una revisión cueste menos que un guion; el máximo cuenta por si el modelo piensa igual de largo. */
+export const revisiones = (motor: string | undefined, minimo: number, maximo: number): Previsto[] =>
+  [{ motor, pedido: REVISION, minimo, maximo: 0 }, { motor, pedido: TEXTO, minimo: 0, maximo }];
+/** Lo medido en videos reales: quien habla suele decir una frase más corta que la que cabe en la escena. */
+const FRASE_CORTA = 2;
+/** Para un guion que la IA aún no escribe: el mínimo cuenta con frases más cortas en los clips hablados. */
+export const sinGuion = (previstos: Previsto[]): Previsto[] => previstos.flatMap((p) => (p.pedido.kind === "video" && p.pedido.speech
+  ? [{ ...p, pedido: { ...p.pedido, seconds: segundosDeClip(p.pedido.seconds - FRASE_CORTA) }, maximo: 0 }, { ...p, minimo: 0 }] : [p]));
 export const VOZ: Previsto["pedido"] = { kind: "voice", prompt: "-", language: "es", voice: "cercano" };
 
 /** Lo que dura una voz: medido si ya se grabó; si no, según su texto. */
@@ -60,13 +70,13 @@ export function crearPrevision(ctx: Ctx) {
         const imagenes = Math.max(0, quedan - (porRevisar ? 1 : 0));
         return [
           { motor, pedido: pedidoImagen(c, c.producto.fotos, []), minimo: porRevisar || externalId ? 0 : Math.min(1, imagenes), maximo: imagenes },
-          ...(revisa ? [{ motor, pedido: TEXTO, minimo: revisionId ? 0 : Math.min(1, quedan), maximo: quedan }] : []),
+          ...(revisa ? revisiones(motor, revisionId ? 0 : Math.min(1, quedan), quedan) : []),
         ];
       }
       case TIPO_CLIP: {
-        const revision = (minimo: number): Previsto[] => (revisaClips(ctx, motor) ? [{ motor, pedido: TEXTO, minimo, maximo: 1 }] : []);
+        const revision = (minimo: number): Previsto[] => (revisaClips(ctx, motor) ? revisiones(motor, minimo, 1) : []);
         const c = t.payload as CargaClip, { vozJobId, segundos = 0 } = c.escena;
-        const pedir = (s: number) => pedidoClip(c, "imagen.png", c.producto.fotos, s);
+        const pedir = (s: number) => conCalidadPosible(ctx, motor, pedidoClip(c, "imagen.png", c.producto.fotos, s));
         // Nadie canta a la medida exacta: hasta tener la canción, cada clip puede durar un poco menos o más.
         if (vozJobId && sinCantar(ctx, vozJobId)) {
           const s = segundosDeVoz(ctx, vozJobId);

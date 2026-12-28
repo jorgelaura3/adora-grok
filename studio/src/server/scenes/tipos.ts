@@ -1,4 +1,5 @@
 import type { Aspecto, PedidoVideo } from "../../shared/engine.ts";
+import type { Calidad } from "../../shared/schemas.ts";
 import type { OpcionesMotor, Trabajo } from "../contracts.ts";
 import type { Zona } from "../montage/franja.ts";
 
@@ -49,6 +50,8 @@ export interface PedidoEscenas {
   /** Sin fotos, una escena fija el aspecto del producto para las demás. Con true no se hace: no hay un objeto que repetir. */
   sinReferencia?: boolean;
   aspecto: Aspecto;
+  /** De los clips; la imagen inicial es siempre la misma. Sin ella, 720p. */
+  calidad?: Calidad;
   motor?: string;
   dependsOn?: string[];
 }
@@ -86,6 +89,7 @@ export interface CargaImagen extends CargaComun {
 }
 export interface CargaClip extends CargaComun {
   imagenJobId: string;
+  calidad?: Calidad;
   /** Clip de la misma imagen: si la voz nueva pide los mismos segundos, se aprovecha en vez de generar otro. */
   anteriorJobId?: string;
   /** Lo que salió mal en el clip que este reemplaza. */

@@ -24,7 +24,7 @@ export function recursoDe(ctx: Ctx, ruta: string): string | undefined {
 const FAMILIAS = ["gemini", "nano banana", "seedream", "seedance", "pixverse", "minimax", "happywan", "ace-step", "grok imagine", "grok", "piper", "bytedance", "google", "alibaba"];
 /** Campos con mensajes del estudio. Lo que escribe la persona no se toca. */
 const MENSAJE = /^(error|avisos|falta|faltan|motivo|mensaje|detalles|etapa|etiqueta)$/;
-const OCULTO = /^(motor|motorDeducido|modelo|modelos|model|proveedor|con)$/;
+const OCULTO = /^(motor|motorDeducido|modelo|modelos|model|proveedor|con|desglose)$/;
 
 type Fila = { pedidos?: Record<string, number>; usd?: number | Record<string, number> | null };
 /** El desglose por motor, en una sola fila. */

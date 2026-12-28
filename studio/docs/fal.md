@@ -19,8 +19,8 @@ Campos y precios leídos el 2026-12-22 en la página de cada modelo. Están como
 
 | Modelo | Resolución usada | Precio | Segundos | Formatos | Fotos |
 |---|---|---|---|---|---|
-| HappyWan ([imagen](https://fal.ai/models/alibaba/happy-wan/image-to-video), [fotos](https://fal.ai/models/alibaba/happy-wan/reference-to-video), [texto](https://fal.ai/models/alibaba/happy-wan/text-to-video)) | 720p | 0,10 por segundo; 0,05 hasta el 2027-01-14 | 2 a 45 | 9:16, 1:1, 16:9 | 50 |
-| PixVerse V7 ([imagen](https://fal.ai/models/pixverse/v7/image-to-video), [fotos](https://fal.ai/models/pixverse/v7/reference-to-video), [texto](https://fal.ai/models/pixverse/v7/text-to-video)) | 720p | 0,07104 por segundo | 3 a 60 | 9:16, 1:1, 16:9 | 30 |
+| HappyWan ([imagen](https://fal.ai/models/alibaba/happy-wan/image-to-video), [fotos](https://fal.ai/models/alibaba/happy-wan/reference-to-video), [texto](https://fal.ai/models/alibaba/happy-wan/text-to-video)) | 480p, 720p o 1080p, según la calidad | 0,05, 0,10 o 0,20 por segundo; la mitad hasta el 2027-01-14 | 2 a 45 | 9:16, 1:1, 16:9 | 50 |
+| PixVerse V7 ([imagen](https://fal.ai/models/pixverse/v7/image-to-video), [fotos](https://fal.ai/models/pixverse/v7/reference-to-video), [texto](https://fal.ai/models/pixverse/v7/text-to-video)) | 480p, 720p, 1080p o 2K, según la calidad | 0,03552, 0,07104, 0,14208 o 0,2664 por segundo | 3 a 60 | 9:16, 1:1, 16:9 | 30 |
 | Nano Banana 2 ([texto](https://fal.ai/models/fal-ai/nano-banana-2), [fotos](https://fal.ai/models/fal-ai/nano-banana-2/edit)) | 1K | 0,08 por imagen | – | los cuatro | 14 |
 | Seedream 4.5 ([texto](https://fal.ai/models/fal-ai/bytedance/seedream/v4.5/text-to-image), [fotos](https://fal.ai/models/fal-ai/bytedance/seedream/v4.5/edit)) | 2K | 0,04 por imagen | – | los cuatro | 10 |
 

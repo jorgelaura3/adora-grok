@@ -1,5 +1,6 @@
 // Textos y entradas que recibe el motor para la imagen y el clip de una escena.
 import type { Entrada, PedidoImagen, PedidoVideo } from "../../shared/engine.ts";
+import { conCalidad } from "../../shared/schemas.ts";
 import { plano } from "../script/revision.ts";
 import type { CargaClip, CargaImagen, PersonaVisual, ProductoVisual } from "./tipos.ts";
 
@@ -83,6 +84,7 @@ export function pedidoClip(c: CargaClip, imagen: string, fotos: string[], segund
     aspect: c.aspecto,
     seconds: segundosDeClip(segundosVoz),
     audio,
+    ...conCalidad(c.calidad),
     ...(speech && { speech }),
     prompt: unir(
       "Anima la imagen inicial en un solo plano continuo, sin cortes.",

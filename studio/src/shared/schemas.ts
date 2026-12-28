@@ -4,7 +4,14 @@ import { z } from "zod";
 export const PAISES = ["PE", "MX", "CO", "EC", "BO", "CL", "AR", "ES", "LA"] as const;
 export const DESTINOS = ["whatsapp", "mensaje", "web", "boton"] as const;
 export const VOCES = ["energico", "cercano", "calida", "alegre"] as const;
-export const CALIDADES = ["normal", "economica"] as const;
+/** De menor a mayor. */
+export const CALIDADES = ["480p", "720p", "1080p", "2k"] as const;
+export type Calidad = (typeof CALIDADES)[number];
+export const CALIDAD_NORMAL = "720p" satisfies Calidad;
+/** Los pedidos viejos traen «normal» o «economica», que siempre salieron en 720p. */
+export const Calidad = z.enum([...CALIDADES, "normal", "economica"]).transform((c): Calidad => (c === "normal" || c === "economica" ? CALIDAD_NORMAL : c));
+/** Va solo si no es la de siempre: así lo guardado antes y lo de ahora son iguales. */
+export const conCalidad = (c?: Calidad): { calidad?: Calidad } => (c && c !== CALIDAD_NORMAL ? { calidad: c } : {});
 export const OBJETIVOS = ["gancho", "problema", "producto", "resultado", "oferta"] as const;
 export const TIPOS_ESCENA = ["narrador", "dialogo", "cancion", "mudo"] as const;
 
@@ -124,7 +131,7 @@ export const PedidoV1 = z.object({
   pedidoId: z.string().min(1).max(100).optional(),
   brief: Brief,
   carrito: z.array(ItemCarrito).min(1).max(20),
-  calidad: z.enum(CALIDADES).default("economica"),
+  calidad: Calidad.default(CALIDAD_NORMAL),
   /** Motor elegido; vacío = el de por defecto. */
   motor: z.string().optional(),
 }).superRefine((p, ctx) => {

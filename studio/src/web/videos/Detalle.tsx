@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, ApiError } from "../api.ts";
+import { nombreCalidad } from "../engines/Calidad.tsx";
 import { UsoMotores } from "../engines/Costo.tsx";
 import { useAccion, useSeguir } from "../v1/seguir.ts";
 import { anguloDe, Avance, Avisos, enlaceDescarga, nombrarTema, terminado, useCatalogo, type Video } from "../v1/video.tsx";
@@ -63,7 +64,7 @@ export function Detalle() {
     <div className="v1">
       <p><Link to="/videos">Mis videos</Link></p>
       <h1 id="titulo">{brief.marca}: {tema(item.tematica)}</h1>
-      <p className="muted vid-sub">{[angulo, fecha(v), v.pedidoPor && `pedido por ${v.pedidoPor}`].filter(Boolean).join(", ")}</p>
+      <p className="muted vid-sub">{[angulo, v.pedido.calidad && `en ${nombreCalidad(v.pedido.calidad)}`, fecha(v), v.pedidoPor && `pedido por ${v.pedidoPor}`].filter(Boolean).join(", ")}</p>
       {aviso && <p role="alert" className="error">{aviso}</p>}
 
       <div className="vid-detalle">

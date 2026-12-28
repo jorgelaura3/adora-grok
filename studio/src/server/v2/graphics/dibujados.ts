@@ -4,10 +4,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx } from "../../contracts.ts";
+import { lienzoDe } from "../../montage/lienzo.ts";
 import { opcionesDeTrabajo, pedirJson } from "../../script/pedir.ts";
 import type { PlanProduccion, ProductorFormato } from "../production/tipos.ts";
 import { comprobarArchivos } from "./archivos.ts";
-import { CIERRE, encolarMontaje, estimacion, faltanMotores, hayVoz, hechos, lienzo, narrar, resultado, resumir, segundosMuda } from "./comun.ts";
+import { CIERRE, encolarMontaje, estimacion, faltanMotores, hayVoz, hechos, narrar, resultado, resumir, segundosMuda } from "./comun.ts";
 import { dibujarExplicado } from "./explicado.ts";
 import { prepararFoto } from "./foto.ts";
 import { dibujarHistoria } from "./historia.ts";
@@ -57,7 +58,7 @@ export function registrarDibujados(ctx: Ctx) {
         ? dibujarHistoria({ ...comun, anterior: antes.at(-1)?.momento, repeticion: antes.filter((x) => x.momento === escena.momento).length })
         : dibujarExplicado({ ...comun, indice: c.indice, tema: c.tema, hayAnterior: c.indice > 0 });
       const salida = join(dir, "escena.mp4");
-      await animar(cuadro, seconds, lienzo(ctx), salida, signal, (v) => progress(v * 0.95, "Dibujando escena"));
+      await animar(cuadro, seconds, lienzoDe(ctx), salida, signal, (v) => progress(v * 0.95, "Dibujando escena"));
       const key = ctx.storage.nuevaClave("mp4");
       await ctx.storage.put(key, { path: salida }, "video/mp4");
       return { key, seconds };

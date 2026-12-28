@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as dormir } from "node:timers/promises";
 import type { EstadoMotor, Motor, PedidoMotor, ResultadoMotor } from "../../../shared/engine.ts";
+import { CALIDADES } from "../../../shared/schemas.ts";
 import type { Almacen } from "../../contracts.ts";
 import { crearArchivo, FORMATO } from "./archivos.ts";
 import { ejemploDeEsquema } from "./esquema.ts";
@@ -59,6 +60,7 @@ export function crearMotorMock(almacen: () => Almacen): Motor {
     kinds: ["text", "image", "video", "voice", "music"],
     falta: () => null,
     costo: () => 0,
+    calidades: () => CALIDADES,
     async start(pedido) {
       const una = FALLO_UNA_VEZ.exec(pedido.prompt)?.[1];
       let clase = "";
