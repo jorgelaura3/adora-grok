@@ -52,6 +52,12 @@ export function crearMotores(config: Pick<Config, "env">): Motores {
   const motores = new Map<string, Motor>();
   const { env } = config;
   const avisos: Parameters<Motores["alPedir"]>[0][] = [];
+  const cobros: Parameters<Motores["alCobrar"]>[0][] = [];
+  const consultar = async (motor: Motor, id: string, pedido: PedidoMotor): Promise<EstadoMotor> => {
+    const e = await motor.poll(id, pedido);
+    if (e.status !== "running" && e.costo !== undefined) for (const f of cobros) try { f(id, e.costo); } catch (x) { console.warn(`No se pudo anotar lo que cobró ${motor.nombre}: ${(x as Error).message}`); }
+    return e;
+  };
   const avisar = (...a: Parameters<(typeof avisos)[number]>) => {
     for (const f of avisos) try { f(...a); } catch (e) { console.warn(`No se pudo anotar un pedido a ${a[0].nombre}: ${(e as Error).message}`); }
   };
@@ -121,7 +127,7 @@ export function crearMotores(config: Pick<Config, "env">): Motores {
       for (;;) {
         let estado: EstadoMotor;
         try {
-          estado = await conSenal(motor.poll(id, pedido), signal);
+          estado = await conSenal(consultar(motor, id, pedido), signal);
           ultimoError = "";
         } catch (e) {
           // Una caída del almacén o de la red no pierde lo que ya se está generando.
@@ -156,7 +162,7 @@ export function crearMotores(config: Pick<Config, "env">): Motores {
         const mirar = () => {
           // El reloj del pedido ya venció: esta consulta lleva su propio límite, por si el servicio no contesta.
           const limite = AbortSignal.timeout(Math.min(limiteMs, ULTIMA_CONSULTA_MS));
-          return conSenal(motor.poll(actual, pedido), opts.signal ? AbortSignal.any([opts.signal, limite]) : limite).catch(() => null);
+          return conSenal(consultar(motor, actual, pedido), opts.signal ? AbortSignal.any([opts.signal, limite]) : limite).catch(() => null);
         };
         let ultimo = await mirar();
         if (ultimo?.status === "failed" && ultimo.retryable === false && !ultimo.anulado) throw new ErrorDefinitivo(`${motor.nombre}: ${ultimo.error}`);
@@ -194,6 +200,7 @@ export function crearMotores(config: Pick<Config, "env">): Motores {
     resolve,
     run,
     alPedir(aviso) { avisos.push(aviso); },
+    alCobrar(aviso) { cobros.push(aviso); },
   };
 }
 

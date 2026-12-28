@@ -87,6 +87,8 @@ export interface VistaProyecto {
   pasos: VistaPaso[];
   /** Con el que se hace todo el proyecto. Falta en los que son anteriores a esta opción: usan el de por defecto. */
   motor?: { id: string; nombre: string };
+  /** Solo para el administrador: el invitado que lo pidió. */
+  pedidoPor?: string;
 }
 export type ResumenProyecto = Omit<VistaProyecto, "pasos"> & { estado: EstadoPaso | null };
 

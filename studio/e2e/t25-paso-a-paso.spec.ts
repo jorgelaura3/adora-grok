@@ -134,6 +134,17 @@ test("con personas: cambios en cada paso, recargas y un video que se puede ver y
   await expect(boton(page, "Elegir: opción 5")).toBeVisible(LARGO);
   await boton(page, "Elegir: opción 5").click();
   await expect(page.getByText("Persona lista.")).toBeVisible(LARGO);
+  // La muestra es de la persona elegida, y escucharla no cambia su voz.
+  const muestra = page.waitForRequest(/\/api\/voces\/alegre\/muestra\?.*persona=/);
+  await boton(page, "Escuchar la voz Alegre").click();
+  await muestra;
+  await expect(page.getByText("Suena la voz Alegre.")).toBeVisible(LARGO);
+  await expect(page.getByRole("combobox", { name: /^Voz de / })).toHaveValue("cercano");
+  if (process.env.CAPTURAS) for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await sinDesborde(page);
+    await page.screenshot({ path: `${process.env.CAPTURAS}/persona-${width}.png`, fullPage: true });
+  }
   await recargar(page, "Elige quién sale");
   await boton(page, "Aprobar y preparar los videos").click(LARGO);
 

@@ -9,6 +9,7 @@ import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import type { Almacen } from "../contracts.ts";
 import { ArchivoNoEncontrado, claveValida, tipoPorClave } from "./claves.ts";
+import { claveReal } from "./disfraz.ts";
 import { LIMITES, detectarTipo } from "./tipos.ts";
 
 const MB = 1024 * 1024;
@@ -16,7 +17,7 @@ const limite = (maxSize: number) =>
   bodyLimit({ maxSize, onError: (c) => c.json({ error: `El archivo supera el máximo de ${Math.floor(maxSize / MB)} MB` }, 413) });
 
 function claveDe(c: Context) {
-  const key = c.req.param("key") ?? "";
+  const key = claveReal(c.req.param("key") ?? "");
   if (!claveValida(key)) throw new HTTPException(400, { message: "Nombre de archivo no válido" });
   return key;
 }
@@ -67,7 +68,7 @@ export function rutasArchivos(app: Hono, storage: Almacen) {
       "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff",
     };
     const download = c.req.query("download");
-    if (download !== undefined) headers["Content-Disposition"] = adjunto(download || key);
+    if (download !== undefined) headers["Content-Disposition"] = adjunto(download || c.req.param("key"));
 
     if (c.req.method === "HEAD") {
       const info = await storage.head(key);

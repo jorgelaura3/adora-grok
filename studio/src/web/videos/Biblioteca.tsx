@@ -75,7 +75,7 @@ export function Biblioteca() {
               {terminado(v)
                 ? <p className="vid-estado" data-estado={v.estado}>{ESTADO[v.estado]}{v.estado === "completado" && v.error && ", con un cambio sin hacer"}</p>
                 : <Avance v={v} titulo={id} />}
-              <p className="muted vid-fecha"><time dateTime={v.creado}>{fecha(v)}</time></p>
+              <p className="muted vid-fecha"><time dateTime={v.creado}>{fecha(v)}</time>{v.pedidoPor && ` · ${v.pedidoPor}`}</p>
             </li>
           );
         })}

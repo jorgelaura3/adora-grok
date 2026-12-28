@@ -155,6 +155,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
         const videos = separar(pedido.carrito).map((parte) => {
           const id = randomUUID();
           tabla.crear(id, lote, { brief, motor, ...parte, ...conCalidad(pedido.calidad) });
+          ctx.services.recursos.anotar(id, "video", brief.marca);
           ctx.queue.enqueue({ type: TIPO_GUION, groupId: id, key: `${TIPO_GUION}:${id}`, payload: { videoId: id } satisfies CargaGuion });
           return { id, estado: "en_cola" as const };
         });
@@ -166,7 +167,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
       return presupuestar(pedido, (previstos) => ({ videos: separar(pedido.carrito).length, ...ctx.services.costos.cotizar(previstos, pedido.calidad) }));
     },
     ver: verId,
-    deLote: (lote) => tabla.lote(lote).map((v) => ver(ctx, tabla, v)),
+    deLote: (lote) => tabla.lote(lote).filter((v) => ctx.services.recursos.esVisible(v.id)).map((v) => ver(ctx, tabla, v)),
     recientes({ antes = Number.MAX_SAFE_INTEGER, limite, estado }) {
       const pasa = (v: VistaVideo) => !estado || estado === (v.estado === "en_cola" || v.estado === "dirigiendo" || v.estado === "produciendo" ? "en_curso" : v.estado);
       const videos: VistaVideo[] = [];
@@ -296,7 +297,6 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
       tabla.atomico(() => { tabla.borrar(id); ctx.queue.cancelGroup(id); });
       // Los que estaban en marcha sueltan sus archivos antes de borrarlos.
       const trabajos = await ctx.queue.idle(id, 10_000).catch(() => ctx.queue.group(id));
-      ctx.services.costos.olvidar(id);
       const claves = trabajos.flatMap((t) => {
         if (t.type === "voz.narracion") return ctx.services.audio.archivosDe(t.id);
         const r = t.result as { key?: string; original?: string } | null;

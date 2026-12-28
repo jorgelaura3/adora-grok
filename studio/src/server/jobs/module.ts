@@ -1,3 +1,4 @@
+import { agregarColumna } from "../access/recursos.ts";
 import type { Modulo } from "../contracts.ts";
 import { crearCola } from "./cola.ts";
 import { crearLimites, type Limites } from "./limites.ts";
@@ -32,6 +33,8 @@ export default {
     CREATE INDEX IF NOT EXISTS limites_uso_clave ON limites_uso (clave, at);
   `,
   setup(ctx) {
+    // Vacío = administrador, como todo lo anterior a los invitados.
+    agregarColumna(ctx.db, "trabajos", "persona", "TEXT NOT NULL DEFAULT ''");
     const fin = new AbortController();
     cierre.set(ctx, fin);
     ctx.queue = crearCola(ctx.db, { esperaMs: Number(ctx.config.env.JOBS_BACKOFF_MS || 2000) });

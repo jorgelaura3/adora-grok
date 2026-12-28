@@ -38,6 +38,8 @@ export interface VistaVideo {
   /** La voz es una sola canción: la letra no se cambia por escena. */
   cantado?: true;
   pedido: { brief: Brief; item: ItemCarrito; calidad?: Calidad };
+  /** Solo para el administrador: el invitado que lo pidió. */
+  pedidoPor?: string;
   /** Con el que se hace todo lo del video. Falta en los que son anteriores a esta opción. */
   motor?: { id: string; nombre: string; /** Se averiguó después: su cuenta de gastos puede estar incompleta. */ deducido?: true };
 }

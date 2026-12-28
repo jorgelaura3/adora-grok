@@ -16,7 +16,7 @@ import { tipoPorClave } from "../../storage/claves.ts";
 import { leerMedia } from "../grokbot/resultado.ts";
 import { API, crearApi, errorDeCuenta, esDeCupo, SinRespuesta, type ErrorRunware, type Respuesta } from "./api.ts";
 import type { ModeloVideo } from "./modelos.ts";
-import { comprobar, costoDe, crearTarea, entradasDe, modeloPara, type Adjunto } from "./tarea.ts";
+import { comprobar, costoDe, crearTarea, entradasDe, locutorDe, modeloPara, type Adjunto } from "./tarea.ts";
 
 const MB = 1024 * 1024;
 const MAX_RESULTADO = 500 * MB;
@@ -163,9 +163,11 @@ export function crearMotorRunware({ env, db, almacen, url = API, esperas = {} }:
       if (r.status >= 500) throw new Error(`Runware tiene un problema temporal (HTTP ${r.status}).`);
       return ausente(id, `Runware no encuentra el pedido ${id}. Comprueba que RUNWARE_API_KEY sea de la misma cuenta antes de volver a intentarlo.`);
     }
-    if (RECHAZO.test(codigo)) return fallo(`refused: ${explicar(e, r.status)}`);
+    if (RECHAZO.test(codigo)) return { ...fallo(`refused: ${explicar(e, r.status)}`), costo: 0 } as EstadoMotor;
     return fallo(explicar(e, r.status), e.retryable ?? /timeout|timedOut|provider|unavailable|overload|failed/i.test(codigo));
   }
+  /** Con `includeCost`, lo cobrado viene junto al resultado. */
+  const cobroDe = ({ cost }: Record<string, unknown>) => (typeof cost === "number" && cost >= 0 ? { costo: cost } : {});
   const esEstado = (r: Record<string, unknown> | EstadoMotor): r is EstadoMotor => r.status === "failed";
 
   return {
@@ -176,6 +178,7 @@ export function crearMotorRunware({ env, db, almacen, url = API, esperas = {} }:
     costo: (pedido) => costoDe(modeloPara(pedido), pedido),
     calidades: (pedido) => CALIDADES.filter((c) => (modeloPara(pedido) as ModeloVideo).calidades[c]),
     modelo: (pedido) => modeloPara(pedido).id,
+    locutor: locutorDe,
 
     async start(pedido, signal) {
       const modelo = modeloPara(pedido);
@@ -204,14 +207,16 @@ export function crearMotorRunware({ env, db, almacen, url = API, esperas = {} }:
       const nombre = `runware-${id}`;
       if (pedido.kind === "text") {
         const r = await resultado(id);
-        return r === null ? { status: "running" } : esEstado(r) ? r : leerTexto(r, modelo);
+        return r === null ? { status: "running" } : esEstado(r) ? r : { ...leerTexto(r, modelo), ...cobroDe(r) } as EstadoMotor;
       }
       const [campo, ext] = SALIDA[pedido.kind];
       const key = `${nombre}.${ext}`;
+      let cobro: { costo?: number } = {};
       if (!(await almacen().head(key))) {
         const r = await resultado(id);
         if (r === null) return { status: "running" };
         if (esEstado(r)) return r;
+        cobro = cobroDe(r);
         const origen = r[campo];
         if (typeof origen !== "string" || !/^https?:$/.test(URL.parse(origen)?.protocol ?? "")) return fallo(`la respuesta no trae el archivo generado (id ${id})`);
         // La próxima consulta vuelve a leer la dirección.
@@ -220,7 +225,7 @@ export function crearMotorRunware({ env, db, almacen, url = API, esperas = {} }:
       ausencias.delete(id);
       const final = await leerMedia(almacen(), nombre, key, pedido.kind);
       // Ya se cobró: un archivo que no sirve no se vuelve a pedir solo, porque lo normal es que se repita.
-      if (final.status === "failed") return { ...final, retryable: false };
+      if (final.status === "failed") return { ...final, retryable: false, ...cobro };
       if (final.status !== "done") return final;
       try {
         const signal = AbortSignal.timeout(60_000), k = final.result.key!;
@@ -228,9 +233,9 @@ export function crearMotorRunware({ env, db, almacen, url = API, esperas = {} }:
         else if (pedido.kind === "image") await validarImagen(almacen(), k, pedido.aspect, signal);
       } catch (e) {
         if (!(e instanceof ArchivoInvalido)) throw e;
-        return fallo(`${e.message}. Ya se pagó, así que no se repite solo (id ${id})`);
+        return { ...fallo(`${e.message}. Ya se pagó, así que no se repite solo (id ${id})`), ...cobro } as EstadoMotor;
       }
-      return { status: "done", result: { ...final.result, model: modelo } };
+      return { status: "done", result: { ...final.result, model: modelo }, ...cobro };
     },
   };
 }

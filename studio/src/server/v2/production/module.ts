@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { comoInvitado } from "../../access/sesion.ts";
 import type { Modulo } from "../../contracts.ts";
 import { PedidoElegir } from "../avatar/tipos.ts";
 import { EntradaDatos } from "../projects/tipos.ts";
@@ -23,7 +24,7 @@ export default {
     const crearPersona = crearPersonas(ctx);
 
     app.post("/api/costos/proyectos", async (c) => {
-      const { motor, ...datos } = EntradaDatos.extend({ motor: z.string().optional() }).parse(await c.req.json());
+      const { motor, ...datos } = comoInvitado(EntradaDatos.extend({ motor: z.string().optional() }).parse(await c.req.json()));
       return c.json(servicio.cotizar(datos, motor || undefined));
     });
     app.get("/api/produccion/formatos", (c) => c.json({ formatos: servicio.formatos() }));

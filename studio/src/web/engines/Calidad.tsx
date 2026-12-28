@@ -2,6 +2,7 @@
 import { useId } from "react";
 import type { Cotizacion, FilaDesglose, OpcionCalidad } from "../../server/costs/tipos.ts";
 import { CALIDADES, type Calidad } from "../../shared/schemas.ts";
+import { useSesion } from "../sesion.ts";
 import { dolares, PIEZA } from "./costo.ts";
 import "./engines.css";
 
@@ -63,16 +64,17 @@ export function PrecioTotal({ cotizacion, valor, calculando, error, de, nota }: 
       <div role="status">
         {error ? <p className="error">{error}</p> : !cotizacion ? <p className="muted">{calculando ? "Calculando…" : "Aún no se puede calcular."}</p>
           : elegida?.motivo ? <p className="muted">Sin precio: esa calidad no está disponible.</p>
-          : usd ? <p className="precio-total">{dolares(usd)}</p> : <p>No se cobra por pedido.</p>}
+          : usd?.maximo ? <p className="precio-total">{dolares(usd)}</p> : <p>No se cobra por pedido.</p>}
       </div>
       {nota && <p className="muted">{nota}</p>}
     </section>
   );
 }
 
-/** En qué se va el dinero, por modelo. Es para el modo administrador: quien no debe ver los modelos no lo recibe. */
+/** En qué se va el dinero, por modelo. Solo para el administrador: a un invitado el servidor tampoco se lo manda. */
 export function Desglose({ filas }: { filas?: FilaDesglose[] }) {
-  if (!filas?.length) return null;
+  const { invitado } = useSesion();
+  if (invitado || !filas?.length) return null;
   return (
     <details className="panel motor-costo desglose">
       <summary>Precio por modelo</summary>

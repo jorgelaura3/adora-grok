@@ -4,6 +4,7 @@ import { pipeline } from "node:stream/promises";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { AssetKey, type Brief, type Guion } from "../../shared/schemas.ts";
+import { quien } from "../access/sesion.ts";
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx, type Modulo } from "../contracts.ts";
 import { analizar } from "./analizar.ts";
 import { compararGuion, limpiarAnalisis, type Parecido } from "./copias.ts";
@@ -146,7 +147,10 @@ export default {
       // El contenido es la identidad: subir otra vez el mismo archivo lleva al análisis que ya existe.
       const hash = createHash("sha256");
       await pipeline(createReadStream(await ctx.storage.local(key)), hash);
-      const id = hash.digest("hex").slice(0, 32);
+      // Cada invitado tiene el suyo: puede corregirlo sin cambiar el de otra persona.
+      const contenido = hash.digest("hex"), { id: persona } = quien();
+      const id = (persona ? createHash("sha256").update(`${contenido}|${persona}`).digest("hex") : contenido).slice(0, 32);
+      ctx.services.recursos.anotar(grupo(id), "analisis", "Análisis de un anuncio");
       const t = ctx.queue.enqueue({ type: TIPO, groupId: grupo(id), key: `${TIPO}:${id}`, payload: { id, video: key } satisfies Carga });
       ctx.queue.retry(t.id);
       q.anotar.run(key, id);

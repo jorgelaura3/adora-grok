@@ -24,6 +24,8 @@ description: Lo aprendido en Adora AI (el estudio de videos con IA de este repo)
 - **La espera importa:** la generación debe sentirse inmediata. Si algo tarda, mide qué y dilo con números.
 - **Las lecciones viven en el repo donde ocurrió el fallo.**
 - **Al pedirle un paso, da la ruta completa** del archivo y de la carpeta: hay varias copias del repo y se confunden.
+- **Beta cerrada: sin límites de gasto por invitado, pero se lleva la cuenta** para cobrarle después (28-12-2026). Todo pedido a un motor se anota a quien lo causó, y borrar un video no borra su gasto.
+- **Los invitados no ven los modelos** (28-12-2026): ni nombres de modelos, motores o proveedores, ni la sección «Modelos»; sí el precio total. Se quita en el servidor, en `studio/src/server/access/invitado.ts`.
 
 ## Runware: lo que se vio con pedidos reales
 Reglas y precios publicados: [`studio/docs/runware.md`](../../../studio/docs/runware.md).
@@ -86,6 +88,9 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 - **Pide que sobre los objetos no aparezcan letras ni dibujos nuevos.** Un clip mudo de crochet llenó el termo de símbolos falsos a mitad de la toma.
 - **Repite la descripción de cada personaje con las mismas palabras**, también si es un muñeco: en el video de crochet cambió de una escena a otra.
 - **Una narración es un solo pedido de voz.** Escena por escena, la misma voz varió entre 125 y 200 Hz; en una toma, entre 137 y 148 (L64). En los clips hablados con una persona de referencia varió poco (174–205 Hz).
+- **Hombre o mujer no se elige:** en Crear video cada tono trae uno fijo (`defecto` en `runware/modelos.ts`: Enérgica y Cercana, hombre; Cálida y Alegre, mujer). En Paso a paso sale de la descripción de la persona. En los videos cantados el tono solo va como indicación en el pedido de la canción; canta otra voz (leído en el código, 28-12-2026).
+- **Las muestras de voz** (`audio/muestras.ts`) se guardan como `muestra-voz-*` y no se borran. La clave sale del pedido exacto y de `locutor` (modelo y voz), así que cambiar la frase, el tono, el país o el modelo crea otra. Su gasto queda en el grupo del mismo nombre, no en el de un video.
+- **Un sonido que tarda en crearse se pide con la dirección en `<audio>` y `play()` en el mismo clic.** Si primero se espera a la respuesta, el navegador del celular puede negarse a reproducirlo. Falta probarlo en un teléfono real (28-12-2026).
 - **Los letreros del fondo salen con palabras inventadas** («TIENDIARONDEJDA») en calles y tiendas. Los pedidos piden ya que vayan lisos o desenfocados (L75). Falta verlo en un video real.
 - **En cada escena habla uno solo:** si dos momentos del relato son de personas distintas, no los juntes en una escena, porque una se queda sin hablar (L77).
 
@@ -134,6 +139,11 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 - Los textos y lo que ilumina cada parada están en `studio/src/web/guia/recorridos.ts`. Sale sola una vez en Inicio, Crear video, Paso a paso y el detalle de un video; «Ver la guía» la repite. Saltarla la quita en todas.
 - Si cambia una clase señalada, la guía no se abre sola: lo detecta `studio/e2e/guia.spec.ts`. Las demás pruebas de navegador arrancan como quien ya la vio.
 - **Pedido de la persona dueña:** no generar videos mientras no esté. Se prueba con el motor simulado.
+
+## Modos administrador e invitado (28-12-2026)
+- Una ruta nueva con un id debe decir de quién es (`recursoDe`), y una que muestre modelos debe ser solo del administrador: `studio/tests/t32-modos.test.ts` recorre la API como invitado y falla si aparece un nombre.
+- Lo nuevo que gaste se atribuye solo si corre dentro de un trabajo de la cola. Para que tenga nombre en «Gasto por invitado», anótalo con `ctx.services.recursos.anotar(grupo, tipo, título)`.
+- El reparto de la cola corre dentro de la visita que lo despertó: quién paga se lee del trabajo, no de la visita.
 
 ## Cómo probar
 - Un simulador más permisivo que el servicio real esconde fallos. Cuando el servicio rechace algo, haz que `studio/tests/runware-falso.ts` lo rechace el mismo día (L58, L59, L62).
