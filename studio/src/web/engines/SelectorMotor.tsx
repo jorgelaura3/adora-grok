@@ -33,7 +33,7 @@ function describir(m: MotorDisponible): string {
   return `Hace ${enumerar(suyo)}.${m.completa?.nombre ? ` ${m.completa.nombre} se encarga de ${enumerar(resto)}.` : ""}`;
 }
 /** Vacío si se puede elegir. */
-const impedimento = (m: MotorDisponible) => (m.falta ? `No disponible: ${m.falta}` : m.completa?.falta ?? "");
+const impedimento = (m: MotorDisponible) => (m.falta ? `No disponible: ${m.falta.replace(`${m.nombre}: `, "")}` : m.completa?.falta ?? "");
 
 export interface PropsSelectorMotor {
   /** Id elegido; null = el de por defecto. */

@@ -88,7 +88,7 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 - **Una narración es un solo pedido de voz.** Escena por escena, la misma voz varió entre 125 y 200 Hz; en una toma, entre 137 y 148 (L64). En los clips hablados con una persona de referencia varió poco (174–205 Hz).
 
 ## Lo que el estudio todavía no hace
-- Revisa las imágenes, no los clips: un defecto que nace al animar llega al video final. Mira los clips antes de entregar.
+- La revisión de clips (L71) aún no se ha probado con clips reales: hasta entonces, míralos antes de entregar.
 - Los subtítulos pueden tapar la marca, porque van siempre a la misma altura.
 - El tiempo de cada palabra del subtítulo es estimado.
 
