@@ -314,6 +314,23 @@ describe("la cuenta", () => {
     expect(personas[0]!.usd).toBeCloseTo(personas[1]!.usd);
   });
 
+  it("cada invitado ve su propio uso, igual que en la cuenta del administrador y sin lo de nadie más", async () => {
+    const s = await abrir();
+    const [ana, luis, eva, admin] = [await s.como("Ana"), await s.como("Luis"), await s.como("Eva"), await s.como()];
+    const [a] = await Promise.all([s.crear(ana), s.crear(luis), s.crear(admin)]);
+    const uso = async (api: typeof ana, q = "") => (await api(`/mi-uso${q}`)).cuerpo as GastoPersona;
+    const suyo = await uso(ana);
+    expect(suyo).toEqual((await s.gasto(admin)).find((p) => p.id === "ana"));
+    expect([suyo.detalle.map((d) => d.id), suyo.videos]).toEqual([[a], 1]);
+    expect(suyo.usd).toBeGreaterThan(0);
+    // No se puede pedir el de otro, y borrar un video no lo descuenta.
+    expect(await uso(ana, "?persona=luis&id=luis")).toEqual(suyo);
+    expect((await ana(`/videos/${a}`, undefined, "DELETE")).status).toBeLessThan(300);
+    expect(await uso(ana)).toMatchObject({ usd: suyo.usd, detalle: [{ borrado: true }] });
+    expect(await uso(eva)).toEqual({ id: "eva", nombre: "Eva", videos: 0, usd: 0, cobrado: 0, estimado: 0, sinPrecio: 0, detalle: [] });
+    expect(await uso(ana, "?desde=2000-01-01T00:00:00.000Z&hasta=2000-02-01T00:00:00.000Z")).toMatchObject({ usd: 0, detalle: [] });
+  });
+
   it("las muestras de voz son de todos, y las paga quien las pidió primero", async () => {
     const s = await abrir();
     const oir = async (nombre: string) => {

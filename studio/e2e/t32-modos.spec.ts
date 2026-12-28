@@ -101,6 +101,36 @@ test("un invitado entra con su nombre, no ve los modelos y sale", async ({ page 
   await expect(page.getByLabel("Contraseña")).toBeVisible();
 });
 
+test("un invitado ve lo que lleva acumulado; el administrador no tiene esa página", async ({ page }) => {
+  await page.addInitScript((v) => localStorage.setItem("adora-guia", v), VISTAS);
+  await entrar(page, INVITADO, "Ana María");
+  // El simulado no cobra: los importes se ponen aquí, con la forma de la respuesta real.
+  await page.route("**/api/mi-uso**", async (ruta) => {
+    const yo = await (await ruta.fetch()).json();
+    Object.assign(yo, { usd: 3.4, cobrado: 1.2, estimado: 2.2 });
+    Object.assign(yo.detalle[0], { usd: 3.4, cobrado: 1.2, estimado: 2.2, sinPrecio: 0 });
+    await ruta.fulfill({ json: yo });
+  });
+  await page.getByRole("link", { name: "Mi uso" }).click();
+  await expect(page.getByRole("status", { name: "Acumulado" })).toContainText(/US\$ 3\.40.*1 video.*aproximada/);
+  await expect(page.getByRole("list", { name: "Detalle de mi uso" }).getByRole("link", { name: "Licuamás" })).toBeVisible();
+  await expect(page.locator("main")).not.toContainText(/modelo|motor|cobrado|simulado/i);
+  for (const colorScheme of ["light", "dark"] as const) for (const width of [320, 390, 1280]) {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width, height: 800 });
+    expect(await desborde(page), `${width}`).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: test.info().outputPath(`uso-${colorScheme}-${width}.png`) });
+  }
+  await page.unroute("**/api/mi-uso**");
+  await page.getByRole("button", { name: "Mes pasado" }).click();
+  await expect(page.getByText("No has creado nada en este periodo.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Salir" }).click();
+  await entrar(page, CLAVE);
+  await expect(page.getByRole("link", { name: "Gasto por invitado" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Mi uso" })).toHaveCount(0);
+});
+
 test("el administrador ve quién pidió cada video y cuánto gastó", async ({ page }) => {
   await page.addInitScript((v) => localStorage.setItem("adora-guia", v), VISTAS);
   await entrar(page, CLAVE);
