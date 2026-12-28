@@ -2,6 +2,7 @@
 import type { PedidoTexto } from "../../shared/engine.ts";
 import type { Angulo, Brief, Escena, Guion } from "../../shared/schemas.ts";
 import { registrarRespuestaMock } from "../engines/mock/respuestas.ts";
+import { TITULO_ENTREVISTA } from "./entrevista.ts";
 import { leerBloque } from "./pedir.ts";
 import { TAREA } from "./prompts.ts";
 import type { Momento } from "./reparto.ts";
@@ -94,12 +95,17 @@ function guion({ prompt }: PedidoTexto) {
   const f = leerBloque<Ficha>(prompt, "ficha")!;
   const angulo = leerBloque<Angulo>(prompt, "angulo");
   const voz = turnos(VOZ);
+  // En una entrevista Ana es quien pregunta.
+  const entrevista = prompt.includes(TITULO_ENTREVISTA);
+  const nombre = (n: string) => (entrevista && n === "Ana" ? "Reportera" : n);
+  const decir = (texto: string, i: number) => (entrevista && i % 2 === 0 && i < 3 && !texto.includes("?") ? `¿${texto.replace(/[.\s]+$/, "")}?` : texto);
   return {
     titulo: `${f.marca}: ${angulo?.nombre ?? "un día más simple"}`,
     angulo: angulo?.motivacion || "Resolver un problema diario sin complicarse.",
-    personajes,
-    escenas: visuales(f, leerBloque<Momento[]>(prompt, "escenas")!)
-      .map((e, i) => ({ ...e, voz: i === 0 && angulo ? angulo.gancho : voz(e.objetivo)(f.marca) })),
+    personajes: personajes.map((p) => ({ ...p, nombre: nombre(p.nombre) })),
+    escenas: visuales(f, leerBloque<Momento[]>(prompt, "escenas")!).map((e, i) => ({
+      ...e, hablante: nombre(e.hablante), personajes: e.personajes.map(nombre), voz: decir(i === 0 && angulo ? angulo.gancho : voz(e.objetivo)(f.marca), i),
+    })),
     cierre: { ...cierre(f), voz: `${f.marca} te espera. ${f.llamado}.` },
     copy: copy(f),
   };

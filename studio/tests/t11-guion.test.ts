@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ErrorDefinitivo, type ContextoTrabajo } from "../src/server/contracts.ts";
 import { registrarRespuestaMock } from "../src/server/engines/mock/respuestas.ts";
+import { avisosDeEntrevista } from "../src/server/script/entrevista.ts";
 import { leerBloque, opcionesDeTrabajo, pedirJson } from "../src/server/script/pedir.ts";
 import { dividirTexto, normalizar, repartirMomentos } from "../src/server/script/reparto.ts";
 import { limpiarVoz } from "../src/server/script/limpieza.ts";
@@ -115,6 +116,41 @@ describe("guion", () => {
     expect(pedidos).toHaveLength(2);
     expect(avisos).toEqual([expect.stringMatching(/^Escena 1: tiene 20 palabras/)]);
     expect(guion.escenas[0]!.fin).toBeCloseTo(20 / 2.4, 1);
+  });
+  it("en la entrevista pregunta quien reporta y responde la otra persona", async () => {
+    const s = (await appDePrueba(env)).ctx.services.guion, pedido = { brief, tematica: "entrevista-callejera", clips: 3 };
+    const con = (...dichos: [string, string][]) => ({ ...respuesta(...dichos.map(([, voz]) => voz)), escenas: respuesta(...dichos.map(([, voz]) => voz)).escenas.map((e, i) => ({ ...e, hablante: dichos[i]![0] })) });
+    // Lo que pasó en el video de TORTILÍN.
+    const mala = con(["Sofía", "Odio salir sin desayunar."], ["Sofía", "Ahora uso Licuamás."], ["Sofía", "Aprovecha el envío gratis."]);
+    const buena = con(["Reportero", "¿Hoy desayunaste?"], ["Sofía", "No, salí sin comer nada."], ["Sofía", "Por eso uso Licuamás."]);
+    const pedidos = responder(() => mala, () => buena);
+    const r = await s.escribirGuion(pedido);
+    expect([pedidos.length, r.avisos, r.guion.escenas.map((e) => e.hablante)]).toEqual([2, [], ["Reportero", "Sofía", "Sofía"]]);
+    expect(pedidos[1]!.prompt).toContain("en la primera escena debe preguntar quien reporta");
+    // La pregunta no comparte escena con la respuesta y el relato no pierde ningún momento.
+    const momentos = leerBloque<{ numero: number; instruccion: string }[]>(pedidos[0]!.prompt, "escenas")!;
+    expect(momentos.map((m) => m.numero)).toEqual([1, 2, 3]);
+    expect(momentos[0]!.instruccion).toBe("El entrevistador hace una pregunta directa que incomoda un poco.");
+    expect(momentos[1]!.instruccion).toMatch(/admite el problema.*repregunta/);
+
+    responder(() => mala);
+    expect((await s.escribirGuion(pedido)).avisos).toEqual([expect.stringContaining("Entrevista: en la primera escena")]);
+    // En otra temática, o si el texto es de la persona, no se exige.
+    expect((await s.escribirGuion({ ...pedido, tematica: "microhistoria" })).avisos).toEqual([]);
+    const propio = responder(() => ({ ...mala, escenas: mala.escenas.map(({ voz: _, ...e }) => e) }));
+    const p = await s.guionPropio({ ...pedido, texto: "Odio las prisas.\n\nUso Licuamás.\n\nPide la tuya." });
+    expect([propio.length, p.avisos, p.guion.escenas[0]!.voz]).toEqual([1, [], "Odio las prisas."]);
+  });
+  it("una entrevista larga lleva otra pregunta, y el simulador la cumple", async () => {
+    const s = (await appDePrueba(env)).ctx.services.guion;
+    for (const clips of [3, 4, 5, 7, 15]) {
+      const { guion, avisos } = await s.escribirGuion({ brief, tematica: "entrevista-callejera", clips });
+      expect(avisos.filter((a) => a.startsWith("Entrevista"))).toEqual([]);
+      expect(guion.escenas).toHaveLength(clips);
+      const sola = { ...guion, escenas: guion.escenas.map((e, i) => (i ? { ...e, hablante: "Sofía" } : e)) };
+      expect(avisosDeEntrevista(sola)).toHaveLength(clips >= 5 ? 1 : 0);
+      expect(avisosDeEntrevista({ ...guion, escenas: guion.escenas.map((e) => ({ ...e, hablante: "Reportera" })) })).toContain("Entrevista: en la segunda escena debe responder la persona entrevistada.");
+    }
   });
   it("pide de nuevo, una vez, un guion escrito sin tildes", async () => {
     const { guion: s } = (await appDePrueba(env)).ctx.services;

@@ -165,13 +165,13 @@ export function registrarComunes(ctx: Ctx) {
   ctx.queue.register(TIPO_MONTAJE, async (c: CargaMontaje, { signal, progress }: ContextoTrabajo): Promise<VideoTerminado> => {
     const pista = c.musica ? ctx.services.audio.listarMusica().find((m) => m.origen === "carpeta") : undefined;
     const musicaKey = await ctx.services.audio.musicaDeFondo(pista?.id);
-    const clips = c.escenas.map((e) => resultado<{ key: string; keyImagen?: string; avisos?: string[] }>(ctx, e.clipId, `el clip de la escena ${e.numero}`));
+    const clips = c.escenas.map((e) => resultado<{ key: string; keyImagen?: string; avisos?: string[]; zonas?: EscenaMontaje["zonas"] }>(ctx, e.clipId, `el clip de la escena ${e.numero}`));
     const fondoKey = clips.findLast((x) => x.keyImagen)?.keyImagen;
     const entrada: EntradaMontaje = {
       escenas: c.escenas.map((e, i) => {
         const voz = e.vozId ? resultado<AudioVoz>(ctx, e.vozId, `la voz de la escena ${e.numero}`) : undefined;
         return {
-          clipKey: clips[i]!.key, texto: e.texto, franja: e.franja,
+          clipKey: clips[i]!.key, texto: e.texto, franja: e.franja, zonas: clips[i]!.zonas,
           ...(voz ? { vozKey: voz.key, words: voz.words } : { usarAudioClip: e.usarAudioClip, seconds: e.segundos }),
         };
       }),
