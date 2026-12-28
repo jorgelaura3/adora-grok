@@ -22,7 +22,7 @@ const sinDesborde = (page: Page) => expect.poll(() => page.evaluate(() => docume
 
 async function empezar(page: Page, formato: string, { marca = "LicuaMás", vende = "Licuadora portátil USB" } = {}) {
   await page.goto("/");
-  await page.getByRole("link", { name: "Empezar paso a paso" }).click();
+  await page.getByRole("link", { name: "Video paso a paso" }).click();
   await page.getByRole("link", { name: formato, exact: true }).click();
   await campo(page, "Marca o producto").fill(marca);
   await campo(page, "Qué vendes").fill(vende);

@@ -47,7 +47,7 @@
 .v2 .v2-modos { grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); }
 .v2-opciones, .v2-caras, .v2-piezas { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(180px, calc(50% - 7px)), 1fr)); }
 .v2-opciones li, .v2-caras li { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: .94rem; }
-.v2-opciones img, .v2-caras img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 9px; background: var(--bg); }
+.v2-opciones img, .v2-caras img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 12px; background: var(--bg); }
 .v2-opciones [data-elegida] img { outline: 3px solid var(--accent); outline-offset: 2px; }
 .v2-opciones button, .v2-caras button { margin-top: auto; align-self: start; }
 .v2-corto { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -55,7 +55,7 @@
 .v2-fallo { display: grid; gap: 10px; }
 
 .v2-grabacion { display: grid; gap: 8px; justify-items: start; }
-.v2-grabacion video, .v2-mini { max-width: 180px; max-height: 280px; border-radius: 9px; background: #000; }
+.v2-grabacion video, .v2-mini { max-width: 180px; max-height: 280px; border-radius: 12px; background: #000; }
 .v2-subida { display: grid; gap: 8px; max-width: 420px; justify-items: start; }
 
 .v2-video { border-top: 1px solid var(--line); padding-top: 18px; }

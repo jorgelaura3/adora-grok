@@ -10,7 +10,7 @@
 .clon-linea i { flex: 1 1 0; min-width: 3px; border-radius: 4px; }
 .clon-escenas { list-style: none; margin: 0 0 18px; padding: 0; display: grid; gap: 14px; }
 .clon-escenas > li { display: grid; grid-template-columns: 96px 1fr; gap: 16px; align-items: start; }
-.clon-escenas img { width: 100%; max-height: 170px; object-fit: contain; border-radius: 8px; background: #000; }
+.clon-escenas img { width: 100%; max-height: 170px; object-fit: contain; border-radius: 12px; background: #000; }
 .clon-escenas h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .clon-escenas h3 i { width: 12px; height: 12px; border-radius: 4px; }
 .clon-escenas h3 small { font-weight: 400; }

@@ -105,4 +105,4 @@ function Clonar() {
     </div>
   );
 }
-export default { path: "/clonar", label: "Clonar anuncio", order: 11, Component: Clonar } satisfies Pagina;
+export default { path: "/clonar", label: "Clonar anuncio", order: 12, grupo: "Crear", icono: "M9 9h11v11H9zM15 9V4H4v11h5", Component: Clonar } satisfies Pagina;

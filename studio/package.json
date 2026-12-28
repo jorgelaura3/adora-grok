@@ -15,6 +15,8 @@
     "probar-motor": "tsx scripts/probar-motor.ts"
   },
   "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "6.0.1",
+    "@fontsource-variable/figtree": "6.0.0",
     "@hono/node-server": "^2.1.13",
     "@resvg/resvg-js": "^2.6.2",
     "@vitejs/plugin-react": "^6.4.0",

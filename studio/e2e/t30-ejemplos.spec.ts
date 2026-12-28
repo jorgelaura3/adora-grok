@@ -8,7 +8,14 @@ for (const [pantalla, width] of [["escritorio", 1280], ["movil", 375]] as const)
       expect((await request.put(`/api/files/${k}`, { data: IMAGEN })).ok()).toBe(true);
     await page.setViewportSize({ width, height: 812 });
     await page.goto("/");
+    if (pantalla === "movil") {
+      // El menú se abre con el botón y se cierra solo al llegar a la pantalla.
+      await expect(page.getByRole("link", { name: "Ejemplos" })).toBeHidden();
+      await page.getByRole("button", { name: "Menú" }).click();
+    }
     await page.getByRole("link", { name: "Ejemplos" }).click();
+    if (pantalla === "movil") await expect(page.getByRole("button", { name: "Menú" })).toHaveAttribute("aria-expanded", "false");
+    await expect(page).toHaveTitle("Ejemplos | Adora AI");
     const videos = page.getByRole("region", { name: "Videos completos" });
     await expect(videos.getByRole("listitem")).toHaveCount(1);
     await expect(videos.getByText("Tardó 3 min · Costó 0,96 USD")).toBeVisible();

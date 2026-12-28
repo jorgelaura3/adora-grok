@@ -88,7 +88,7 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 - **Una narración es un solo pedido de voz.** Escena por escena, la misma voz varió entre 125 y 200 Hz; en una toma, entre 137 y 148 (L64). En los clips hablados con una persona de referencia varió poco (174–205 Hz).
 
 ## Lo que el estudio todavía no hace
-- Revisa las imágenes, no los clips: un defecto que nace al animar llega al video final. Mira los clips antes de entregar.
+- La revisión de clips (L71) aún no se ha probado con clips reales: hasta entonces, míralos antes de entregar.
 - Los subtítulos pueden tapar la marca, porque van siempre a la misma altura.
 - El tiempo de cada palabra del subtítulo es estimado.
 
@@ -113,6 +113,13 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 - Cada video completo dice qué modelo hizo cada parte: lo pidió la persona dueña (28-12-2026).
 - Los ejemplos usan productos distintos e inventados, útiles en México, no solo SUMAQ (28-12-2026).
 - Pon solo tiempos y costos medidos; si falta el dato, déjalo fuera.
+
+## Diseño de la interfaz (28-12-2026)
+- **Lo pedido:** parecido a SendyPro, sin copiar su paleta. De SendyPro se toma la estructura: menú lateral por grupos, botones redondeados y portada con el flujo a la vista.
+- **Lo propio:** jade para lo principal, mango solo en el botón de la portada, y las cinco barras de la historia (gancho, problema, producto, resultado, oferta) como marca. Títulos en Bricolage Grotesque y texto en Figtree, servidos por la propia aplicación.
+- Los colores están en `studio/src/web/styles.css`; ninguna pantalla define los suyos. Una pantalla nueva entra sola en el menú con `label`, `grupo` e `icono`.
+- Las imágenes de la portada son videos reales de «Ejemplos», nunca adornos.
+- Se revisa en claro y oscuro, a 1280, 390 y 320 px, con axe y sin desborde lateral.
 
 ## Cómo probar
 - Un simulador más permisivo que el servicio real esconde fallos. Cuando el servicio rechace algo, haz que `studio/tests/runware-falso.ts` lo rechace el mismo día (L58, L59, L62).
