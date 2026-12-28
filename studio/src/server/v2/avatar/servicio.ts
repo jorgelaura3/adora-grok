@@ -21,6 +21,7 @@ export const ESQUEMA = `CREATE TABLE IF NOT EXISTS avatares (
 );
 CREATE TABLE IF NOT EXISTS avatar_imagenes (trabajo_id TEXT PRIMARY KEY, estado TEXT NOT NULL);`;
 
+const nombreDe = (p: PedidoAvatar) => p.nombre || p.descripcion.slice(0, 60) || "Persona sin nombre";
 const activo = (t?: Trabajo) => t?.status === "pendiente" || t?.status === "corriendo";
 const detenido = (t?: Trabajo) => t?.status === "fallido" || t?.status === "cancelado";
 const errorDe = (t: Trabajo) => (detenido(t) ? t.error : (t.result as { error?: string } | null)?.error ?? null);
@@ -79,7 +80,7 @@ export function crearAvatares(ctx: Ctx): Avatares {
     const elegidaVista = trabajos.flatMap((t) => t.result?.opciones ?? []).find((o) => o.numero === elegida);
     return {
       id, etiqueta: pedido.etiqueta, estado, elegida, consentimientoEn, creadoEn,
-      nombre: pedido.nombre || pedido.descripcion.slice(0, 60) || "Persona sin nombre",
+      nombre: nombreDe(pedido),
       origen: pedido.fotosPropias.length ? "propias" : pedido.fotoInspiracion ? "inspiracion" : "descripcion",
       etapa: activo(actual) ? actual.stage : "", progreso: activo(actual) ? actual.progress : 1,
       // Entre intentos la cola guarda el último error; aquí solo interesa el definitivo.
@@ -120,6 +121,7 @@ export function crearAvatares(ctx: Ctx): Avatares {
       const id = randomUUID();
       const ahora = new Date().toISOString();
       return atomico(() => {
+        ctx.services.recursos.anotar(grupoDe(id), "persona", nombreDe(pedido));
         q.crear.run(id, JSON.stringify(pedido), pedido.fotosPropias.length ? ahora : null, ahora);
         return { id, ...encolarRonda(id, 1, carga) };
       });
@@ -164,8 +166,8 @@ export function crearAvatares(ctx: Ctx): Avatares {
       queue.retry(ultimo.id);
       return { jobId: ultimo.id };
     },
-    listar: () => q.elegidos.all().map((f) => ver(f.id as string)).filter((a) => a.referencias.length)
-      .map(({ id, nombre, etiqueta, origen, descripcion, referencias, creadoEn, elegida }) => ({ id, nombre, etiqueta, origen, descripcion, referencias, creadoEn, elegida: elegida! })),
+    listar: () => q.elegidos.all().filter((f) => ctx.services.recursos.esVisible(grupoDe(f.id as string))).map((f) => ver(f.id as string)).filter((a) => a.referencias.length)
+      .map(({ id, nombre, etiqueta, origen, descripcion, referencias, creadoEn, elegida }) => ({ id, nombre, etiqueta, origen, descripcion, referencias, creadoEn, elegida: elegida!, pedidoPor: ctx.services.recursos.pedidoPor(grupoDe(id)) })),
     persona(id, label, opcion) {
       const a = ver(id, opcion);
       if (!a.referencias.length) throw error(409, "Esta persona aún no está lista: elige una opción y espera sus referencias");

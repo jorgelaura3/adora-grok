@@ -169,15 +169,16 @@ describe("el motor elegido en la V1", () => {
     expect(s.tipos("pago")).toEqual(["image", "video"]);
   });
 
-  it("los intentos fallidos también cuentan, y borrar el video borra su cuenta", async () => {
+  it("los intentos fallidos también cuentan, y borrar el video no borra su cuenta", async () => {
     const s = await abrir();
     const rotos = new Set<string>();
     s.control.responder = (p, _m, x) => (p.kind === "video" && (rotos.has(x) || rotos.size < 2) && rotos.add(x) ? { status: "failed", error: "se cayó" } : null);
     const { id } = await s.crear();
     await s.listo(id);
     expect(de((await s.uso(id)).motores, "pago")!.pedidos).toEqual({ image: 3, video: 5 });
+    const antes = await s.uso(id);
     await s.pedir(`/videos/${id}`, undefined, "DELETE");
-    expect(await s.uso(id)).toEqual({ motores: [] });
+    expect(await s.uso(id)).toEqual(antes);
   });
 
   it("sin clave no se elige ni se gasta nada", async () => {
@@ -264,8 +265,9 @@ describe("la V2", () => {
     expect((await s.pedir(`/proyectos/${p.id}/produccion/g1/escenas/2/rehacer`, { que: "imagen" })).status).toBe(202);
     await s.ctx.queue.idle(p.id, 40_000);
     expect([s.tipos("pago"), s.tipos("base")]).toEqual([["image", "video"], ["text"]]);
+    const antes = await s.uso(p.id);
     await s.ctx.services.proyectos.borrar(p.id);
-    expect(await s.uso(p.id)).toEqual({ motores: [] });
+    expect(await s.uso(p.id)).toEqual(antes);
   });
 
   it("con personas: el precio usa lo que dura cada clip, antes de elegir a nadie", async () => {

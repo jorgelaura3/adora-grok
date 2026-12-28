@@ -30,10 +30,11 @@ export interface ResultadoMotor {
   words?: Palabra[];
   model?: string;
 }
+/** `costo`: USD que cobró de verdad, si el servicio lo dice. */
 export type EstadoMotor =
   | { status: "running" }
-  | { status: "done"; result: ResultadoMotor }
-  | { status: "failed"; error: string; /** false = repetir no sirve */ retryable?: boolean; /** Lo anuló la persona o el estudio: retomarlo es pedir otro. */ anulado?: true; /** El servicio lo aceptó y no dio señales: se pide otra vez. */ perdido?: true };
+  | { status: "done"; result: ResultadoMotor; costo?: number }
+  | { status: "failed"; error: string; costo?: number; /** false = repetir no sirve */ retryable?: boolean; /** Lo anuló la persona o el estudio: retomarlo es pedir otro. */ anulado?: true; /** El servicio lo aceptó y no dio señales: se pide otra vez. */ perdido?: true };
 
 /** El audio más largo de ese tipo que entrega un motor de una vez; undefined si no tiene tope. */
 export const topeAudio = (m: Pick<Motor, "segundosAudio" | "segundosVoz">, kind: TipoMotor) =>

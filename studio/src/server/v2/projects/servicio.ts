@@ -65,10 +65,10 @@ export function crearProyectos(ctx: Ctx, tabla: Tabla): ServicioProyectos {
   }
   function verFila(f: FilaProyecto): VistaProyecto {
     const p = proyectoDe(f);
-    const pasos = pasosDe(p).map((d) => verPaso(p, d));
+    const pasos = pasosDe(p).map((d) => verPaso(p, d)), pedidoPor = ctx.services.recursos.pedidoPor(f.id);
     return {
       id: f.id, nombre: p.datos.brief.marca, formato: p.datos.formato, creado: f.creado, actualizado: f.actualizado,
-      actual: pasos.find((x) => x.estado !== "aprobado")?.id ?? null, pasos,
+      actual: pasos.find((x) => x.estado !== "aprobado")?.id ?? null, pasos, ...(pedidoPor && { pedidoPor }),
       ...(p.motor && { motor: { id: p.motor, nombre: ctx.engines.list().find((m) => m.id === p.motor)?.nombre ?? p.motor } }),
     };
   }
@@ -155,6 +155,7 @@ export function crearProyectos(ctx: Ctx, tabla: Tabla): ServicioProyectos {
         comprobarMotor(ctx.engines, ["text", ...(usaMotorVideo ? ["image", "video"] as const : [])], elegido);
         tabla.atomico(() => {
           tabla.crear(id, pedidoId, elegido);
+          ctx.services.recursos.anotar(id, "proyecto", listos.brief.marca);
           tabla.guardarPaso(id, "datos", { ...tabla.paso(id, "datos"), datos: listos, version: 1, base: "" });
           ctx.services.produccion?.comprobarPrecio(proyectoDe(filaDe(id)));
         });
@@ -179,7 +180,6 @@ export function crearProyectos(ctx: Ctx, tabla: Tabla): ServicioProyectos {
       await ctx.queue.idle(id, 10_000).catch(() => {});
       for (const d of defs) await d.borrar?.(p);
       tabla.borrar(id);
-      ctx.services.costos.olvidar(id);
     },
 
     proyecto: (id) => proyectoDe(filaDe(id)),

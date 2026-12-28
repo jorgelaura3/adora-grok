@@ -24,6 +24,8 @@ description: Lo aprendido en Adora AI (el estudio de videos con IA de este repo)
 - **La espera importa:** la generación debe sentirse inmediata. Si algo tarda, mide qué y dilo con números.
 - **Las lecciones viven en el repo donde ocurrió el fallo.**
 - **Al pedirle un paso, da la ruta completa** del archivo y de la carpeta: hay varias copias del repo y se confunden.
+- **Beta cerrada: sin límites de gasto por invitado, pero se lleva la cuenta** para cobrarle después (28-12-2026). Todo pedido a un motor se anota a quien lo causó, y borrar un video no borra su gasto.
+- **Los invitados no ven los modelos** (28-12-2026): ni nombres de modelos, motores o proveedores, ni la sección «Modelos»; sí el precio total. Se quita en el servidor, en `studio/src/server/access/invitado.ts`.
 
 ## Runware: lo que se vio con pedidos reales
 Reglas y precios publicados: [`studio/docs/runware.md`](../../../studio/docs/runware.md).
@@ -125,6 +127,11 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 - Los textos y lo que ilumina cada parada están en `studio/src/web/guia/recorridos.ts`. Sale sola una vez en Inicio, Crear video, Paso a paso y el detalle de un video; «Ver la guía» la repite. Saltarla la quita en todas.
 - Si cambia una clase señalada, la guía no se abre sola: lo detecta `studio/e2e/guia.spec.ts`. Las demás pruebas de navegador arrancan como quien ya la vio.
 - **Pedido de la persona dueña:** no generar videos mientras no esté. Se prueba con el motor simulado.
+
+## Modos administrador e invitado (28-12-2026)
+- Una ruta nueva con un id debe decir de quién es (`recursoDe`), y una que muestre modelos debe ser solo del administrador: `studio/tests/t32-modos.test.ts` recorre la API como invitado y falla si aparece un nombre.
+- Lo nuevo que gaste se atribuye solo si corre dentro de un trabajo de la cola. Para que tenga nombre en «Gasto por invitado», anótalo con `ctx.services.recursos.anotar(grupo, tipo, título)`.
+- El reparto de la cola corre dentro de la visita que lo despertó: quién paga se lee del trabajo, no de la visita.
 
 ## Cómo probar
 - Un simulador más permisivo que el servicio real esconde fallos. Cuando el servicio rechace algo, haz que `studio/tests/runware-falso.ts` lo rechace el mismo día (L58, L59, L62).

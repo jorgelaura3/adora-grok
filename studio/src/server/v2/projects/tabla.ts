@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { quien } from "../../access/sesion.ts";
 
 export const ESQUEMA = `
   CREATE TABLE IF NOT EXISTS proyectos (
@@ -35,7 +36,7 @@ export function crearTabla(db: DatabaseSync) {
     crear: db.prepare("INSERT INTO proyectos (id, pedido_id, motor, creado, actualizado) VALUES (?, ?, ?, ?, ?)"),
     porId: db.prepare("SELECT * FROM proyectos WHERE id = ?"),
     porPedido: db.prepare("SELECT * FROM proyectos WHERE pedido_id = ?"),
-    recientes: db.prepare("SELECT * FROM proyectos WHERE seq < ? ORDER BY seq DESC LIMIT ?"),
+    recientes: db.prepare("SELECT * FROM proyectos WHERE seq < :antes AND (:persona = '' OR id IN (SELECT id FROM recursos WHERE persona = :persona)) ORDER BY seq DESC LIMIT :limite"),
     tocar: db.prepare("UPDATE proyectos SET actualizado = ? WHERE id = ?"),
     sinMotor: db.prepare("SELECT id FROM proyectos WHERE motor IS NULL"),
     motor: db.prepare("UPDATE proyectos SET motor = ? WHERE id = ?"),
@@ -63,7 +64,8 @@ export function crearTabla(db: DatabaseSync) {
     },
     get: (id: string) => uno(q.porId.get(id)),
     delPedido: (pedidoId: string) => uno(q.porPedido.get(pedidoId)),
-    recientes: (antes: number, limite: number) => q.recientes.all(antes, limite).map(aFila),
+    /** Un invitado solo recorre los suyos. */
+    recientes: (antes: number, limite: number) => q.recientes.all({ antes, limite, persona: quien().id }).map(aFila),
     sinMotor: () => q.sinMotor.all().map((f) => f.id as string),
     ponerMotor(id: string, motor: string) { q.motor.run(motor, id); },
     borrar(id: string) { q.borrar.run(id); },

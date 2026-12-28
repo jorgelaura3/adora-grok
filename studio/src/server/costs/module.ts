@@ -1,5 +1,7 @@
 // Cuánto costaría un trabajo antes de hacerlo y cuánto se pidió de verdad.
 import type { Motor, PedidoMotor, TipoMotor } from "../../shared/engine.ts";
+import { agregarColumna } from "../access/recursos.ts";
+import { quien } from "../access/sesion.ts";
 import { crearAnteriores } from "./anteriores.ts";
 import { ErrorDefinitivo, type Modulo } from "../contracts.ts";
 import { crearPrevision } from "./prever.ts";
@@ -30,20 +32,25 @@ export default {
   ) WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS usos_motor_grupo ON usos_motor (grupo);`,
   setup(ctx) {
+    agregarColumna(ctx.db, "usos_motor", "persona", "TEXT NOT NULL DEFAULT ''");
+    // `usd` es lo previsto al pedirlo; `cobrado`, lo que dijo el servicio al terminar.
+    agregarColumna(ctx.db, "usos_motor", "cobrado", "REAL");
+    ctx.db.exec("CREATE INDEX IF NOT EXISTS usos_motor_externo ON usos_motor (externo)");
     const q = {
       // Un pedido recuperado tras un corte vuelve con el mismo id: se cuenta una vez.
-      anotar: ctx.db.prepare("INSERT OR IGNORE INTO usos_motor (motor, externo, grupo, tipo, usd, creado) VALUES (?, ?, ?, ?, ?, ?)"),
-      sumar: ctx.db.prepare("SELECT motor, tipo, COUNT(*) AS n, SUM(usd) AS usd FROM usos_motor WHERE grupo = ? GROUP BY motor, tipo ORDER BY motor, tipo"),
-      olvidar: ctx.db.prepare("DELETE FROM usos_motor WHERE grupo = ?"),
+      anotar: ctx.db.prepare("INSERT OR IGNORE INTO usos_motor (motor, externo, grupo, tipo, usd, creado, persona) VALUES (?, ?, ?, ?, ?, ?, ?)"),
+      sumar: ctx.db.prepare("SELECT motor, tipo, COUNT(*) AS n, SUM(COALESCE(cobrado, usd)) AS usd FROM usos_motor WHERE grupo = ? GROUP BY motor, tipo ORDER BY motor, tipo"),
+      cobrar: ctx.db.prepare("UPDATE usos_motor SET cobrado = ? WHERE externo = ?"),
     };
     const nombreDe = (id: string) => ctx.engines.list().find((m) => m.id === id)?.nombre ?? id;
     ctx.engines.alPedir((motor, pedido, externo) => {
-      const grupo = ctx.queue.grupoActual();
-      if (!grupo) return;
+      // Fuera de un trabajo no hay grupo, pero alguien lo gastó.
+      const grupo = ctx.queue.grupoActual() ?? "";
       let usd: number | null = null;
       try { usd = motor.costo?.(pedido) ?? null; } catch { /* ya salió: se cuenta aunque no se sepa su precio */ }
-      q.anotar.run(motor.quien?.(pedido).id ?? motor.id, externo, grupo, pedido.kind, usd, new Date().toISOString());
+      q.anotar.run(motor.quien?.(pedido).id ?? motor.id, externo, grupo, pedido.kind, usd, new Date().toISOString(), quien().id);
     });
+    ctx.engines.alCobrar((externo, usd) => { q.cobrar.run(usd, externo); });
 
     ctx.services.costos = {
       prever: crearPrevision(ctx),
@@ -76,7 +83,6 @@ export default {
         }
         return { motores: motores.sort((a, b) => Number(!!b.usd) - Number(!!a.usd)) };
       },
-      olvidar(grupo) { q.olvidar.run(grupo); },
       motorAnterior: crearAnteriores(ctx),
     };
     ctx.app.get("/api/usos/:grupo", (c) => c.json(ctx.services.costos.uso(c.req.param("grupo"))));

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router";
 import "./guia.css";
-import { RECORRIDOS, type Parada, type Recorrido } from "./recorridos.ts";
+import { useSesion } from "../sesion.ts";
+import { RECORRIDOS, recorridoDe, type Parada, type Recorrido } from "./recorridos.ts";
 
 const CLAVE = "adora-guia", ESPERA = 6000, AIRE = 8, HUECO = 14, BORDE = 12;
 /** Sin almacenamiento no se puede recordar que ya la vio: mejor no mostrarla sola cada vez. */
@@ -11,7 +12,6 @@ function vistas(): string[] {
 function anotar(ids: string[]) { try { localStorage.setItem(CLAVE, JSON.stringify([...new Set([...vistas(), ...ids])])); } catch { /* se verá otra vez */ } }
 
 const buscar = (p: Parada) => p.sobre.map((s) => document.querySelector<HTMLElement>(s)).find((e) => e?.checkVisibility()) ?? null;
-const recorridoDe = (ruta: string) => RECORRIDOS.find((r) => r.en.test(ruta));
 
 interface Caja { x: number; y: number; w: number; h: number }
 /** Junto a lo iluminado, sin taparlo; si no hay sitio, al pie de la pantalla, para que se vea su comienzo. */
@@ -90,13 +90,13 @@ function Pasos({ recorrido, cerrar }: { recorrido: Recorrido; cerrar(motivo: "fi
 
 /** Se abre sola la primera vez en cada pantalla. El botón del menú la repite. */
 export function Guia({ alAbrir }: { alAbrir(): void }) {
-  const { pathname, search } = useLocation(), ir = useNavigate();
+  const { pathname, search } = useLocation(), ir = useNavigate(), { invitado } = useSesion();
   const [abierto, setAbierto] = useState<Recorrido>();
   const [pedida, setPedida] = useState(false);
 
   useEffect(() => {
     setAbierto(undefined);
-    const r = recorridoDe(pathname);
+    const r = recorridoDe(pathname, invitado);
     // Con parámetros se llega a algo a medias, como un anuncio clonado: no se interrumpe.
     if (!r || (!pedida && (search || vistas().includes(r.id)))) return;
     const hasta = Date.now() + ESPERA;
@@ -107,7 +107,7 @@ export function Guia({ alAbrir }: { alAbrir(): void }) {
       else if (Date.now() > hasta) { clearInterval(reloj); if (pedida && listas) setAbierto(r); setPedida(false); }
     }, 150);
     return () => clearInterval(reloj);
-  }, [pathname, search, pedida]);
+  }, [pathname, search, pedida, invitado]);
 
   const cerrar = useCallback((motivo: "fin" | "saltar", a?: string) => {
     // Quien la salta no quiere ver ninguna otra.
@@ -118,7 +118,7 @@ export function Guia({ alAbrir }: { alAbrir(): void }) {
 
   return (
     <>
-      <button type="button" className="lado-guia" onClick={() => { alAbrir(); if (!recorridoDe(pathname)) ir("/"); setPedida(true); }}>Ver la guía</button>
+      <button type="button" className="lado-guia" onClick={() => { alAbrir(); if (!recorridoDe(pathname, invitado)) ir("/"); setPedida(true); }}>Ver la guía</button>
       {abierto && <Pasos key={abierto.id} recorrido={abierto} cerrar={cerrar} />}
     </>
   );

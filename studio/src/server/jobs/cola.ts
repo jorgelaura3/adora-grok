@@ -2,6 +2,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { como, personaDe, quien } from "../access/sesion.ts";
 import { Detencion, ErrorDefinitivo, sigueEnMarcha, type Cola, type ContextoTrabajo, type Trabajo } from "../contracts.ts";
 
 const ESPERA_MAXIMA = 60_000;
@@ -39,8 +40,8 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
     porClave: db.prepare("SELECT * FROM trabajos WHERE key = ?"),
     porGrupo: db.prepare("SELECT * FROM trabajos WHERE group_id = ? ORDER BY seq"),
     abiertos: db.prepare("SELECT id FROM trabajos WHERE group_id = ? AND status IN ('pendiente','corriendo')"),
-    crear: db.prepare(`INSERT INTO trabajos (id, type, group_id, key, payload, max_attempts, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
+    crear: db.prepare(`INSERT INTO trabajos (id, type, group_id, key, payload, max_attempts, created_at, updated_at, persona)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     depender: db.prepare("INSERT OR IGNORE INTO trabajos_dependencias VALUES (?, ?)"),
     dependenciaRota: db.prepare(`SELECT t.* FROM trabajos_dependencias d JOIN trabajos t ON t.id = d.depende_de
       WHERE d.trabajo_id = ? AND t.status IN ('fallido','cancelado') ORDER BY t.seq LIMIT 1`),
@@ -59,7 +60,7 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
     fallar: db.prepare("UPDATE trabajos SET status = 'fallido', error = ?, state = CASE WHEN ? THEN state END, updated_at = ? WHERE id = ?"),
     cancelar: db.prepare("UPDATE trabajos SET status = 'cancelado', error = ?, por_dependencia = ?, updated_at = ? WHERE id = ?"),
     reiniciar: db.prepare(`UPDATE trabajos SET status = 'pendiente', attempts = 0, run_at = 0, error = NULL,
-      por_dependencia = 0, progress = 0, stage = '', updated_at = ? WHERE id = ?`),
+      por_dependencia = 0, progress = 0, stage = '', updated_at = ?, persona = ? WHERE id = ?`),
     // Una caída sí gasta intento: un trabajo que tumba el proceso no debe repetirse sin fin.
     agotados: db.prepare("SELECT id FROM trabajos WHERE status = 'corriendo' AND attempts >= max_attempts"),
     recuperar: db.prepare("UPDATE trabajos SET status = 'pendiente', run_at = 0, updated_at = ? WHERE status = 'corriendo'"),
@@ -98,8 +99,9 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
   function fallar(id: string, error: string, conservar = false) {
     atomico(() => { q.fallar.run(error, conservar ? 1 : 0, ahora(), id); arrastrar(id); });
   }
+  /** Lo que se gaste desde aquí es de quien lo vuelve a pedir. */
   function reiniciar(id: string) {
-    q.reiniciar.run(ahora(), id);
+    q.reiniciar.run(ahora(), quien().id, id);
     if (cancelarSiRota(id)) return;
     for (const d of q.dependientes.all(id))
       if (d.status === "cancelado" && d.por_dependencia) reiniciar(d.id as string);
@@ -137,7 +139,7 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
 
   function ejecutar(id: string, handler: Manejador) {
     q.empezar.run(ahora(), id);
-    const job = aTrabajo(q.porId.get(id)!);
+    const fila = q.porId.get(id)!, job = aTrabajo(fila);
     const control = new AbortController();
     const ej: Ejecucion = { type: job.type, groupId: job.groupId, control, cancelada: false, fin: Promise.resolve() };
     activas.set(id, ej);
@@ -152,7 +154,8 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
         if (vigente()) q.guardar.run(json(state), ahora(), id);
       },
     };
-    ej.fin = enCurso.run(ej, async () => {
+    // El reparto corre dentro de la visita que lo despertó: el trabajo va a nombre de quien lo pidió.
+    ej.fin = como(personaDe(fila.persona as string), () => enCurso.run(ej, async () => {
       let resultado = "null", error: unknown, ok = true;
       try { resultado = json(await handler(job.payload, ctx)); } catch (e) { ok = false; error = e; }
       if (!vigente()) return;
@@ -170,7 +173,7 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
       activas.delete(id);
       avisar();
       despertar();
-    });
+    }));
   }
 
   const cola: Cola = {
@@ -186,7 +189,7 @@ export function crearCola(db: DatabaseSync, { esperaMs }: { esperaMs: number }):
       const id = randomUUID();
       atomico(() => {
         const t = ahora();
-        q.crear.run(id, type, groupId, key ?? null, json(payload), maxAttempts, t, t);
+        q.crear.run(id, type, groupId, key ?? null, json(payload), maxAttempts, t, t, quien().id);
         for (const d of dependsOn) {
           if (!q.porId.get(d)) throw new Error(`No existe el trabajo del que depende: ${d}`);
           q.depender.run(id, d);

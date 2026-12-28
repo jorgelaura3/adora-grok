@@ -107,6 +107,7 @@ function Crear({ c, letra, nombre, clave, x, conSalida, alCrear, alUsar }: { c: 
                 <img src={`/api/files/${a.referencias[0]!.key}`} alt="" loading="lazy" />
                 <p><strong>{a.nombre}</strong></p>
                 <p className="muted v2-corto">{a.descripcion}</p>
+                {a.pedidoPor && <p className="muted">La creó {a.pedidoPor}</p>}
                 <button type="button" aria-label={`Usar a ${a.nombre}`} disabled={c.ocupado} onClick={() => void alUsar(a).then((bien) => { if (bien) c.bor.poner(clave, undefined); })}>Usar</button>
               </li>
             ))}

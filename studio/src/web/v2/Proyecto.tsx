@@ -112,7 +112,7 @@ function Recorrido({ p, cat, aviso, poner, recargar }: Pick<PropsPaso, "p" | "ca
     <div className="v1 v2">
       <p><Link to="/v2">Tus proyectos</Link></p>
       <h1>{p.nombre}</h1>
-      <p className="muted vid-sub">{cat.formatos.find((f) => f.id === p.formato)?.nombre ?? p.formato}</p>
+      <p className="muted vid-sub">{cat.formatos.find((f) => f.id === p.formato)?.nombre ?? p.formato}{p.pedidoPor && `, pedido por ${p.pedidoPor}`}</p>
       <nav aria-label="Pasos">
         <ol className="v1-pasos">
           {p.pasos.map((x, i) => (

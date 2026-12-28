@@ -112,7 +112,7 @@ export function ver(ctx: Ctx, tabla: Tabla, v: FilaVideo): VistaVideo {
   const progreso = estado === "completado" ? 1 : Math.max(v.progreso, Math.min(0.99, Math.round(avance(a) * 1000) / 1000));
   if (progreso > v.progreso) tabla.avanzar(v.id, progreso);
   const { brief, item } = v.pedido;
-  const { catalogo } = ctx.services;
+  const { catalogo, recursos } = ctx.services, pedidoPor = recursos.pedidoPor(v.id);
   return {
     id: v.id, lote: v.lote, creado: v.creado, estado, etapa, progreso,
     ...((estado === "dirigiendo" || estado === "produciendo") && { etiqueta: etiquetaDe(etapa, a.porEtapa[etapa]) }),
@@ -127,7 +127,7 @@ export function ver(ctx: Ctx, tabla: Tabla, v: FilaVideo): VistaVideo {
       numero: e.numero, ...(e.imagen && { imagenKey: e.imagen.key }), ...(e.clip && { clipKey: e.clip.key }),
     })),
     ...(catalogo.tematica(item.tematica).tipoEscena === "cancion" && { cantado: true }),
-    pedido: { brief, item },
+    pedido: { brief, item }, ...(pedidoPor && { pedidoPor }),
     ...(v.pedido.motor && { motor: { id: v.pedido.motor, nombre: ctx.engines.list().find((m) => m.id === v.pedido.motor)?.nombre ?? v.pedido.motor, ...(v.pedido.motorDeducido && { deducido: true as const }) } }),
   };
 }

@@ -66,7 +66,7 @@ export function comprobar(m: Modelo, pedido: PedidoMotor): void {
 /** La tarea sin su `taskUUID`. */
 export function crearTarea(m: Modelo, pedido: PedidoMotor, adjuntos: Adjunto[]): Record<string, unknown> {
   comprobar(m, pedido);
-  const comun = { model: m.air, deliveryMethod: "async" };
+  const comun = { model: m.air, deliveryMethod: "async", includeCost: true };
   const prompt = pedido.prompt.trim();
   const conTope = (texto: string) => {
     if (texto.length > m.maxPrompt) throw noAdmite(m, `acepta textos de hasta ${m.maxPrompt} caracteres y este tiene ${texto.length}`);

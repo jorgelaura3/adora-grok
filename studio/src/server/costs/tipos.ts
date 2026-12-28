@@ -24,8 +24,8 @@ export interface ServicioCostos {
   /** Precio según cada motor. Lanza ErrorDefinitivo si alguno no puede atender lo suyo o no se sabe cuánto cobra. */
   calcular(previstos: Previsto[]): Costo;
   /** `grupo` es el de la cola: el id del video, el del proyecto o `avatar-<id>`. */
+  /** Se conserva al borrar el video o el proyecto: hay que poder cobrarlo. */
   uso(grupo: string): Uso;
-  olvidar(grupo: string): void;
   /** Para lo creado antes de guardar el motor: con cuál debe seguir. undefined = el de por defecto ya es el suyo. */
   motorAnterior(grupo: string): string | undefined;
 }

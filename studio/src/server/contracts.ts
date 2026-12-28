@@ -87,6 +87,8 @@ export interface Motores {
   run(pedido: PedidoMotor, opts?: OpcionesMotor): Promise<ResultadoMotor & { motor: string }>;
   /** Avisa de cada pedido que salió, aunque después falle o se anule. No de los que se retoman. */
   alPedir(aviso: (motor: Motor, pedido: PedidoMotor, externalId: string) => void): void;
+  /** Avisa de lo que cobró un pedido, si el servicio lo dice. */
+  alCobrar(aviso: (externalId: string, usd: number) => void): void;
 }
 
 /** Se amplía desde cada módulo: declare module "../contracts.ts" { interface Servicios { … } } */

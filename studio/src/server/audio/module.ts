@@ -81,9 +81,11 @@ export default {
     ctx.queue.register("voz.escena", vozEscena(ctx), { concurrency: 8 });
     ctx.queue.register("voz.narracion", narracion(ctx), { concurrency: 8 });
     ctx.queue.register("musica.generar", generarMusica(ctx));
-    ctx.app.get("/api/musica", (c) => c.json(audio.listarMusica()));
+    const { recursos } = ctx.services;
+    ctx.app.get("/api/musica", (c) => c.json(audio.listarMusica().filter((p) => p.origen === "carpeta" || recursos.esVisible(p.id))));
     ctx.app.post("/api/musica", async (c) => {
       const pista = await audio.musica.agregar(NuevaPista.parse(await c.req.json()));
+      if (pista) recursos.anotar(pista.id, "musica", pista.nombre);
       return pista ? c.json(pista, 201) : c.json({ error: "No se pudo leer el audio. Sube un MP3, WAV o M4A con sonido" }, 400);
     });
   },
