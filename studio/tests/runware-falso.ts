@@ -56,7 +56,7 @@ export async function falsoRunware(respuestas: Partial<Record<Paso, Respuesta | 
     }
     const t = hechas.get(id);
     if (!t) return responder(res, { status: 400, json: fallo("taskNotFound", "Task not found", { taskUUID: id }) });
-    const comun = { taskType: t.taskType, taskUUID: id, status: "success" };
+    const comun = { taskType: t.taskType, taskUUID: id, status: "success", ...(t.includeCost && { cost: 0.0123 }) };
     responder(res, { json: { data: [t.taskType === "textInference" ? { ...comun, text: textoModelo, finishReason: "stop" }
       : t.taskType === "imageInference" ? { ...comun, imageURL: `${url}/a.png` }
       : t.taskType === "videoInference" ? { ...comun, videoURL: `${url}/a.mp4` }

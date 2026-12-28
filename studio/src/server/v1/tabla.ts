@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { quien } from "../access/sesion.ts";
 import type { CierreMedida, Guion } from "../../shared/schemas.ts";
 import type { FilaVideo, PedidoVideoV1 } from "./tipos.ts";
 
@@ -25,7 +26,7 @@ export function crearTabla(db: DatabaseSync) {
     crear: db.prepare("INSERT INTO videos (id, lote, creado, pedido) VALUES (?, ?, ?, ?)"),
     porId: db.prepare("SELECT * FROM videos WHERE id = ?"),
     porLote: db.prepare("SELECT * FROM videos WHERE lote = ? ORDER BY seq"),
-    recientes: db.prepare("SELECT * FROM videos WHERE seq < ? ORDER BY seq DESC LIMIT ?"),
+    recientes: db.prepare("SELECT * FROM videos WHERE seq < :antes AND (:persona = '' OR id IN (SELECT id FROM recursos WHERE persona = :persona)) ORDER BY seq DESC LIMIT :limite"),
     guion: db.prepare("UPDATE videos SET guion = ?, avisos = ? WHERE id = ?"),
     video: db.prepare("UPDATE videos SET video_key = ?, avisos = ? WHERE id = ?"),
     cierre: db.prepare("UPDATE videos SET pedido = json_set(pedido, '$.brief.cierre', json(?)) WHERE id = ?"),
@@ -62,7 +63,8 @@ export function crearTabla(db: DatabaseSync) {
     crear(id: string, lote: string, pedido: PedidoVideoV1) { q.crear.run(id, lote, new Date().toISOString(), JSON.stringify(pedido)); },
     get(id: string): FilaVideo | null { const f = q.porId.get(id); return f ? aFila(f) : null; },
     lote: (lote: string) => q.porLote.all(lote).map(aFila),
-    recientes: (antes: number, limite: number) => q.recientes.all(antes, limite).map(aFila),
+    /** Un invitado solo recorre los suyos. */
+    recientes: (antes: number, limite: number) => q.recientes.all({ antes, limite, persona: quien().id }).map(aFila),
     guardarGuion(id: string, guion: Guion, avisos: string[]) { q.guion.run(JSON.stringify(guion), JSON.stringify(avisos), id); },
     /** Los avisos describen al video que se ve: cambian con él. */
     guardarVideo(id: string, key: string, avisos: string[]) { q.video.run(key, JSON.stringify(avisos), id); },

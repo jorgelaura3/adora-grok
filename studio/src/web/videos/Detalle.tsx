@@ -63,7 +63,7 @@ export function Detalle() {
     <div className="v1">
       <p><Link to="/videos">Mis videos</Link></p>
       <h1 id="titulo">{brief.marca}: {tema(item.tematica)}</h1>
-      <p className="muted vid-sub">{[angulo, fecha(v)].filter(Boolean).join(", ")}</p>
+      <p className="muted vid-sub">{[angulo, fecha(v), v.pedidoPor && `pedido por ${v.pedidoPor}`].filter(Boolean).join(", ")}</p>
       {aviso && <p role="alert" className="error">{aviso}</p>}
 
       <div className="vid-detalle">

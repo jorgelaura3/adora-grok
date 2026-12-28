@@ -41,6 +41,17 @@ probarMotor("Runware", async () => {
   return { motor, almacen, fallar: (p) => { rw.respuestas.consultar = { status: 400, json: fallo("failedGeneration", "The model could not finish", { retryable: false }) }; return p; } };
 });
 
+it("avisa de lo que se cobró de verdad, también en lo que no sirve", async () => {
+  const { rw, motores } = await preparar();
+  const cobros: number[] = [];
+  motores.alCobrar((_, usd) => cobros.push(usd));
+  for (const kind of ["text", "image", "video", "voice"] as const) await motores.run(PEDIDOS[kind]);
+  expect(cobros).toEqual([0.0123, 0.0123, 0.0123, 0.0123]);
+  rw.respuestas.consultar = { status: 400, json: fallo("invalidProviderContent", "Refused") };
+  await error(motores.run({ ...PEDIDOS.text, prompt: "otro" }));
+  expect(cobros.at(-1)).toBe(0);
+});
+
 describe("cada modelo recibe un pedido válido según su esquema oficial", () => {
   const foto = (n: number, role: Adjunto["role"] = "product"): Adjunto => ({ role, familia: "image", url: `https://ejemplo.test/${n}.png` });
   const ASPECTOS: Aspecto[] = ["9:16", "1:1", "4:5", "16:9"];

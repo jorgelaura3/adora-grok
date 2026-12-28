@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { comoInvitado } from "../../access/sesion.ts";
 import type { Modulo } from "../../contracts.ts";
 import { pasoAngulos } from "./angulos.ts";
 import { pasoDatos } from "./datos.ts";
@@ -39,7 +40,7 @@ export default {
     s.registrarPaso(pasoGuiones(ctx));
 
     app.post("/api/proyectos", async (c) => {
-      const { motor, pedidoId, ...datos } = Crear.parse(await c.req.json());
+      const { motor, pedidoId, ...datos } = comoInvitado(Crear.parse(await c.req.json()));
       return c.json(s.crear({ datos, motor, pedidoId }), 201);
     });
     app.get("/api/proyectos", (c) => c.json(s.recientes(Lista.parse(c.req.query()))));

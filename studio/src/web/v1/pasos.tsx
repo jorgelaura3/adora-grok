@@ -5,6 +5,7 @@ import type { Catalogo, Tematica } from "../../shared/catalog.ts";
 import { deReferencia, disponibles, duraciones, clipsDe, elegidas, LIMITE, MAX, medirGuion, segundos } from "./borrador.ts";
 import { GrupoCierre } from "./FormCierre.tsx";
 import { Campo, Hilo, LeyendaHilo, MensajeError, type PropsPaso } from "./campos.tsx";
+import { useMuestras } from "../voz/Muestra.tsx";
 
 type ConCatalogo = PropsPaso & { cat: Catalogo };
 
@@ -176,6 +177,7 @@ export interface Subida { id: string; nombre: string; error?: string }
 
 export function PasoVoz({ b, cambiar, cat }: ConCatalogo) {
   const m = medirGuion(b.guionPropio);
+  const muestras = useMuestras({ motor: b.motor, pais: b.pais }), tipos = new Set(elegidas(b, cat).map((t) => t.tipoEscena));
   return (
     <>
       {b.modo === "propio"
@@ -200,12 +202,21 @@ export function PasoVoz({ b, cambiar, cat }: ConCatalogo) {
         <legend>Tono de la voz</legend>
         <div className="v1-opciones">
           {cat.voces.map((v) => (
-            <label key={v.id} className="panel v1-opcion">
-              <input type="radio" name="voz" checked={b.voz === v.id} onChange={() => cambiar({ voz: v.id })} />
-              <span>{v.nombre}<small className="muted">{v.descripcion || v.prompt}</small></span>
-            </label>
+            <div key={v.id} className="voz-tono">
+              <label className="panel v1-opcion">
+                <input type="radio" name="voz" checked={b.voz === v.id} onChange={() => cambiar({ voz: v.id })} />
+                <span>{v.nombre}<small className="muted">{v.descripcion || v.prompt}</small></span>
+              </label>
+              {muestras.boton(v)}
+            </div>
           ))}
         </div>
+        {muestras.estado}
+        <p className="muted v1-ayuda">
+          {muestras.hay && "La muestra es la voz del narrador; si es de hombre o de mujer depende del tono."}
+          {tipos.has("dialogo") && " Cuando alguien habla a cámara, su voz la crea el video y puede sonar distinta."}
+          {tipos.has("cancion") && " En los videos cantados, el tono solo orienta a quien canta: su voz será otra."}
+        </p>
       </fieldset>
     </>
   );

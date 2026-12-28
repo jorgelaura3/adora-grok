@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { comoInvitado } from "../../access/sesion.ts";
 import type { Modulo } from "../../contracts.ts";
 import "./mock.ts";
 import { crearAvatares, ESQUEMA, TIPO_REFERENCIAS, TIPO_RONDA } from "./servicio.ts";
@@ -18,7 +19,7 @@ export default {
     ctx.queue.register(TIPO_REFERENCIAS, referencias);
     const s = (ctx.services.avatares = crearAvatares(ctx));
 
-    ctx.app.post("/api/avatares", async (c) => c.json({ id: (await s.crear(await c.req.json())).id }, 202));
+    ctx.app.post("/api/avatares", async (c) => c.json({ id: (await s.crear(comoInvitado(await c.req.json()))).id }, 202));
     ctx.app.get("/api/avatares", (c) => c.json({ avatares: s.listar() }));
     ctx.app.get("/api/avatares/:id", (c) => c.json(s.obtener(c.req.param("id"), Cual.parse(c.req.query()).opcion)));
     ctx.app.post("/api/avatares/:id/otras", async (c) => {

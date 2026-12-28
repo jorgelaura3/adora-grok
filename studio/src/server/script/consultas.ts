@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
 import type { z } from "zod";
+import { comoInvitado } from "../access/sesion.ts";
 import type { Ctx, OpcionesMotor } from "../contracts.ts";
 import { opcionesDeTrabajo } from "./pedir.ts";
 
@@ -16,9 +17,10 @@ export function registrarConsulta<S extends z.ZodType>(ctx: Ctx, ruta: string, t
 }) {
   ctx.queue.register(PREFIJO + tipo, (datos, trabajo) => hacer(datos, opcionesDeTrabajo(trabajo)));
   ctx.app.post(ruta, async (c) => {
-    const datos = cuerpo.parse(await c.req.json().catch(() => null));
+    const datos = comoInvitado(cuerpo.parse(await c.req.json().catch(() => null)) as { motor?: string }) as z.output<S>, groupId = PREFIJO + randomUUID();
     try { comprobar?.(datos); } catch (e) { throw new HTTPException(400, { message: (e as Error).message }); }
-    const { id } = ctx.queue.enqueue({ type: PREFIJO + tipo, payload: datos, groupId: PREFIJO + randomUUID(), maxAttempts: 2 });
+    const { id } = ctx.queue.enqueue({ type: PREFIJO + tipo, payload: datos, groupId, maxAttempts: 2 });
+    ctx.services.recursos.anotar(groupId, "consulta", "Ideas y ajustes del guion");
     return c.json({ id }, 202);
   });
 }

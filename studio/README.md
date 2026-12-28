@@ -83,6 +83,7 @@ docker run -d --name adora-ai --restart unless-stopped -p 127.0.0.1:8790:8790 \
 ```
 
 - **Contraseña.** Escríbela en `ESTUDIO_CLAVE` (12 caracteres o más) antes de darle una dirección pública: quien entre puede gastar tu saldo y ver tus videos. La sesión dura 30 días; al cambiar la contraseña se cierran todas. En Railway el estudio no abre sin ella.
+- **Invitados.** Con `ESTUDIO_CLAVE_INVITADO` (12 caracteres o más, distinta de la anterior) compartes el estudio sin dar la contraseña de administrador. Cada invitado escribe su nombre al entrar, crea videos y ve solo los suyos y los ejemplos, sin saber qué modelos se usan. No hay límite de gasto: en **Gasto por invitado** ves cuánto costó lo de cada uno, por mes, y lo descargas en CSV. El nombre no lleva contraseña, así que compártela solo con gente de confianza.
 - **Railway.** Usa la carpeta `studio` como raíz, monta un volumen en `/data` y pon `/api/health` como comprobación de salud.
 - **Memoria.** Montar dos videos de 33 segundos a la vez llegó a usar unos 4,7 GB. Usa un servidor de 8 GB.
 - **Copias.** Todo lo que no está en R2 vive en `/data`: proyectos, videos y base de datos. Cópialo con el estudio detenido.

@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import { z } from "zod";
 import { CierreMedida, PedidoV1 } from "../../shared/schemas.ts";
+import { comoInvitado } from "../access/sesion.ts";
 import type { Modulo } from "../contracts.ts";
 import { crearVideos, FILTROS, type ServicioVideos } from "./servicio.ts";
 import { crearTabla, ESQUEMA } from "./tabla.ts";
@@ -31,8 +32,8 @@ export default {
     }
     const { encolarPiezas } = registrarTrabajos(ctx, tabla);
     const videos = (ctx.services.videos = crearVideos(ctx, tabla, encolarPiezas));
-    ctx.app.post("/api/costos/videos", async (c) => c.json(await videos.estimarPedido(PedidoV1.parse(await c.req.json()))));
-    ctx.app.post("/api/videos", async (c) => c.json(await videos.crear(PedidoV1.parse(await c.req.json())), 201));
+    ctx.app.post("/api/costos/videos", async (c) => c.json(await videos.estimarPedido(comoInvitado(PedidoV1.parse(await c.req.json())))));
+    ctx.app.post("/api/videos", async (c) => c.json(await videos.crear(comoInvitado(PedidoV1.parse(await c.req.json()))), 201));
     ctx.app.get("/api/videos", (c) => {
       const { lote, ...pagina } = Pagina.parse(c.req.query());
       return c.json(lote ? { videos: videos.deLote(lote) } : videos.recientes(pagina));
