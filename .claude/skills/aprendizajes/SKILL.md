@@ -99,6 +99,7 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 - Cada motor dice qué calidades admite con `calidades(pedido)`; el que no lo dice solo hace 720p. El motivo que lee la persona no nombra modelos, porque los invitados no deben verlos.
 - La 720p no se escribe en los pedidos (`conCalidad`): así los guardados y sus huellas no cambian.
 - Una entrevista de 3 escenas estimada en 1,61–2,37 USD costó 1,0855: las revisiones de imagen y clip gastan la mitad que un guion, y los clips hablados duraron unos 4 s, no 5 (L78).
+- El rango de precio sale de los intentos: hasta 3 imágenes por escena y las revisiones. Los clips no se rehacen solos y casi no varían. El plan para cobrar con créditos está en `docs/cobros.md`; en la beta cerrada los invitados no tienen límite, solo se lleva la cuenta (decisión de la persona dueña).
 - Sin medir: si una imagen inicial más grande mejora los clips en 1080p y 2K. Hoy sale a 768 × 1376.
 
 ## Lo que el estudio todavía no hace
