@@ -9,6 +9,8 @@ En cada video eliges con qué se hace:
 
 fal.ai y Replicate quedan en «Otros motores». No se usa la API de xAI.
 
+En la página **Ejemplos** puedes comparar videos, clips, imágenes y voces ya hechos, con lo que tardaron y costaron. Los archivos están en el bucket R2.
+
 ## Instalar
 
 Necesitas [Node 24](https://nodejs.org) o superior y FFmpeg (`brew install ffmpeg` en Mac, `apt install ffmpeg` en Debian o Ubuntu).
