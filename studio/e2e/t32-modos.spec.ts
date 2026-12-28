@@ -126,6 +126,7 @@ test("un invitado ve lo que lleva acumulado; el administrador no tiene esa pági
   await expect(page.getByText("No has creado nada en este periodo.")).toBeVisible();
 
   await page.getByRole("button", { name: "Salir" }).click();
+  await expect(page.getByLabel("Contraseña")).toBeVisible();
   await entrar(page, CLAVE);
   await expect(page.getByRole("link", { name: "Gasto por invitado" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Mi uso" })).toHaveCount(0);
