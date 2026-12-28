@@ -35,9 +35,12 @@ const conservar = (personas: PersonaVisual[]) => [
   personas.some((p) => p.keys.length && !p.imagenJobId) && "Cada persona conserva la cara, el pelo y el cuerpo de sus imágenes adjuntas.",
   personas.some((p) => p.imagenJobId) && `La imagen adjunta de ${personas.filter((p) => p.imagenJobId).map((p) => p.label).join(" y ")} es otra escena de este mismo anuncio: reconoce a cada quien por su descripción y haz exactamente al mismo, con la misma cara, edad, piel, pelo, cuerpo y ropa. Copia solo eso: el lugar, la pose, el encuadre y los objetos son los de ESCENA.`,
 ].filter(Boolean).join(" ");
+/** Lo que aceptan todos los modelos de imagen (Seedream 4.5 en fal.ai es el que menos). Las personas van completas y se dejan fuera las últimas fotos. */
+const MAX_ADJUNTAS = 10;
 const entradasProducto = (keys: string[]): Entrada[] => keys.map((key) => ({ role: "product", key }));
 
 export function pedidoImagen(c: CargaImagen, fotos: string[], correcciones: string[]): PedidoImagen {
+  const personas = entradasPersonas(c.personas);
   return {
     kind: "image",
     aspect: c.aspecto,
@@ -53,8 +56,8 @@ export function pedidoImagen(c: CargaImagen, fotos: string[], correcciones: stri
       corregir(correcciones),
     ),
     inputs: [
-      ...entradasProducto(fotos),
-      ...entradasPersonas(c.personas),
+      ...entradasProducto(fotos.slice(0, Math.max(1, MAX_ADJUNTAS - personas.length))),
+      ...personas,
     ],
   };
 }

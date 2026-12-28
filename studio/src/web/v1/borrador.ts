@@ -1,7 +1,7 @@
 // Datos del asistente: borrador guardado, validación por paso y armado del pedido. Sin React.
 import type { Catalogo, Tematica } from "../../shared/catalog.ts";
 import { z } from "zod";
-import { AssetKey, MAX_VIDEOS_POR_PEDIDO, type Angulo, type Brief, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
+import { AssetKey, MAX_FOTOS, MAX_VIDEOS_POR_PEDIDO, type Angulo, type Brief, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
 import { dividirTexto, palabras } from "../../server/script/reparto.ts";
 import { PALABRAS_POR_SEGUNDO, SEGUNDOS_CIERRE, SEGUNDOS_POR_ESCENA } from "../../server/script/revision.ts";
 
@@ -15,7 +15,7 @@ export const LIMITE = {
   marca: 100, queVende: 500, publico: 200, dolor: 800, oferta: 300, comoFunciona: 1200,
   precio: 100, prohibido: 800, indicaciones: 1500, guionPropio: 2500, beneficio: 120,
 } as const;
-export const MAX = { fotos: 4, beneficios: 6, porLinea: 10, angulosPorItem: 10, items: 20, videos: MAX_VIDEOS_POR_PEDIDO, vistos: 40 } as const;
+export const MAX = { fotos: MAX_FOTOS, beneficios: 6, porLinea: 10, angulosPorItem: 10, items: 20, videos: MAX_VIDEOS_POR_PEDIDO, vistos: 40 } as const;
 
 export interface AnguloEditable extends Angulo {
   id: string; elegido: boolean;

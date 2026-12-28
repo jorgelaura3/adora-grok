@@ -9,7 +9,7 @@ export const Tematica = z.object({
   grupo: z.enum(["personas", "animada", "musical", "referencia"]),
   voz: z.enum(["personas", "personajes", "narrador", "cancion", "referencia"]),
   tipoEscena: z.enum(TIPOS_ESCENA),
-  duracionIdeal: Rango.nullable(), recomendada: z.boolean().default(false), idealPara: z.string(),
+  duracionIdeal: Rango.nullable(), idealPara: z.string(),
   /** Hilo del relato, en orden. Se reparte entre las escenas pedidas. */
   estructura: z.array(z.object({ objetivo: z.enum(OBJETIVOS), instruccion: z.string().min(1) })),
   /** Aspecto que se repite en todas las imágenes y clips. */
