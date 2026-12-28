@@ -227,3 +227,9 @@ Empiezan en L36 porque se escribieron primero en otro repositorio; se conserva e
 - Root cause: the browser suite was not run before opening the PR. The numbers a person sees on screen are only checked there.
 - Rule: run the unit shards and the browser suite together before every PR, also when only the server changed.
 - Enforced by: `.claude/skills/aprendizajes/SKILL.md`, `studio/e2e/t19-videos.spec.ts`
+
+## L73 — A busy CI runner failed a test that only needed more time
+- Symptom: "una caída a media revisión" failed once in CI on a pull request that only changed the interface.
+- Root cause: `expect.poll` gives up after one second by default, and the runner needed slightly more to reach the expected state.
+- Rule: waits for a state use a generous limit set once for the whole suite. They still return as soon as the state is reached.
+- Enforced by: `studio/vitest.config.ts`

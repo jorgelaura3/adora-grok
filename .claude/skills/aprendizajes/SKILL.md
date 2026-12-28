@@ -121,6 +121,11 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 - Las imágenes de la portada son videos reales de «Ejemplos», nunca adornos.
 - Se revisa en claro y oscuro, a 1280, 390 y 320 px, con axe y sin desborde lateral.
 
+## Guía para usuarios nuevos (28-12-2026)
+- Los textos y lo que ilumina cada parada están en `studio/src/web/guia/recorridos.ts`. Sale sola una vez en Inicio, Crear video, Paso a paso y el detalle de un video; «Ver la guía» la repite. Saltarla la quita en todas.
+- Si cambia una clase señalada, la guía no se abre sola: lo detecta `studio/e2e/guia.spec.ts`. Las demás pruebas de navegador arrancan como quien ya la vio.
+- **Pedido de la persona dueña:** no generar videos mientras no esté. Se prueba con el motor simulado.
+
 ## Cómo probar
 - Un simulador más permisivo que el servicio real esconde fallos. Cuando el servicio rechace algo, haz que `studio/tests/runware-falso.ts` lo rechace el mismo día (L58, L59, L62).
 - Un motor nuevo se prueba también por la puerta de entrada: presupuestar y crear un video de cada temática, no solo pedidos sueltos (L63).
