@@ -3,7 +3,7 @@
 //   ctx.services.proyectos.registrarPaso({ id: "avatar", orden: ORDEN.avatar, … })
 // El módulo que lo hace necesita `order` mayor que 20.
 import { z } from "zod";
-import { Angulo, AssetKey, Brief, Guion } from "../../../shared/schemas.ts";
+import { Angulo, AssetKey, Brief, Calidad, Guion } from "../../../shared/schemas.ts";
 import type { ContextoTrabajo, NuevoTrabajo, OpcionesMotor, Trabajo } from "../../contracts.ts";
 
 /** Lugar de cada paso en el recorrido. */
@@ -20,6 +20,8 @@ export const DatosProyecto = z.object({
   opciones: z.record(z.string(), z.string()).default({}),
   /** Para los formatos que parten de una grabación o un video. */
   video: AssetKey.optional(),
+  /** De los clips y del video terminado. Sin ella, 720p. */
+  calidad: Calidad.optional(),
 });
 export type DatosProyecto = z.infer<typeof DatosProyecto>;
 /** Sin `duracion` se usa la del video que se sigue o, si no hay, la mitad del rango del formato. */

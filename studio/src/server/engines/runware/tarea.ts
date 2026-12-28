@@ -1,5 +1,6 @@
 // Convierte un pedido del estudio en la tarea que espera cada modelo de Runware.
 import type { Entrada, PedidoMotor, PedidoVideo } from "../../../shared/engine.ts";
+import { CALIDAD_NORMAL } from "../../../shared/schemas.ts";
 import { ErrorDefinitivo } from "../../contracts.ts";
 import { MODELOS, type Modelo, type ModeloVideo, type ModeloVoz } from "./modelos.ts";
 
@@ -42,11 +43,18 @@ function vozDe(m: ModeloVoz, voz: string, estilo = ""): string {
   return hombre < 0 || (mujer >= 0 && mujer < hombre) ? v.mujer : v.hombre;
 }
 
+function calidadDe(m: ModeloVideo, { calidad = CALIDAD_NORMAL }: PedidoVideo) {
+  const c = m.calidades[calidad];
+  if (!c) throw noAdmite(m, `no hace videos en ${calidad}`);
+  return c;
+}
+
 /** Lanza ErrorDefinitivo si el modelo no puede con el pedido. No mira los archivos. */
 export function comprobar(m: Modelo, pedido: PedidoMotor): void {
   const texto = pedido.prompt.trim().length;
   if (texto > m.maxPrompt) throw noAdmite(m, `acepta textos de hasta ${m.maxPrompt} caracteres y este tiene ${texto}`);
   if (pedido.kind === "video" && m.kind === "video") {
+    calidadDe(m, pedido);
     if (conSonido(pedido) && !m.audio) throw noAdmite(m, "no genera sonido; elige un modelo con audio");
     // Un clip de menos de la mitad no sirve para la escena: mejor no pagarlo.
     if (pedido.seconds > m.segundos.max * 2) throw noAdmite(m, `hace clips de hasta ${m.segundos.max} s y se pidieron ${pedido.seconds} s`);
@@ -113,14 +121,15 @@ export function crearTarea(m: Modelo, pedido: PedidoMotor, adjuntos: Adjunto[]):
     partes.push(`${speaker ? `La persona ${speaker}` : "La persona"} dice exactamente, en el idioma «${language}»: "${text.trim().replace(/["“”]/g, "'")}"`);
   }
   if (refs.length && r) partes.push(`Imágenes adjuntas: ${refs.map((a, i) => `${r.nombre(i + 1)} es ${describir(a)}`).join("; ")}.`);
-  const [width, height] = m.medidas[pedido.aspect];
+  const calidad = m.kind === "video" ? calidadDe(m, pedido as PedidoVideo) : undefined;
+  const [width, height] = (m.kind === "video" ? calidad! : m).medidas[pedido.aspect];
   const inputs = cuadro ? { frameImages: [{ image: cuadro.url, frame: "first" }] }
     : refs.length ? { referenceImages: refs.map((a, i) => (r?.conNombre ? { image: a.url, tag: r.nombre(i + 1) } : a.url)) } : undefined;
   return {
     taskType: pedido.kind === "video" ? "videoInference" : "imageInference", ...salida, outputFormat: pedido.kind === "video" ? "MP4" : "PNG",
     positivePrompt: conTope(partes.join("\n\n")),
     // Con primer cuadro, la forma la da esa imagen.
-    ...(cuadro && m.kind === "video" ? { resolution: m.resolucion } : { width, height }),
+    ...(cuadro && calidad ? { resolution: calidad.resolucion } : { width, height }),
     ...(inputs && { inputs }),
     ...(pedido.kind === "video" && m.kind === "video" && {
       duration: ajustarSegundos(pedido.seconds, m.segundos),
@@ -131,13 +140,15 @@ export function crearTarea(m: Modelo, pedido: PedidoMotor, adjuntos: Adjunto[]):
 
 /** Lo que ocupa un guion típico: el texto que se pide no dice cuánto se responderá. Los reales costaron entre 0,04 y 0,05 USD con Gemini 3.5 Flash, que cobra también lo que piensa. */
 const TOKENS_TEXTO = { entrada: 3000, salida: 5000 };
+/** Mirar una imagen o un clip y decir si sirve: unos 0,026 USD medidos en videos reales. */
+const SALIDA_REVISION = 2500;
 /** Una narración típica, para cuando se pregunta el precio sin tener aún el texto. */
 const CARACTERES_VOZ = 300;
 export function costoDe(m: Modelo, pedido: PedidoMotor): number {
   comprobar(m, pedido);
-  const usd = m.kind === "text" ? Math.max(TOKENS_TEXTO.entrada, pedido.prompt.length / 3) * m.usdEntrada + TOKENS_TEXTO.salida * m.usdSalida
+  const usd = m.kind === "text" ? Math.max(TOKENS_TEXTO.entrada, pedido.prompt.length / 3) * m.usdEntrada + (pedido.kind === "text" && pedido.corta ? SALIDA_REVISION : TOKENS_TEXTO.salida) * m.usdSalida
     : m.kind === "image" ? m.usd
     : m.kind === "voice" ? (pedido.prompt.length > 1 ? pedido.prompt.length : CARACTERES_VOZ) * m.usdCaracter
-    : ajustarSegundos((pedido as PedidoVideo).seconds, m.segundos) * m.usdSegundo;
+    : ajustarSegundos((pedido as PedidoVideo).seconds, m.segundos) * (m.kind === "video" ? calidadDe(m, pedido as PedidoVideo).usdSegundo : m.usdSegundo);
   return Math.round(usd * 1e6) / 1e6;
 }

@@ -7,6 +7,8 @@ export interface PedidoJson<S extends z.ZodType> extends OpcionesMotor {
   schema: S;
   prompt: string;
   inputs?: Entrada[];
+  /** Solo mira algo y dice si sirve. */
+  corta?: true;
   /** Defectos que conviene corregir pero no impiden usar la respuesta. */
   revisar?(valor: z.output<S>): string[];
   /** Defectos que sí impiden usarla: si la corrección también los tiene, el pedido falla. */
@@ -21,11 +23,11 @@ interface Intento<T> { json: unknown; valor?: { dato: T }; defectos: string[] }
  * lo siguiente es siempre un pedido nuevo cuyo `onStart` reemplaza el id guardado.
  */
 export async function pedirJson<S extends z.ZodType>(ctx: Pick<Ctx, "engines">, pedido: PedidoJson<S>): Promise<z.output<S>> {
-  const { schema, prompt, inputs, revisar, impedir, resumeId, ...opts } = pedido;
+  const { schema, prompt, inputs, corta, revisar, impedir, resumeId, ...opts } = pedido;
   const jsonSchema = z.toJSONSchema(schema, { unrepresentable: "any" }) as Record<string, unknown>;
 
   const intentar = async (texto: string, id?: string): Promise<Intento<z.output<S>>> => {
-    const { json } = await ctx.engines.run({ kind: "text", prompt: texto, inputs, jsonSchema }, { ...opts, resumeId: id });
+    const { json } = await ctx.engines.run({ kind: "text", prompt: texto, inputs, jsonSchema, ...(corta && { corta }) }, { ...opts, resumeId: id });
     const r = schema.safeParse(json);
     if (r.success) {
       const graves = impedir?.(r.data) ?? [];

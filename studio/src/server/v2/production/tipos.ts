@@ -3,10 +3,10 @@
 // El módulo que lo hace necesita `order` mayor que 21, que es el de producción.
 import type { PedidoVideo } from "../../../shared/engine.ts";
 import type { Guion, VOCES } from "../../../shared/schemas.ts";
-import type { Costo } from "../../costs/tipos.ts";
+import type { Costo, Cotizacion, FilaDesglose } from "../../costs/tipos.ts";
 import type { NuevoTrabajo, Trabajo } from "../../contracts.ts";
 import type { EntradaMontaje } from "../../montage/montar.ts";
-import type { Proyecto } from "../projects/tipos.ts";
+import type { EntradaDatos, Proyecto } from "../projects/tipos.ts";
 
 export interface PedidoProduccion {
   proyecto: Proyecto;
@@ -121,6 +121,7 @@ export interface EstimacionProyecto {
   minimo: number; maximo: number;
   /** Los mismos pedidos por motor, con el dinero de los que cobran. */
   costo: Costo;
+  desglose: FilaDesglose[];
 }
 
 export interface ServicioProduccion {
@@ -132,6 +133,8 @@ export interface ServicioProduccion {
   estimar(proyectoId: string): EstimacionProyecto;
   /** Al crear un proyecto, con un guion supuesto. Lanza ErrorDefinitivo si su motor no hace los clips del formato o no se sabe cuánto cobra. */
   comprobarPrecio(proyecto: Proyecto): void;
+  /** Lo que costaría un video de ese proyecto, con sus textos, antes de crearlo. */
+  cotizar(datos: EntradaDatos, motor?: string): Cotizacion;
   ver(proyectoId: string): VistaProduccion;
   /** Detiene lo que la producción tenga en marcha, y nada más. Ejecutar otra vez el paso continúa desde lo terminado. */
   cancelar(proyectoId: string): VistaProduccion;

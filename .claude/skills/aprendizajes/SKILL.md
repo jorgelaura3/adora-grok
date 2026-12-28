@@ -87,6 +87,13 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 - **Repite la descripción de cada personaje con las mismas palabras**, también si es un muñeco: en el video de crochet cambió de una escena a otra.
 - **Una narración es un solo pedido de voz.** Escena por escena, la misma voz varió entre 125 y 200 Hz; en una toma, entre 137 y 148 (L64). En los clips hablados con una persona de referencia varió poco (174–205 Hz).
 
+## Calidad y precio (28-12-2026)
+- El 2K solo existe con PixVerse V7, así que solo lo admiten los estilos donde todos los clips hablan. Con clips mudos, el tope es 1080p de Seedance 1 Pro Fast.
+- Cada motor dice qué calidades admite con `calidades(pedido)`; el que no lo dice solo hace 720p. El motivo que lee la persona no nombra modelos, porque los invitados no deben verlos.
+- La 720p no se escribe en los pedidos (`conCalidad`): así los guardados y sus huellas no cambian.
+- Una entrevista de 3 escenas estimada en 1,61–2,37 USD costó 1,0855: las revisiones de imagen y clip gastan la mitad que un guion, y los clips hablados duraron unos 4 s, no 5 (L74).
+- Sin medir: si una imagen inicial más grande mejora los clips en 1080p y 2K. Hoy sale a 768 × 1376.
+
 ## Lo que el estudio todavía no hace
 - La revisión de clips (L71) aún no se ha probado con clips reales: hasta entonces, míralos antes de entregar.
 - Los subtítulos pueden tapar la marca, porque van siempre a la misma altura.

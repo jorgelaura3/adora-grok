@@ -2,6 +2,7 @@
 import type { z } from "zod";
 import type { DatosProyecto, EntradaDatos } from "../../server/v2/projects/tipos.ts";
 import type { Catalogo, Formato } from "../../shared/catalog.ts";
+import { CALIDAD_NORMAL, conCalidad, type Calidad } from "../../shared/schemas.ts";
 import { armarBrief, VACIO, validar, type Borrador, type Errores } from "../v1/borrador.ts";
 import type { Foto } from "./Archivos.tsx";
 
@@ -15,10 +16,11 @@ export interface Ficha extends Negocio {
   duracion: number | null;
   opciones: Record<string, string>;
   video: VideoSubido | null;
+  calidad: Calidad;
 }
 const { marca, queVende, publico, dolor, oferta, comoFunciona, beneficios, precio, mostrarPrecio, prohibido, indicaciones, pais, destino, fotos } = VACIO;
 export const FICHA_VACIA: Ficha = {
-  marca, queVende, publico, dolor, oferta, comoFunciona, beneficios, precio, mostrarPrecio, prohibido, indicaciones, pais, destino, fotos, duracion: null, opciones: {}, video: null,
+  marca, queVende, publico, dolor, oferta, comoFunciona, beneficios, precio, mostrarPrecio, prohibido, indicaciones, pais, destino, fotos, duracion: null, opciones: {}, video: null, calidad: CALIDAD_NORMAL,
 };
 
 const mitad = ([min, max]: Formato["duracion"]) => Math.round((min + max) / 2);
@@ -33,8 +35,8 @@ const usaFotos = (f: Formato) => f.archivo !== null;
 export const maxFotos = (f: Formato) => (f.archivo?.tipo === "imagen" ? f.archivo.max : 4);
 export const minFotos = (f: Formato) => (f.archivo?.tipo === "imagen" ? f.archivo.min : 0);
 
-export const aFicha = ({ brief, duracion, duracionAutomatica, opciones, video }: DatosProyecto): Ficha => ({
-  ...brief, beneficios: brief.beneficios.join("\n"), duracion: duracionAutomatica ? null : duracion, opciones, video: video ? { key: video, nombre: "guardado", analizado: true } : null,
+export const aFicha = ({ brief, duracion, duracionAutomatica, opciones, video, calidad = CALIDAD_NORMAL }: DatosProyecto): Ficha => ({
+  ...brief, calidad, beneficios: brief.beneficios.join("\n"), duracion: duracionAutomatica ? null : duracion, opciones, video: video ? { key: video, nombre: "guardado", analizado: true } : null,
   fotos: brief.fotosProducto.map((key, i) => ({ key, nombre: `${i + 1}` })),
 });
 /** Lo que se envía. Deja fuera lo que este formato no usa, p. ej. al venir de otro. */
@@ -47,7 +49,13 @@ export function aDatos(x: Ficha, f: Formato): z.input<typeof EntradaDatos> {
     ...(duracion && { duracion }), ...(duracion && esTendencia(f) && { duracionAutomatica: false }),
     opciones: Object.fromEntries(Object.entries(x.opciones).filter(([g, id]) => id && f.opciones.includes(g as never))),
     ...(f.archivo?.tipo === "video" && x.video && { video: esTendencia(f) ? x.video.key : x.video.archivo ?? x.video.key }),
+    ...(f.usaMotorVideo && conCalidad(x.calidad)),
   };
+}
+/** Lo que decide el precio. Lo que se escribe no lo cambia, así que no se vuelve a preguntar con cada letra. */
+export function paraPrecio(x: Ficha, f: Formato, motor?: string | null) {
+  const d = aDatos(x, f);
+  return { ...d, brief: { marca: "-", queVende: "-", pais: d.brief.pais, fotosProducto: d.brief.fotosProducto }, ...(motor && { motor }) };
 }
 export function revisarFicha(x: Ficha, f: Formato, cat: Catalogo, subiendo: number): Errores {
   // Las mismas reglas que con guion propio: solo la marca y lo que se vende son obligatorios.

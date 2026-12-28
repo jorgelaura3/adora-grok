@@ -1,15 +1,18 @@
 // Cuánto costaría un trabajo antes de hacerlo y cuánto se pidió de verdad.
 import type { Motor, PedidoMotor, TipoMotor } from "../../shared/engine.ts";
+import { CALIDAD_NORMAL, CALIDADES, conCalidad, type Calidad } from "../../shared/schemas.ts";
 import { crearAnteriores } from "./anteriores.ts";
 import { ErrorDefinitivo, type Modulo } from "../contracts.ts";
+import { comprobarCalidad } from "../engines/registry.ts";
 import { crearPrevision } from "./prever.ts";
-import type { Costo, Previsto, Uso } from "./tipos.ts";
+import type { Costo, FilaDesglose, OpcionCalidad, Previsto, Rango, Uso } from "./tipos.ts";
 
-export type { Costo, CostoMotor, Previsto, Rango, Uso } from "./tipos.ts";
+export type { Costo, CostoMotor, Cotizacion, FilaDesglose, OpcionCalidad, Previsto, Rango, Uso } from "./tipos.ts";
 
 const CADA: Record<TipoMotor, string> = { text: "texto", image: "imagen", video: "clip", voice: "voz", music: "canción" };
 /** 0 si no cobra por pedido. Un precio que no se sabe no es cero: no se gasta a ciegas. */
 function precioDe(motor: Motor, pedido: PedidoMotor): number {
+  comprobarCalidad(motor, pedido);
   if (!motor.costo) return 0;
   let usd: number | null;
   try { usd = motor.costo(pedido); } catch (e) {
@@ -20,6 +23,12 @@ function precioDe(motor: Motor, pedido: PedidoMotor): number {
   return usd;
 }
 const redondo = (n: number) => Math.round(n * 1e4) / 1e4;
+const enUsd = ({ minimo, maximo }: Rango): Rango | null => (maximo ? { minimo: redondo(minimo), maximo: redondo(maximo) } : null);
+const con = (previstos: Previsto[], calidad: Calidad): Previsto[] => previstos.map((p) => {
+  if (p.pedido.kind !== "video") return p;
+  const { calidad: _c, ...pedido } = p.pedido;
+  return { ...p, pedido: { ...pedido, ...conCalidad(calidad) } };
+});
 
 export default {
   name: "costos",
@@ -45,26 +54,47 @@ export default {
       q.anotar.run(motor.quien?.(pedido).id ?? motor.id, externo, grupo, pedido.kind, usd, new Date().toISOString());
     });
 
+    /** Una fila por cada resultado distinto de `fila`. */
+    function agrupar<T extends object>(previstos: Previsto[], fila: (motor: Motor, pedido: PedidoMotor) => T) {
+      const filas = new Map<string, T & { pedidos: Rango; usd: Rango }>();
+      for (const { motor: elegido, pedido, minimo, maximo } of previstos) {
+        if (!maximo && !minimo) continue;
+        const motor = ctx.engines.resolve(pedido.kind, elegido), precio = precioDe(motor, pedido);
+        const datos = fila(motor, pedido), clave = JSON.stringify(datos);
+        const f = filas.get(clave) ?? { ...datos, pedidos: { minimo: 0, maximo: 0 }, usd: { minimo: 0, maximo: 0 } };
+        filas.set(clave, f);
+        f.pedidos.minimo += minimo;
+        f.pedidos.maximo += maximo;
+        f.usd.minimo += minimo * precio;
+        f.usd.maximo += maximo * precio;
+      }
+      return [...filas.values()].filter((f) => f.pedidos.maximo).map((f) => ({ ...f, usd: enUsd(f.usd) }))
+        .sort((a, b) => Number(!!b.usd) - Number(!!a.usd));
+    }
+    const quien = (motor: Motor, pedido: PedidoMotor) => { const { id, nombre } = motor.quien?.(pedido) ?? motor; return { motor: id, nombre }; };
+    const calcular = (previstos: Previsto[], calidad?: Calidad): Costo => ({ motores: agrupar(calidad ? con(previstos, calidad) : previstos, quien) });
+    const desglosar = (previstos: Previsto[]): FilaDesglose[] => agrupar(previstos, (motor, pedido) => {
+      const { nombre } = quien(motor, pedido);
+      return { tipo: pedido.kind, modelo: motor.modelo?.(pedido) ?? nombre, proveedor: nombre };
+    });
+    const total = ({ motores }: Costo) => enUsd({
+      minimo: motores.reduce((n, m) => n + (m.usd?.minimo ?? 0), 0), maximo: motores.reduce((n, m) => n + (m.usd?.maximo ?? 0), 0),
+    });
+
     ctx.services.costos = {
       prever: crearPrevision(ctx),
-      calcular(previstos: Previsto[]): Costo {
-        const filas = new Map<string, { motor: string; nombre: string; pedidos: { minimo: number; maximo: number }; usd: { minimo: number; maximo: number } }>();
-        for (const { motor: elegido, pedido, minimo, maximo } of previstos) {
-          if (!maximo && !minimo) continue;
-          const motor = ctx.engines.resolve(pedido.kind, elegido), precio = precioDe(motor, pedido);
-          const { id, nombre } = motor.quien?.(pedido) ?? motor;
-          const f = filas.get(id) ?? { motor: id, nombre, pedidos: { minimo: 0, maximo: 0 }, usd: { minimo: 0, maximo: 0 } };
-          filas.set(id, f);
-          f.pedidos.minimo += minimo;
-          f.pedidos.maximo += maximo;
-          f.usd.minimo += minimo * precio;
-          f.usd.maximo += maximo * precio;
-        }
-        return {
-          motores: [...filas.values()].filter((f) => f.pedidos.maximo)
-            .map((f) => ({ ...f, usd: f.usd.maximo ? { minimo: redondo(f.usd.minimo), maximo: redondo(f.usd.maximo) } : null }))
-            .sort((a, b) => Number(!!b.usd) - Number(!!a.usd)),
-        };
+      calcular,
+      desglosar,
+      cotizar(previstos, pedida) {
+        // Lo que falla también en 720p no es por la calidad: se explica aquí.
+        calcular(previstos, CALIDAD_NORMAL);
+        // Sin clips no hay qué elegir.
+        const calidades = !previstos.some((p) => p.pedido.kind === "video") ? [] : CALIDADES.map((id): OpcionCalidad => {
+          try { return { id, usd: total(calcular(previstos, id)) }; }
+          catch (e) { if (!(e instanceof ErrorDefinitivo)) throw e; return { id, usd: null, motivo: e.message }; }
+        });
+        const calidad = calidades.find((c) => c.id === pedida)?.motivo ? CALIDAD_NORMAL : pedida, elegidos = con(previstos, calidad);
+        return { calidad, costo: calcular(elegidos), desglose: desglosar(elegidos), calidades };
       },
       uso(grupo): Uso {
         const motores: Uso["motores"] = [];

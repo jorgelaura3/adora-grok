@@ -9,11 +9,13 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as dormir } from "node:timers/promises";
 import type { EstadoMotor, Motor, PedidoMotor } from "../../../shared/engine.ts";
+import { CALIDADES } from "../../../shared/schemas.ts";
 import { ErrorDefinitivo, type Almacen, type Config } from "../../contracts.ts";
 import { ArchivoInvalido, validarClip, validarImagen } from "../../scenes/medios.ts";
 import { tipoPorClave } from "../../storage/claves.ts";
 import { leerMedia } from "../grokbot/resultado.ts";
 import { API, crearApi, errorDeCuenta, esDeCupo, SinRespuesta, type ErrorRunware, type Respuesta } from "./api.ts";
+import type { ModeloVideo } from "./modelos.ts";
 import { comprobar, costoDe, crearTarea, entradasDe, modeloPara, type Adjunto } from "./tarea.ts";
 
 const MB = 1024 * 1024;
@@ -172,6 +174,8 @@ export function crearMotorRunware({ env, db, almacen, url = API, esperas = {} }:
     kinds: ["text", "image", "video", "voice", "music"],
     falta: () => (clave() ? null : "falta configurar RUNWARE_API_KEY"),
     costo: (pedido) => costoDe(modeloPara(pedido), pedido),
+    calidades: (pedido) => CALIDADES.filter((c) => (modeloPara(pedido) as ModeloVideo).calidades[c]),
+    modelo: (pedido) => modeloPara(pedido).id,
 
     async start(pedido, signal) {
       const modelo = modeloPara(pedido);

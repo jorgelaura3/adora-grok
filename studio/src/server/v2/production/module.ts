@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Modulo } from "../../contracts.ts";
 import { PedidoElegir } from "../avatar/tipos.ts";
+import { EntradaDatos } from "../projects/tipos.ts";
 import { crearPersonas, elegirOpcion, NuevaPersona, papeles, pasoAvatar } from "./avatar.ts";
 import { crearProduccion } from "./paso.ts";
 import { crearProductorPersonas } from "./personas.ts";
@@ -21,6 +22,10 @@ export default {
     servicio.registrar(crearProductorPersonas(ctx));
     const crearPersona = crearPersonas(ctx);
 
+    app.post("/api/costos/proyectos", async (c) => {
+      const { motor, ...datos } = EntradaDatos.extend({ motor: z.string().optional() }).parse(await c.req.json());
+      return c.json(servicio.cotizar(datos, motor || undefined));
+    });
     app.get("/api/produccion/formatos", (c) => c.json({ formatos: servicio.formatos() }));
     app.get("/api/proyectos/:id/personas", (c) => c.json({ personas: papeles(ctx, c.req.param("id")) }));
     app.post("/api/proyectos/:id/personas", async (c) => c.json(await crearPersona(c.req.param("id"), NuevaPersona.parse(await c.req.json())), 202));

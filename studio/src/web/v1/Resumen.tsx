@@ -1,5 +1,6 @@
 import type { Catalogo } from "../../shared/catalog.ts";
 import type { EstimacionPedido } from "../../server/v1/tipos.ts";
+import { Desglose, nombreCalidad, SelectorCalidad } from "../engines/Calidad.tsx";
 import { CostoEstimado } from "../engines/Costo.tsx";
 import { useCosto } from "../engines/costo.ts";
 import { SelectorMotor } from "../engines/SelectorMotor.tsx";
@@ -44,8 +45,10 @@ export function PasoResumen({ b, cambiar, errores, cat, ir }: PropsPaso & { cat:
         </section>
       ))}
       <MensajeError id="carrito" texto={errores.carrito} />
+      <SelectorCalidad valor={b.calidad} alCambiar={(calidad) => cambiar({ calidad })} cotizacion={estimado} />
       <SelectorMotor valor={b.motor} alCambiar={(motor) => cambiar({ motor })} />
-      <CostoEstimado costo={estimado?.costo} calculando={calculando} error={error} de={estimado && `por ${cuenta(estimado.videos)}`} />
+      <CostoEstimado costo={estimado?.costo} calculando={calculando} error={error} de={estimado && `por ${cuenta(estimado.videos)} en ${nombreCalidad(estimado.calidad)}`} />
+      <Desglose filas={estimado?.desglose} />
       <section className="panel v1-tema" aria-labelledby="datos-titulo">
         <div className="v1-cabeza"><h3 id="datos-titulo">Tu negocio</h3><button type="button" onClick={() => ir("negocio")}>Corregir datos</button></div>
         <dl className="v1-ficha">{datos.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>

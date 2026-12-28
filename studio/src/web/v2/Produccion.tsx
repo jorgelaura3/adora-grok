@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Desglose } from "../engines/Calidad.tsx";
 import type { EstimacionProyecto, VistaProduccion, VistaVideoProyecto } from "../../server/v2/production/tipos.ts";
 import { ApiError } from "../api.ts";
 import { api } from "./campos.ts";
@@ -79,6 +80,7 @@ function Cuanto({ p }: Pick<C, "p">) {
   return (
     <div className="v2-estimado">
       <CostoEstimado costo={e?.costo} calculando={!e && !error} error={error} de={e && `por ${cuantos(e.videos.length)}`} />
+      <Desglose filas={e?.desglose} />
       {error && <button type="button" onClick={reintentar}>Calcular otra vez</button>}
       {e && e.videos.length > 1 && (
         <ul className="v2-lista">

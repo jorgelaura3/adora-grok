@@ -1,4 +1,5 @@
 import type { FormEvent } from "react";
+import { nombreCalidad } from "../engines/Calidad.tsx";
 import type { PropsPaso } from "./comun.ts";
 import { aDatos, aFicha, esTendencia, opcionesDe, type Ficha } from "./ficha.ts";
 import { FormFicha, GRUPO } from "./FormFicha.tsx";
@@ -25,7 +26,7 @@ export function PasoDatos(c: PropsPaso<"datos">) {
   const siguiente = c.p.pasos[1]!;
   return (
     <form ref={revision.formulario} noValidate onSubmit={enviar}>
-      <FormFicha proyecto={c.p.id} x={x} f={f} cat={cat} errores={errores} cambiar={cambiar} alSubir={revision.alSubir} />
+      <FormFicha proyecto={c.p.id} motor={c.p.motor?.id} x={x} f={f} cat={cat} errores={errores} cambiar={cambiar} alSubir={revision.alSubir} />
       {error && <p role="alert" className="panel v1-fallo"><strong>No se pudo aprobar.</strong> {error}</p>}
       <div className="v1-pie">
         {borrador && <button type="button" onClick={() => bor.poner("ficha", undefined)}>Descartar cambios</button>}
@@ -44,6 +45,7 @@ function Resumen({ x, c: { cat, paso, p } }: { x: Ficha; c: PropsPaso<"datos"> }
     ["Cómo funciona", x.comoFunciona], ["Beneficios", x.beneficios.split("\n").join(", ")], ["No decir", x.prohibido], ["Indicaciones", x.indicaciones],
     ["País", cat.paises.find((p) => p.id === x.pais)?.nombre ?? ""], ["Lleva a", cat.destinos.find((d) => d.id === x.destino)?.nombre ?? ""],
     ["Duración", `${paso.datos!.duracion} s${x.duracion === null ? ", como el original" : ""}`],
+    ["Calidad", f.usaMotorVideo ? nombreCalidad(x.calidad) : ""],
     ...f.opciones.flatMap((g): [string, string][] => { const o = opcionesDe(cat, g).find((y) => y.id === x.opciones[g]); return o ? [[GRUPO[g][0], o.nombre]] : []; }),
   ];
   return (

@@ -233,3 +233,9 @@ Empiezan en L36 porque se escribieron primero en otro repositorio; se conserva e
 - Root cause: `expect.poll` gives up after one second by default, and the runner needed slightly more to reach the expected state.
 - Rule: waits for a state use a generous limit set once for the whole suite. They still return as soon as the state is reached.
 - Enforced by: `studio/vitest.config.ts`
+
+## L74 — The lowest price in the estimate was above the real cost
+- Symptom: a three-scene street interview was quoted at 1.61 to 2.37 USD and cost 1.0855.
+- Root cause: the minimum priced every short review as a full script and every spoken clip at its assumed length, not at the shorter length real lines have.
+- Rule: the minimum uses what was measured on real orders, the maximum keeps the worst case, and every measured order becomes a test that must fall inside the range.
+- Enforced by: `studio/tests/t80-calidad.test.ts`

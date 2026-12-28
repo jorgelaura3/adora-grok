@@ -1,10 +1,10 @@
 // Lo que comparten los formatos de esta carpeta: narración, montaje con su cierre, y rehacer una escena.
 import { createHash, randomUUID } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
-import type { Brief, Guion } from "../../../shared/schemas.ts";
+import { conCalidad, type Brief, type Calidad, type Guion } from "../../../shared/schemas.ts";
 import type { AudioVoz } from "../../audio/module.ts";
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx } from "../../contracts.ts";
-import type { Lienzo } from "../../montage/ffmpeg.ts";
+import { lienzoDe } from "../../montage/lienzo.ts";
 import type { EntradaMontaje, EscenaMontaje, TarjetaMontaje } from "../../montage/montar.ts";
 import { ESTILOS } from "../../montage/styles/index.ts";
 import { segundosDeClip } from "../../scenes/pedidos.ts";
@@ -31,12 +31,6 @@ export function resultado<T>(ctx: Ctx, id: string, que: string): T {
   const r = ctx.queue.get(id)?.result;
   if (!r) throw new ErrorDefinitivo(`Falta ${que}`);
   return r as T;
-}
-
-/** `VIDEO_SALIDA=180x320` achica el resultado para pruebas. */
-export function lienzo(ctx: Ctx): Lienzo {
-  const m = /^(\d+)x(\d+)$/.exec(ctx.config.env.VIDEO_SALIDA ?? "");
-  return m ? { ancho: Number(m[1]), alto: Number(m[2]) } : { ancho: 1080, alto: 1920 };
 }
 
 /** La ficha con los datos confirmados, y lo que la persona escribió en el guion: también autoriza cifras. */
@@ -82,10 +76,10 @@ const cargaDe = (ctx: Ctx, clipId?: string) => ctx.queue.get(clipId!)?.payload a
 
 /** Imagen y clip de cada escena. Solo se piden otra vez los que cambian en algo que ve el motor. */
 export function filmar(ctx: Ctx, p: PedidoProduccion, { dependsOn, ...comun }: Pick<PedidoEscenas, "estiloVisual" | "producto" | "personas" | "dependsOn">, escenas: EscenaVisual[]): Piezas {
-  const pedido = { ...comun, motor: p.proyecto.motor, aspecto: "9:16" as const };
+  const pedido = { ...comun, motor: p.proyecto.motor, aspecto: "9:16" as const }, { calidad } = p.proyecto.datos;
   const comparar = (previas: Piezas) => escenas.map((e) => {
     const imagen = resumir([pedido, e.personas, e.queSeVe, e.objetivo]);
-    const huellas = { imagen, clip: resumir([imagen, e.segundos && segundosDeClip(e.segundos), e.vozJobId, e.tono, e.speech]) };
+    const huellas = { imagen, clip: resumir([imagen, e.segundos && segundosDeClip(e.segundos), e.vozJobId, e.tono, e.speech, ...Object.values(conCalidad(calidad))]) };
     const igual = (que: "imagen" | "clip") => {
       const sirven = previas.filter((x) => vale(ctx, x[`${que}JobId`]) && x.imagenJobId && x.huellas?.[que] === huellas[que]);
       return sirven.find((x) => x.numero === e.numero) ?? sirven[0];
@@ -103,7 +97,7 @@ export function filmar(ctx: Ctx, p: PedidoProduccion, { dependsOn, ...comun }: P
   const nuevas = escenas.flatMap((e, i) => (piezas[i]!.clipJobId ? [] : [{ ...e, imagenJobId: piezas[i]!.imagenJobId }]));
   if (!nuevas.length) return piezas;
   const ids = ctx.services.escenas.encolar({
-    ...pedido, producto, groupId: p.proyecto.id, dependsOn, escenas: nuevas, prefijo: p.anterior ? `${p.prefijo}-${randomUUID().slice(0, 8)}` : p.prefijo,
+    ...pedido, calidad, producto, groupId: p.proyecto.id, dependsOn, escenas: nuevas, prefijo: p.anterior ? `${p.prefijo}-${randomUUID().slice(0, 8)}` : p.prefijo,
   });
   return piezas.map((x) => {
     const i = nuevas.findIndex((e) => e.numero === x.numero);
@@ -120,7 +114,7 @@ interface EscenaCarga {
 interface CargaMontaje {
   escenas: EscenaCarga[];
   tarjeta: Omit<TarjetaMontaje, "vozKey" | "fondoKey">;
-  vozCierre?: string; musica: boolean; estilo?: string;
+  vozCierre?: string; musica: boolean; estilo?: string; calidad?: Calidad;
   /** Trabajos que solo aportan avisos. */
   otros: string[];
 }
@@ -145,11 +139,11 @@ export function encolarMontaje(ctx: Ctx, p: PedidoProduccion, { escenas, vozCier
 }): { nombre: string; jobId: string } {
   const { brief, fuentes } = hechos(ctx, p);
   const { titular, oferta, detalle, llamado } = cierreFiel(ctx, { brief, item: { indicaciones: fuentes.join("\n"), guionPropio: "" } } as PedidoVideoV1, p.guion.cierre);
-  const { formato, opciones: { estilo } } = p.proyecto.datos;
+  const { formato, calidad, opciones: { estilo } } = p.proyecto.datos;
   const carga: CargaMontaje = {
     escenas, vozCierre, otros, musica: ctx.services.catalogo.formato(formato).musica,
     tarjeta: { titular, oferta, detalle, llamado, marca: brief.marca, destino: brief.destino, fotoKey: brief.fotosProducto[0] },
-    ...(estilo && ESTILOS[estilo] && { estilo }),
+    ...(estilo && ESTILOS[estilo] && { estilo }), ...conCalidad(calidad),
   };
   const jobId = p.encolar({
     type: TIPO_MONTAJE, key: `montaje:${nombre}:${resumir(carga)}`, payload: carga,
@@ -176,7 +170,7 @@ export function registrarComunes(ctx: Ctx) {
         ...c.tarjeta, ...(!c.tarjeta.fotoKey && fondoKey && { fondoKey }),
         vozKey: c.vozCierre && resultado<AudioVoz>(ctx, c.vozCierre, "la voz del cierre").key,
       },
-      musicaKey: musicaKey ?? undefined, estilo: c.estilo, salida: lienzo(ctx),
+      musicaKey: musicaKey ?? undefined, estilo: c.estilo, salida: lienzoDe(ctx, c.calidad),
     };
     const r = await ctx.services.montaje.montar(entrada, { signal, onProgress: progress });
     const imagenes = c.escenas.flatMap((e) => (e.imagenId ? resultado<ResultadoImagenEscena>(ctx, e.imagenId, "una imagen").avisos : []));

@@ -1,6 +1,7 @@
 // Registro de motores: elige uno, inicia el pedido, espera y devuelve el resultado.
 import { setTimeout as dormir } from "node:timers/promises";
-import type { EstadoMotor, Motor, PedidoMotor, TipoMotor } from "../../shared/engine.ts";
+import { calidadesDe, type EstadoMotor, type Motor, type PedidoMotor, type TipoMotor } from "../../shared/engine.ts";
+import type { Calidad } from "../../shared/schemas.ts";
 import { Detencion, ErrorDefinitivo, marcarEnMarcha, type Config, type Motores, type OpcionesMotor } from "../contracts.ts";
 
 export const NOMBRE_TIPO: Record<TipoMotor, string> = {
@@ -21,6 +22,13 @@ export const motorPorDefecto = (env: Config["env"]) => env.MOTOR?.trim() || SIMU
 export function comprobarMotor(motores: Pick<Motores, "list" | "resolve">, tipos: readonly TipoMotor[], motor?: string): void {
   const suyos = motores.list().find((m) => m.id === motor)?.kinds ?? [];
   for (const tipo of [...suyos, ...tipos]) motores.resolve(tipo, motor);
+}
+export const NOMBRE_CALIDAD: Record<Calidad, string> = { "480p": "480p", "720p": "720p", "1080p": "1080p", "2k": "2K" };
+/** Un motor que no la hace la ignoraría, y se pagaría un clip que nadie pidió. */
+export function comprobarCalidad(motor: Motor, pedido: PedidoMotor): void {
+  if (pedido.kind !== "video" || !pedido.calidad) return;
+  const hay = calidadesDe(motor, pedido);
+  if (!hay.includes(pedido.calidad)) throw new ErrorDefinitivo(`Los clips ${pedido.audio ? "con personas que hablan" : "sin voz"} ${hay.length > 1 ? `llegan hasta ${NOMBRE_CALIDAD[hay.at(-1)!]}` : `solo salen en ${NOMBRE_CALIDAD[hay[0]!]}`} con lo que está elegido ahora.`);
 }
 /** true si ese pedido se paga o podría pagarse. */
 function sePaga(motor: Motor, pedido: PedidoMotor): boolean {
@@ -66,6 +74,7 @@ export function crearMotores(config: Pick<Config, "env">): Motores {
   async function run(pedido: PedidoMotor, opts: OpcionesMotor = {}) {
     validarPedido(pedido);
     const motor = resolve(pedido.kind, opts.motor);
+    comprobarCalidad(motor, pedido);
     opts.signal?.throwIfAborted();
 
     const intervalo = positivo(env.ENGINE_POLL_MS, 3000);

@@ -1,6 +1,7 @@
 // Modelos de Runware como datos. Campos y precios leídos en el esquema de cada modelo: ver docs/runware.md.
 // Para agregar otro, copia sus campos de https://runware.ai/docs/models/<id>/schema.json
 import type { Aspecto } from "../../../shared/engine.ts";
+import type { Calidad } from "../../../shared/schemas.ts";
 
 type Medida = readonly [ancho: number, alto: number];
 interface Comun {
@@ -12,8 +13,6 @@ interface Comun {
   pagina: string;
 }
 interface Visual extends Comun {
-  /** 4:5 no existe en los modelos de video: se usa 3:4, el más parecido. */
-  medidas: Record<Aspecto, Medida>;
   referencias?: {
     max: number;
     /** Cómo se nombra la imagen número n dentro del texto. */
@@ -22,9 +21,17 @@ interface Visual extends Comun {
     conNombre?: true;
   };
 }
-export interface ModeloImagen extends Visual { kind: "image"; usd: number }
+export interface ModeloImagen extends Visual { kind: "image"; usd: number; medidas: Record<Aspecto, Medida> }
+interface CalidadVideo {
+  /** Como la nombra el modelo. */
+  resolucion: string; usdSegundo: number;
+  /** 4:5 no existe en los modelos de video: se usa 3:4, el más parecido. */
+  medidas: Record<Aspecto, Medida>;
+}
 export interface ModeloVideo extends Visual {
-  kind: "video"; resolucion: string; segundos: { min: number; max: number }; usdSegundo: number;
+  kind: "video"; segundos: { min: number; max: number };
+  /** Solo las que hace. */
+  calidades: Partial<Record<Calidad, CalidadVideo>>;
   /** Puede entregar sonido, también de personas que hablan. */
   audio?: true;
 }
@@ -42,9 +49,10 @@ export interface ModeloMusica extends Comun { kind: "music"; segundos: { min: nu
 export type Modelo = ModeloTexto | ModeloImagen | ModeloVideo | ModeloVoz | ModeloMusica;
 
 /** Día en que se leyeron los precios. */
-export const LEIDO = "2026-12-26";
+export const LEIDO = "2026-12-28";
 const imagenN = (n: number) => `imagen ${n}`;
-const HD: Record<Aspecto, Medida> = { "9:16": [720, 1280], "16:9": [1280, 720], "1:1": [960, 960], "4:5": [834, 1112] };
+const calidad = (resolucion: string, usdSegundo: number, alto: Medida, cuadrado: number, cuatroQuintos: Medida): CalidadVideo =>
+  ({ resolucion, usdSegundo, medidas: { "9:16": alto, "16:9": [alto[1], alto[0]], "1:1": [cuadrado, cuadrado], "4:5": cuatroQuintos } });
 
 /** El primero de cada tipo que admita el pedido es el que se usa si no se elige otro. */
 export const MODELOS: readonly Modelo[] = [
@@ -63,31 +71,53 @@ export const MODELOS: readonly Modelo[] = [
   },
   {
     kind: "video", id: "seedance-1-pro-fast", air: "bytedance:2@2", pagina: "bytedance-seedance-1-0-pro-fast", maxPrompt: 3000,
-    resolucion: "720p", segundos: { min: 2, max: 12 }, usdSegundo: 0.02184,
-    medidas: { "9:16": [704, 1248], "16:9": [1248, 704], "1:1": [960, 960], "4:5": [832, 1120] },
+    segundos: { min: 2, max: 12 },
+    calidades: {
+      "480p": calidad("480p", 0.00972, [480, 864], 640, [544, 736]),
+      // Cambia un poco según el formato: se cuenta el mayor de los que se usan.
+      "720p": calidad("720p", 0.02184, [704, 1248], 960, [832, 1120]),
+      "1080p": calidad("1080p", 0.04896, [1088, 1920], 1440, [1248, 1664]),
+    },
   },
   {
     kind: "video", id: "pixverse-v7", air: "pixverse:pixverse@7", pagina: "pixverse-v7", maxPrompt: 20_000,
-    resolucion: "720p", segundos: { min: 3, max: 60 }, usdSegundo: 0.07, audio: true,
-    medidas: { ...HD, "4:5": [840, 1120] },
+    segundos: { min: 3, max: 60 }, audio: true,
+    calidades: {
+      "480p": calidad("480p", 0.035, [480, 854], 640, [540, 720]),
+      "720p": calidad("720p", 0.07, [720, 1280], 960, [840, 1120]),
+      "1080p": calidad("1080p", 0.14, [1080, 1920], 1440, [1260, 1680]),
+      "2k": calidad("2K", 0.26, [1440, 2560], 1920, [1680, 2240]),
+    },
     referencias: { max: 30, nombre: (n) => `@imagen${n}`, conNombre: true },
   },
   {
     kind: "video", id: "h3-lite", air: "minimax:h3@lite", pagina: "minimax-h3-lite", maxPrompt: 7000,
-    resolucion: "768p", segundos: { min: 4, max: 15 }, usdSegundo: 0.04,
-    medidas: { "9:16": [768, 1344], "16:9": [1344, 768], "1:1": [768, 768], "4:5": [768, 1024] },
+    segundos: { min: 4, max: 15 },
+    calidades: {
+      "480p": calidad("480p", 0.025, [480, 864], 480, [480, 640]),
+      "720p": calidad("768p", 0.04, [768, 1344], 768, [768, 1024]),
+    },
     // Desde la sexta se cobra cada imagen aparte.
     referencias: { max: 5, nombre: imagenN },
   },
   {
     kind: "video", id: "seedance-2.0-mini", air: "bytedance:seedance@2.0-mini", pagina: "bytedance-seedance-2-0-mini", maxPrompt: 10_000,
-    resolucion: "720p", segundos: { min: 4, max: 15 }, usdSegundo: 0.08168, audio: true,
-    medidas: HD, referencias: { max: 9, nombre: imagenN },
+    segundos: { min: 4, max: 15 }, audio: true,
+    calidades: {
+      "480p": calidad("480p", 0.03798, [496, 864], 640, [560, 752]),
+      "720p": calidad("720p", 0.08168, [720, 1280], 960, [834, 1112]),
+    },
+    referencias: { max: 9, nombre: imagenN },
   },
   {
     kind: "video", id: "happywan", air: "alibaba:happywan@0", pagina: "alibaba-happywan", maxPrompt: 25_000,
-    resolucion: "720p", segundos: { min: 2, max: 45 }, usdSegundo: 0.1, audio: true,
-    medidas: HD, referencias: { max: 50, nombre: imagenN },
+    segundos: { min: 2, max: 45 }, audio: true,
+    calidades: {
+      "480p": calidad("480p", 0.05, [480, 854], 640, [560, 752]),
+      "720p": calidad("720p", 0.1, [720, 1280], 960, [834, 1112]),
+      "1080p": calidad("1080p", 0.2, [1080, 1920], 1440, [1248, 1664]),
+    },
+    referencias: { max: 50, nombre: imagenN },
   },
   {
     // Cobra por el audio que crea: unos 25 tokens por segundo hablado, a 18 USD el millón.

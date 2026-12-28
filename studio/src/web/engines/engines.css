@@ -26,3 +26,11 @@
 .motor-costo dt { overflow-wrap: anywhere; }
 .motor-costo dd { margin: 0; display: grid; justify-items: end; text-align: right; font-variant-numeric: tabular-nums; }
 .motor-costo dd small { color: var(--muted); }
+
+.calidad .calidad-consejo p { margin: 8px 0 0; font-size: .94rem; }
+.calidad > .error { margin: 10px 0 0; }
+.v1 .calidad .v1-opcion { align-items: flex-start; }
+.v1 .calidad .v1-opcion[data-apagado] { cursor: not-allowed; border-style: dashed; color: var(--muted); }
+.motor-costo .precio-total { font-size: 1.35rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.desglose summary { cursor: pointer; font-weight: 550; }
+.desglose dt small { display: block; }

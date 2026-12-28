@@ -1,8 +1,11 @@
 // Pasos con opciones y datos: temática, guion, negocio, duración y voz.
 import { useState } from "react";
 import { Link } from "react-router";
+import type { EstimacionPedido } from "../../server/v1/tipos.ts";
 import type { Catalogo, Tematica } from "../../shared/catalog.ts";
-import { deReferencia, disponibles, duraciones, clipsDe, elegidas, LIMITE, MAX, medirGuion, segundos } from "./borrador.ts";
+import { Desglose, PrecioTotal, SelectorCalidad } from "../engines/Calidad.tsx";
+import { useCosto } from "../engines/costo.ts";
+import { deReferencia, disponibles, duraciones, clipsDe, elegidas, LIMITE, lineas, MAX, medirGuion, pedidoDePrueba, segundos } from "./borrador.ts";
 import { Campo, Hilo, LeyendaHilo, MensajeError, type PropsPaso } from "./campos.tsx";
 
 type ConCatalogo = PropsPaso & { cat: Catalogo };
@@ -205,6 +208,20 @@ export function PasoVoz({ b, cambiar, cat }: ConCatalogo) {
           ))}
         </div>
       </fieldset>
+      <CalidadYPrecio b={b} cambiar={cambiar} cat={cat} />
+    </>
+  );
+}
+
+function CalidadYPrecio({ b, cambiar, cat }: Omit<ConCatalogo, "errores">) {
+  const pedido = pedidoDePrueba(b, cat), sinAngulos = !lineas(b, cat).some((l) => l.cantidad);
+  const { datos, error, calculando } = useCosto<EstimacionPedido>("/costos/videos", pedido);
+  return (
+    <>
+      <SelectorCalidad valor={b.calidad} alCambiar={(calidad) => cambiar({ calidad })} cotizacion={datos} />
+      <PrecioTotal cotizacion={datos} valor={b.calidad} calculando={calculando} error={error} de={datos && `por ${datos.videos} ${datos.videos === 1 ? "video" : "videos"}`}
+        nota={sinAngulos ? "Cuenta un video por temática. Después puedes elegir más ángulos o copias, y verás el precio nuevo." : undefined} />
+      <Desglose filas={datos?.desglose} />
     </>
   );
 }
