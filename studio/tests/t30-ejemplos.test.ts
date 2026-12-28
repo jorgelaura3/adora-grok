@@ -18,4 +18,6 @@ test("cada ejemplo tiene una clave propia que el almacén acepta, y los videos l
   expect(claves.filter((k) => !claveValida(k))).toEqual([]);
   expect(new Set(claves).size).toBe(claves.length);
   expect(EJEMPLOS.filter((e) => e.key.endsWith(".mp4") && !e.portada)).toEqual([]);
+  // Quien mira un video completo quiere saber qué modelo hizo cada parte.
+  expect(EJEMPLOS.filter((e) => e.clase === "completo" && !(e.modelos?.Clips && e.modelos.Imágenes && e.modelos.Guion))).toEqual([]);
 });

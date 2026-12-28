@@ -145,6 +145,10 @@ export function noEsEspanol(texto: string, marca = ""): boolean {
   return (otras >= 2 && otras > es * 2) || (p.length >= 14 && es === 0);
 }
 
+const TEXTO_LARGO = 40;
+/** Un texto largo en español sin una sola tilde ni eñe es un descuido, no una casualidad. */
+export const sinTildes = (texto: string) => (texto.match(/\p{L}+/gu)?.length ?? 0) >= TEXTO_LARGO && !/[áéíóúüñ]/i.test(texto.normalize("NFC"));
+
 /** Cifras sin respaldo, palabras prohibidas, promesas de salud y otros idiomas en un texto que verá el público. */
 export function revisarTexto(lugar: string, texto: string, brief: Brief, fuentes: string[] = [], { salud = true }: { /** false = son palabras del comprador, no una promesa. */ salud?: boolean } = {}): string[] {
   const conocidas = valoresDe([hechosDe(brief), ...fuentes].join("\n"));
@@ -179,6 +183,8 @@ export function avisosDeGuion(g: Guion, brief: Brief, { segundosPorEscena = SEGU
   return [...new Set([
     ...(orden && escenas.length > 1 && escenas[0]!.objetivo !== "gancho" ? ["Orden: la primera escena no es un gancho."] : []),
     ...(orden && escenas.length > 1 && escenas.at(-1)!.objetivo !== "oferta" ? ["Orden: la última escena no presenta la oferta."] : []),
+    // El llamado lo pone el estudio, y la marca o la oferta llegan escritas de la ficha.
+    ...(orden && sinTildes([...escenas.map((e) => e.voz), c.titular, c.voz].join("\n").replaceAll(brief.marca, "")) ? ["Ortografía: el guion está escrito sin tildes."] : []),
     ...g.escenas.flatMap((e) => [
       ...cabe(`Escena ${e.numero}`, e.voz, segundosPorEscena),
       ...limpia(`Escena ${e.numero}`, e.voz),

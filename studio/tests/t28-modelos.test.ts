@@ -5,7 +5,7 @@ import { crearMotorModelos, crearTabla } from "../src/server/engines/modelos/mot
 import { crearMotores } from "../src/server/engines/registry.ts";
 import type { Motor, PedidoMotor, TipoMotor } from "../src/shared/engine.ts";
 import { PEDIDOS } from "./engine-contract.ts";
-import { muestraProducto, pedidoImagen } from "../src/server/scenes/pedidos.ts";
+import { muestraProducto, pedidoClip, pedidoImagen } from "../src/server/scenes/pedidos.ts";
 import type { CargaImagen } from "../src/server/scenes/tipos.ts";
 import { appDePrueba } from "./helpers.ts";
 
@@ -138,4 +138,13 @@ it("en un video rápido, las fotos del producto solo van a las escenas que lo no
   expect(muestraProducto(carga("El termo Sumaq sobre la mesa", true))).toBe(true);
   expect(muestraProducto(carga("Viste las prendas de las fotos"))).toBe(true);
   expect(pedidoImagen(carga("Un muñeco con frío", true), [], []).prompt).not.toContain("Termo");
+});
+
+it("la imagen y el clip aclaran que la marca es solo un nombre: «ZUMBI» convirtió a una persona en zombi", () => {
+  const c = {
+    aspecto: "9:16", personas: [], estiloVisual: "Realista", producto: { nombre: "ZUMBI", descripcion: "Licuadora rosa", fotos: [] },
+    escena: { numero: 5, objetivo: "oferta", queSeVe: "Un joven sostiene la ZUMBI", nombraProducto: true },
+  } as never;
+  for (const { prompt } of [pedidoImagen(c, [], []), pedidoClip(c, "i.png", [], 3)]) expect(prompt).toContain("«ZUMBI» es solo el nombre de la marca");
+  expect(pedidoClip(c, "i.png", [], 3).prompt).toContain("terminan con la misma cara");
 });

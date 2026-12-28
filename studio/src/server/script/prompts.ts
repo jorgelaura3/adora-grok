@@ -66,7 +66,8 @@ const reglasDeVoz = (tipo: Escena["tipo"], segundos: number) => `# Cómo escribi
 - Tiempo: ${tipo === "cancion" ? "se cantan unas 1,8" : "se dicen unas 2,4"} palabras por segundo. Cada escena dura ${String(segundos).replace(".", ",")} s, así que \`voz\` tiene como MÁXIMO ${presupuesto(segundos, tipo)} palabras. \`cierre.voz\` tiene como máximo ${presupuesto(SEGUNDOS_CIERRE, tipo)}. Cuenta las palabras de cada escena antes de responder; si sobran, recorta la idea.
 - Una sola idea por escena. Leídas seguidas forman un relato: cada una continúa la anterior.
 - La primera escena engancha a la persona correcta sin saludar ni presentar la marca.
-- Escribe los números y símbolos con letras, como se pronuncian. Solo lo que se oye: sin emojis, corchetes, paréntesis, acotaciones, nombres de quien habla ni mayúsculas para gritar.`;
+- Escribe los números y símbolos con letras, como se pronuncian. Solo lo que se oye: sin emojis, corchetes, paréntesis, acotaciones, nombres de quien habla ni mayúsculas para gritar.
+- Todo sale en pantalla: escribe con ortografía completa, con tildes, eñes, signos de apertura (¿ ¡), mayúscula inicial y puntuación.`;
 
 const reglasDeCierre = ({ brief, llamado }: Contexto) => `# Cierre y texto del anuncio
 - \`cierre\` es la tarjeta final. \`titular\`: hasta 6 palabras, con la marca o su promesa. \`oferta\`: la de la ficha, abreviada, o vacío si no hay. \`detalle\`: un dato útil de la ficha en pocas palabras. \`llamado\`: exactamente «${llamado}».

@@ -116,6 +116,19 @@ describe("guion", () => {
     expect(avisos).toEqual([expect.stringMatching(/^Escena 1: tiene 20 palabras/)]);
     expect(guion.escenas[0]!.fin).toBeCloseTo(20 / 2.4, 1);
   });
+  it("pide de nuevo, una vez, un guion escrito sin tildes", async () => {
+    const { guion: s } = (await appDePrueba(env)).ctx.services;
+    const voces = ["¿Otra vez encontraste pelos en tu café caliente?", "Le encanta llenar tu ropa y tus sillones de pelusa.", "Llévatelo hoy y dile adiós a los pelos del sillón."];
+    const con = (v: string[]) => ({ ...respuesta(...v), escenas: v.map((voz, i) => ({ ...escena(voz), objetivo: ["gancho", "producto", "oferta"][i]! })), cierre: { ...respuesta(...v).cierre, titular: "Tu casa sin pelos por todas partes", voz: "Pide el tuyo por mensaje y te lo llevamos a casa" } });
+    const mala = con(voces.map((v) => v.normalize("NFD").replace(/\p{M}/gu, "")));
+    const pedidos = responder(() => mala, () => con(voces));
+    const { guion, avisos } = await s.escribirGuion({ brief, tematica: "crochet", clips: 3 });
+    expect(pedidos).toHaveLength(2);
+    expect(guion.escenas[0]!.voz).toBe(voces[0]);
+    expect(avisos).toEqual([]);
+    responder(() => mala);
+    expect((await s.escribirGuion({ brief, tematica: "crochet", clips: 3 })).avisos).toEqual(["Ortografía: el guion está escrito sin tildes."]);
+  });
   it("corrige una vez el orden y el idioma, y luego avisa", async () => {
     const { guion: s } = (await appDePrueba(env)).ctx.services;
     const mala = { ...respuesta("Are you tired of this?", "Míralo.", "Pídelo."), escenas: ["Are you tired of this?", "Míralo.", "Pídelo."].map(escena) };

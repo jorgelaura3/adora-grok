@@ -9,3 +9,6 @@
 .ejemplos h3 { font-size: 1rem; margin: 8px 0 0; }
 .ejemplos li p { margin: 0; font-size: .94rem; }
 .ejemplos .ejemplos-con { color: var(--accent); font-weight: 550; }
+.ejemplos dl { margin: 6px 0; display: grid; gap: 6px; font-size: .9rem; }
+.ejemplos dt { color: var(--muted); font-size: .84rem; }
+.ejemplos dd { margin: 0; overflow-wrap: anywhere; }

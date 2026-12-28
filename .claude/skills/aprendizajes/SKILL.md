@@ -64,12 +64,23 @@ Videos completos:
 | Rápido, 5 escenas narradas, 17 s | 2 min 38 s | 0,96 |
 | Paso a paso, 8 escenas con persona que habla, 30 s | 3 min 40 s de producción | 4,1 (3,5 de producción) |
 
+Tres productos inventados para México (28-12-2026), 5 escenas cada uno, sin contar la foto del producto (0,07):
+
+| Video | Espera | Cobro aproximado (USD) |
+|---|---|---|
+| Entrevista en la calle, 24 s | 3 min 55 s | 2,35 |
+| Plastilina con guion propio, 24 s | 2 min 5 s | 1,14 |
+| Anuncio con coro, 28 s | 2 min 35 s, más 75 s por rehacer un clip | 1,41 |
+
 Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo que encarece.
 
 ## Cómo pedir imágenes, clips y voz
 - **Las fotos del producto solo van a las escenas donde sale.** Si las recibe, el modelo lo pone aunque el texto hable de otra cosa (L65).
 - **Un solo ejemplar por escena**, y nadie lo toca si está apoyado: si no, aparece duplicado.
 - **La marca, entera y de frente, o que no se vea.** Un encuadre que la corta la convierte en otra palabra («SUN»).
+- **ACE-Step no siempre canta toda la letra:** en ZUMBI faltaron los dos primeros versos y dijo «Sombí» (28-12-2026, un intento). El estudio avisa de que no pudo comprobarlo: escucha la canción antes de publicar.
+- **La marca puede confundirse con otra palabra:** «ZUMBI» convirtió a un hombre en zombi al animar la imagen. Todos los pedidos aclaran ya que es solo un nombre (L69).
+- **Gemini puede escribir un guion entero sin tildes,** y se ve en los subtítulos. El estudio ya lo pide otra vez (L68).
 - **Pide que sobre los objetos no aparezcan letras ni dibujos nuevos.** Un clip mudo de crochet llenó el termo de símbolos falsos a mitad de la toma.
 - **Repite la descripción de cada personaje con las mismas palabras**, también si es un muñeco: en el video de crochet cambió de una escena a otra.
 - **Una narración es un solo pedido de voz.** Escena por escena, la misma voz varió entre 125 y 200 Hz; en una toma, entre 137 y 148 (L64). En los clips hablados con una persona de referencia varió poco (174–205 Hz).
@@ -97,6 +108,8 @@ Un clip hablado costó 0,28 de media y uno mudo, 0,07: hablar a cámara es lo qu
 ## Página «Ejemplos» (28-12-2026)
 - La lista está en `studio/src/server/ejemplos/lista.ts` y los archivos, en el bucket R2 con claves `ejemplo-*`. No van en el repo, que es público. Sin R2 la página sale vacía.
 - Para sumar uno: sube el archivo al bucket (videos en H.264 con `+faststart`, y una portada JPG) y agrega su línea. Solo se muestran los que tienen archivo.
+- Cada video completo dice qué modelo hizo cada parte: lo pidió la persona dueña (28-12-2026).
+- Los ejemplos usan productos distintos e inventados, útiles en México, no solo SUMAQ (28-12-2026).
 - Pon solo tiempos y costos medidos; si falta el dato, déjalo fuera.
 
 ## Cómo probar
