@@ -16,7 +16,7 @@ export function Fotos({ id, etiqueta, ayuda, min = 0, max, fotos, error, cambiar
   const subiendo = cola.filter((s) => !s.error).length, libres = max - fotos.length - subiendo;
   const avisar = useRef(alSubir);
   avisar.current = alSubir;
-  useEffect(() => avisar.current?.(subiendo), [subiendo]);
+  useEffect(() => { avisar.current?.(subiendo); return () => avisar.current?.(0); }, [subiendo]);
 
   async function elegir(archivos: File[]) {
     const nuevos = archivos.map((archivo, i) => ({

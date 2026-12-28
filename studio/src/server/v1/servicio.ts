@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
-import { AssetKey, MAX_VIDEOS_POR_PEDIDO, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
+import { AssetKey, type Brief, MAX_VIDEOS_POR_PEDIDO, type ItemCarrito, type PedidoV1 } from "../../shared/schemas.ts";
 import { ErrorDefinitivo, type Ctx } from "../contracts.ts";
 import { revisaClips } from "../review/clip.ts";
 import { TEXTO } from "../costs/prever.ts";
+import { TIPO_DISENO, TIPO_FONDO } from "../cierre/module.ts";
 import type { Previsto } from "../costs/tipos.ts";
 import { comprobarMotor, motorPorDefecto } from "../engines/registry.ts";
 import { ESTILOS } from "../montage/styles/index.ts";
@@ -12,7 +13,7 @@ import { TIPO_CLIP, TIPO_IMAGEN } from "../scenes/servicio.ts";
 import type { CargaClip } from "../scenes/tipos.ts";
 import { conTiempos } from "../script/revision.ts";
 import { guionSupuesto } from "./supuesto.ts";
-import { TIPO_GUION, type CargaGuion, type Estimacion, type EstimacionPedido, type FilaVideo, type PedidoVideoV1, type VistaVideo } from "./tipos.ts";
+import { TIPO_GUION, type CambioCierre, type CargaGuion, type Estimacion, type EstimacionPedido, type FilaVideo, type PedidoVideoV1, type VistaVideo } from "./tipos.ts";
 import { dicho, encolarMontaje, seDice, type EncolarPiezas } from "./trabajos.ts";
 import { TIPO_CANCION } from "../music/module.ts";
 import { actuales, estadoDe, ver } from "./vista.ts";
@@ -35,6 +36,10 @@ export interface ServicioVideos {
   rehacerEscena(id: string, numero: number, que: "imagen" | "clip" | "ambos"): VistaVideo;
   /** Cambia lo que se dice o se ve en una escena y rehace solo lo que depende de eso. Repetir el mismo cambio no hace nada. */
   cambiarEscena(id: string, numero: number, cambio: { voz?: string; queSeVe?: string }): VistaVideo;
+  /** Cambia la llamada a la acción de un video terminado. Rehace solo su diseño, si hace falta, su voz si cambió, y el montaje. */
+  cambiarCierre(id: string, cambio: CambioCierre): VistaVideo;
+  /** Falla si la imagen de ese cierre no se puede usar. */
+  comprobarCierre(cambio: CambioCierre): Promise<void>;
   /** Qué haría de verdad ese cambio (una llamada a este mismo servicio), sin hacerlo. */
   estimar(id: string, cambio: (videos: ServicioVideos) => unknown): Estimacion;
   /** Lo que pediría `reintentar`, sin hacerlo. Lo ya terminado o enviado no se vuelve a contar. */
@@ -72,6 +77,8 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
       if (item.referencia && !(await existe(item.referencia))) throw error(400, "No se encontró el análisis del anuncio de referencia.");
     }
     for (const foto of brief.fotosProducto) if (!(await existe(foto))) throw error(400, "No se encontró una de las fotos del producto. Súbela otra vez.");
+    const problema = await ctx.services.cierres.problema(brief);
+    if (problema) throw error(400, problema);
     const narrados = carrito.some((i) => !cantadas.has(i.tematica));
     try { comprobarMotor(ctx.engines, ["text", ...(narrados ? ["voice" as const] : []), "image", "video"], motor); } catch (e) { throw error(400, (e as Error).message); }
   }
@@ -84,12 +91,13 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
       tabla.crear(id, id, { brief, motor, item, toma: 0, tomas: 1 });
       const { tipoEscena } = { ...ctx.services.catalogo.tematica(item.tematica), ...(ajeno && { tipoEscena: ajeno.referencia.tipoEscena }) };
       encolarPiezas(tabla.get(id)!, guionSupuesto(item, tipoEscena, ajeno?.segundosPorEscena), "-");
-      return ctx.services.costos.prever(ctx.queue.group(id));
+      // El diseño del cierre es uno para todo el pedido: se cuenta aparte.
+      return ctx.services.costos.prever(ctx.queue.group(id).filter((t) => t.type !== TIPO_DISENO && t.type !== TIPO_FONDO));
     });
   }
   /** Rechaza el pedido si algo no se puede hacer o no se sabe cuánto cuesta. */
   async function presupuestar({ brief, carrito, motor }: PedidoV1): Promise<EstimacionPedido> {
-    const previstos: Previsto[] = [];
+    const previstos: Previsto[] = ctx.services.cierres.estimar(brief, motor);
     try {
       for (const item of carrito) {
         // Las copias y los ángulos cambian lo que se dice, no cuánto se pide.
@@ -215,7 +223,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
         tabla.reanudar(id);
         // Una imagen nueva siempre trae su clip nuevo.
         ctx.services.escenas.repetir({ groupId: id, prefijo: id, numero, que: que === "clip" ? "clip" : "imagen" });
-        encolarMontaje(ctx, id, v.guion!);
+        encolarMontaje(ctx, v, v.guion!);
         revivir(id);
         exigirPrecio(id);
       });
@@ -254,7 +262,35 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
         });
         tabla.guardarGuion(id, cambiado, v.avisos);
         tabla.reanudar(id);
-        encolarMontaje(ctx, id, cambiado);
+        encolarMontaje(ctx, v, cambiado);
+        revivir(id);
+        exigirPrecio(id);
+      });
+      return verId(id);
+    },
+    async comprobarCierre({ cierre }) {
+      const problema = await ctx.services.cierres.problema({ cierre } as Brief);
+      if (problema) throw error(400, problema);
+    },
+    cambiarCierre(id, { cierre, voz }) {
+      const v = buscar(id);
+      const { guion, pedido } = v;
+      if (!guion || !v.videoKey) throw error(409, "Podrás cambiar la llamada a la acción cuando el video esté listo.");
+      const otraVoz = voz !== undefined && voz !== guion.cierre.voz;
+      if (otraVoz && ctx.services.catalogo.tematica(pedido.item.tematica).tipoEscena === "cancion")
+        throw error(400, "En un video cantado la letra es una sola canción y no se cambia por partes.");
+      if (otraVoz && !seDice(voz)) throw error(400, "Escribe lo que se dice al final.");
+      const { estado } = estadoDe(v, actuales(ctx, id));
+      if (estado !== "completado" && estado !== "fallido" && estado !== "cancelado") throw error(409, "Hay un cambio en marcha. Espera a que termine o cancélalo.");
+      const { cierre: _, ...resto } = pedido.brief, brief: Brief = { ...resto, ...(cierre && { cierre }) };
+      const nuevo = { ...guion, cierre: { ...guion.cierre, llamado: ctx.services.catalogo.llamado(brief), ...(otraVoz && { voz }) } };
+      const cambiado = otraVoz ? conTiempos(nuevo) : nuevo;
+      tabla.atomico(() => {
+        if (otraVoz) ctx.services.audio.encolarVoz({ groupId: id, clave: "cierre", texto: voz, voz: pedido.item.voz, pais: brief.pais, motor: pedido.motor });
+        tabla.guardarCierre(id, cierre);
+        tabla.guardarGuion(id, cambiado, v.avisos);
+        tabla.reanudar(id);
+        encolarMontaje(ctx, { ...v, pedido: { ...pedido, brief } }, cambiado);
         revivir(id);
         exigirPrecio(id);
       });
@@ -286,7 +322,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
       const { estado } = estadoDe(v, actuales(ctx, id));
       if (v.guion || !guion || (estado !== "fallido" && estado !== "cancelado")) return servicio.estimar(id, (videos) => videos.reintentar(id));
       // Sin guion todavía no hay piezas encoladas: se suponen, como al crear.
-      const costo = costoDe([...ctx.services.costos.prever([guion]).map((p) => ({ ...p, motor: v.pedido.motor })), ...await piezasDe(v.pedido)]);
+      const costo = costoDe([...ctx.services.costos.prever([guion]).map((p) => ({ ...p, motor: v.pedido.motor })), ...await piezasDe(v.pedido), ...ctx.services.cierres.estimar(v.pedido.brief, v.pedido.motor)]);
       const sumar = (k: "minimo" | "maximo") => costo.motores.reduce((n, m) => n + m.pedidos[k], 0);
       return { costo, minimo: sumar("minimo"), maximo: sumar("maximo"), puedeCorregir: !!ctx.services.revisorImagen, escenas: [] };
     },
@@ -301,7 +337,7 @@ export function crearVideos(ctx: Ctx, tabla: Tabla, encolarPiezas: EncolarPiezas
         const r = t.result as { key?: string; original?: string } | null;
         return [r?.key, r?.original];
       });
-      const ajenas = new Set([...pedido.brief.fotosProducto, pedido.item.referencia]);
+      const ajenas = new Set([...pedido.brief.fotosProducto, pedido.item.referencia, pedido.brief.cierre?.imagen]);
       await Promise.all([...new Set(claves)].map((k) => k && !ajenas.has(k) && !tabla.enUsoPorOtro(id, k)
         && ctx.storage.delete(k).catch((e) => console.warn(`No se pudo borrar ${k}: ${(e as Error).message}`))));
     },

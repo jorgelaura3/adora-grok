@@ -36,6 +36,7 @@ function Recorrido({ cat }: { cat: Catalogo }) {
   const [intentados, setIntentados] = useState<Paso[]>([]);
   const [rechazo, setRechazo] = useState(0);
   const [subidas, setSubidas] = useState<Subida[]>([]);
+  const [subiendoCierre, setSubiendoCierre] = useState(0);
   const [creando, setCreando] = useState(false);
   const [fallo, setFallo] = useState<string | null>(null);
   const formulario = useRef<HTMLFormElement>(null);
@@ -47,7 +48,7 @@ function Recorrido({ cat }: { cat: Catalogo }) {
 
   // El paso va en la dirección para que «atrás» del navegador retroceda dentro del asistente.
   const pasos = pasosDe(b);
-  const revisar = (p: Paso) => validar(p, b, cat, subiendo);
+  const revisar = (p: Paso) => validar(p, b, cat, subiendo + subiendoCierre);
   const primeroMal = pasos.findIndex((p) => Object.keys(revisar(p.id)).length);
   const alcance = primeroMal === -1 ? pasos.length - 1 : primeroMal;
   const pedido = pasos.findIndex((p) => p.id === (params.get("paso") ?? b.paso));
@@ -155,7 +156,7 @@ function Recorrido({ cat }: { cat: Catalogo }) {
         <h2 ref={titulo} tabIndex={-1}>{TITULO[paso]} <small className="muted">Paso {indice + 1} de {pasos.length}</small></h2>
         {paso === "tematica" && <PasoTematica {...props} />}
         {paso === "guion" && <PasoGuion {...props} />}
-        {paso === "negocio" && <PasoNegocio {...props} subidas={subidas} subir={subir} />}
+        {paso === "negocio" && <PasoNegocio {...props} subidas={subidas} subir={subir} alSubirCierre={setSubiendoCierre} />}
         {paso === "voz" && <PasoVoz {...props} />}
         {paso === "angulos" && <PasoAngulos {...props} ideas={ideas} />}
         {paso === "resumen" && <PasoResumen {...props} ir={ir} />}

@@ -2,6 +2,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { CierreEncargado } from "../../cierre/module.ts";
 import { cortesPorSilencio } from "../../audio/cortes.ts";
 import type { AudioVoz, ResultadoNarracion } from "../../audio/module.ts";
 import { analizar, recortar, type Onda, type Tramo } from "../../audio/sonido.ts";
@@ -35,6 +36,7 @@ export interface CargaMontaje {
   musica: boolean; estilo?: string;
   /** Trabajos cuyos avisos se entregan con el video. */
   piezas: string[];
+  cierre?: CierreEncargado;
 }
 
 const FPS = 30;
@@ -152,6 +154,7 @@ export function registrarTrabajos(ctx: Ctx) {
       tarjeta: {
         ...c.tarjeta,
         ...(!c.tarjeta.fotoKey && { fondoKey: resultado<ResultadoClipEscena>(c.fondo, "un clip").keyImagen }),
+        ...ctx.services.cierres.tarjeta(c.cierre, resultado<ResultadoClipEscena>(c.fondo, "un clip").keyImagen),
         ...(c.vozCierre && { vozKey: resultado<{ key: string }>(c.vozCierre, "la voz del cierre").key }),
       },
       musicaKey: (await audio.musicaDeFondo(pista?.id)) ?? undefined, estilo: c.estilo, salida: lienzo(ctx),

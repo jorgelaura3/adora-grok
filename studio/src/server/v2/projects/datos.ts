@@ -44,6 +44,8 @@ export const pasoDatos = (ctx: Ctx): DefinicionPaso<"datos"> => ({
     // El video que se sigue ya se abrió al analizarlo.
     if (!faltan.length) await revisarArchivos(ctx, { fotos: brief.fotosProducto, video: sigue(datos) ? undefined : video }, new AbortController().signal)
       .catch((e) => { if (!(e instanceof ErrorDefinitivo)) throw e; faltan.push(e.message); });
+    const problema = await ctx.services.cierres.problema(brief);
+    if (problema) faltan.push(problema);
     if (!faltan.length) faltan.push(...faltaReferencia(ctx, datos));
     return { faltan: [...new Set(faltan)] };
   },

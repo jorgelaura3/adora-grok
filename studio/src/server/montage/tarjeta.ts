@@ -9,19 +9,21 @@ import type { Estilo } from "./styles/base.ts";
 export interface TextosTarjeta {
   titular: string; oferta: string; detalle: string; llamado: string; marca: string;
   destino: (typeof DESTINOS)[number];
+  /** Solo lo dibuja un cierre a medida. */
+  precio?: string;
 }
 
 /** Convierte cualquier foto admitida a un PNG de tamaño razonable, listo para incrustar. */
-async function incrustar(ruta: string, dir: string, nombre: string, signal?: AbortSignal) {
+export async function incrustar(ruta: string, dir: string, nombre: string, signal?: AbortSignal, lado = 1400) {
   const png = join(dir, `${nombre}.png`);
-  await ffmpeg(["-i", ruta, "-frames:v", "1", "-vf", "scale=w='min(1400,iw)':h='min(1400,ih)':force_original_aspect_ratio=decrease", png], signal);
+  await ffmpeg(["-i", ruta, "-frames:v", "1", "-vf", `scale=w='min(${lado},iw)':h='min(${lado},ih)':force_original_aspect_ratio=decrease`, png], signal);
   const datos = await readFile(png);
-  // Ancho y alto están en la cabecera del PNG.
-  return { href: `data:image/png;base64,${datos.toString("base64")}`, forma: datos.readUInt32BE(16) / datos.readUInt32BE(20) };
+  // Ancho, alto y tipo de color están en la cabecera del PNG.
+  return { transparente: datos[25] === 4 || datos[25] === 6, href: `data:image/png;base64,${datos.toString("base64")}`, forma: datos.readUInt32BE(16) / datos.readUInt32BE(20) };
 }
 
 /** Globo de conversación genérico, en una caja de 100 × 100. */
-const globo = (x: number, y: number, lado: number, color: string, fondo: string) =>
+export const globo = (x: number, y: number, lado: number, color: string, fondo: string) =>
   `<g transform="translate(${x} ${y}) scale(${lado / 100})"><path fill="${color}" d="M26 10h48a20 20 0 0 1 20 20v26a20 20 0 0 1-20 20H46L24 94V76a18 18 0 0 1-18-20V30a20 20 0 0 1 20-20z"/>`
   + [30, 50, 70].map((cx) => `<circle cx="${cx}" cy="43" r="6.5" fill="${fondo}"/>`).join("") + "</g>";
 

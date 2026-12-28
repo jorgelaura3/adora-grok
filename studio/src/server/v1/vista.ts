@@ -2,6 +2,7 @@
 import type { Brief, Etapa, EstadoVideo, Guion } from "../../shared/schemas.ts";
 import { ETAPAS } from "../../shared/schemas.ts";
 import type { Ctx, Trabajo } from "../contracts.ts";
+import { trabajosDeCierre } from "../cierre/module.ts";
 import { TIPO_CLIP, TIPO_IMAGEN } from "../scenes/servicio.ts";
 import type { CargaClip, CargaImagen, ResultadoClipEscena, ResultadoImagenEscena } from "../scenes/tipos.ts";
 import { TIPO_CANCION, type ResultadoCancion } from "../music/module.ts";
@@ -39,7 +40,7 @@ export function actuales(ctx: Ctx, id: string, videoKey?: string | null): Actual
     escenas, delVideo, montaje,
     porEtapa: {
       guion: de(TIPO_GUION), voz: [...new Set(voces)].flatMap((v) => (v ? [porId.get(v)!] : [])),
-      imagenes, clips, montaje: montaje ? [montaje] : [],
+      imagenes, clips, montaje: montaje ? [...trabajosDeCierre(montaje.payload.cierre).map((x) => porId.get(x)!), montaje] : [],
     },
   };
 }
@@ -63,7 +64,7 @@ function etiquetaDe(etapa: Etapa, ts: Trabajo[]): string {
     case "voz": return ts.some((t) => t.type === TIPO_CANCION) ? "Creando la canción" : "Grabando la voz";
     case "imagenes": return `Creando imágenes (${hechos(ts)} de ${ts.length})`;
     case "clips": return `Animando escenas (${hechos(ts)} de ${ts.length})`;
-    case "montaje": return ts[0]?.stage || "Montando el video";
+    case "montaje": return ts.at(-1)?.stage || "Montando el video";
   }
 }
 
@@ -118,9 +119,10 @@ export function ver(ctx: Ctx, tabla: Tabla, v: FilaVideo): VistaVideo {
     ...((estado === "dirigiendo" || estado === "produciendo") && { etiqueta: etiquetaDe(etapa, a.porEtapa[etapa]) }),
     ...(error && { error }),
     ...(v.videoKey && { videoKey: v.videoKey }),
-    ...(v.guion && { guion: v.guion, textoAnuncio: textoAnuncio(v.guion, brief, catalogo.todo.destinos.find((d) => d.id === brief.destino)!.descripcion) }),
+    ...(v.guion && { guion: v.guion, textoAnuncio: textoAnuncio(v.guion, brief, catalogo.llamado(brief)) }),
     avisos: [
       ...v.avisos, ...a.porEtapa.voz.flatMap((t) => (t.type === TIPO_CANCION ? (t.result as ResultadoCancion | null)?.avisos ?? [] : [])),
+      ...ctx.services.cierres.avisos(a.montaje?.payload.cierre),
       ...(a.delVideo.length ? a.delVideo : a.escenas).flatMap((e) => [...(e.imagen?.avisos ?? []), ...(e.clip?.avisos ?? [])]),
     ],
     escenas: a.escenas.map((e) => ({

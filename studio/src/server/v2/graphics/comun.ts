@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
 import type { Brief, Guion } from "../../../shared/schemas.ts";
+import { trabajosDeCierre, type CierreEncargado } from "../../cierre/module.ts";
 import type { AudioVoz } from "../../audio/module.ts";
 import { ErrorDefinitivo, type ContextoTrabajo, type Ctx } from "../../contracts.ts";
 import type { Lienzo } from "../../montage/ffmpeg.ts";
@@ -121,6 +122,7 @@ interface CargaMontaje {
   escenas: EscenaCarga[];
   tarjeta: Omit<TarjetaMontaje, "vozKey" | "fondoKey">;
   vozCierre?: string; musica: boolean; estilo?: string;
+  cierre?: CierreEncargado;
   /** Trabajos que solo aportan avisos. */
   otros: string[];
 }
@@ -146,14 +148,15 @@ export function encolarMontaje(ctx: Ctx, p: PedidoProduccion, { escenas, vozCier
   const { brief, fuentes } = hechos(ctx, p);
   const { titular, oferta, detalle, llamado } = cierreFiel(ctx, { brief, item: { indicaciones: fuentes.join("\n"), guionPropio: "" } } as PedidoVideoV1, p.guion.cierre);
   const { formato, opciones: { estilo } } = p.proyecto.datos;
+  const cierre = ctx.services.cierres.encargar({ brief, ambito: p.proyecto.id, motor: p.proyecto.motor }, p.encolar);
   const carga: CargaMontaje = {
     escenas, vozCierre, otros, musica: ctx.services.catalogo.formato(formato).musica,
     tarjeta: { titular, oferta, detalle, llamado, marca: brief.marca, destino: brief.destino, fotoKey: brief.fotosProducto[0] },
-    ...(estilo && ESTILOS[estilo] && { estilo }),
+    ...(estilo && ESTILOS[estilo] && { estilo }), ...(cierre && { cierre }),
   };
   const jobId = p.encolar({
     type: TIPO_MONTAJE, key: `montaje:${nombre}:${resumir(carga)}`, payload: carga,
-    dependsOn: [...new Set([...escenas.flatMap((e) => [e.clipId, ...(e.vozId ? [e.vozId] : [])]), ...(vozCierre ? [vozCierre] : []), ...otros])],
+    dependsOn: [...new Set([...escenas.flatMap((e) => [e.clipId, ...(e.vozId ? [e.vozId] : [])]), ...(vozCierre ? [vozCierre] : []), ...trabajosDeCierre(cierre), ...otros])],
   });
   return { nombre, jobId };
 }
@@ -173,14 +176,14 @@ export function registrarComunes(ctx: Ctx) {
         };
       }),
       tarjeta: {
-        ...c.tarjeta, ...(!c.tarjeta.fotoKey && fondoKey && { fondoKey }),
+        ...c.tarjeta, ...(!c.tarjeta.fotoKey && fondoKey && { fondoKey }), ...ctx.services.cierres.tarjeta(c.cierre, fondoKey),
         vozKey: c.vozCierre && resultado<AudioVoz>(ctx, c.vozCierre, "la voz del cierre").key,
       },
       musicaKey: musicaKey ?? undefined, estilo: c.estilo, salida: lienzo(ctx),
     };
     const r = await ctx.services.montaje.montar(entrada, { signal, onProgress: progress });
     const imagenes = c.escenas.flatMap((e) => (e.imagenId ? resultado<ResultadoImagenEscena>(ctx, e.imagenId, "una imagen").avisos : []));
-    const otros = c.otros.flatMap((id) => (ctx.queue.get(id)?.result as { avisos?: string[] } | null)?.avisos ?? []);
+    const otros = [...c.otros, ...trabajosDeCierre(c.cierre)].flatMap((id) => (ctx.queue.get(id)?.result as { avisos?: string[] } | null)?.avisos ?? []);
     return { ...r, avisos: [...new Set([...otros, ...imagenes, ...clips.flatMap((x) => x.avisos ?? [])])], entrada };
   }, { concurrency: 2 });
 }

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Catalogo, Formato } from "../../shared/catalog.ts";
 import { LIMITE, MAX, type Errores } from "../v1/borrador.ts";
 import { Campo } from "../v1/campos.tsx";
+import { GrupoCierre } from "../v1/FormCierre.tsx";
 import { Fotos, Video } from "./Archivos.tsx";
 import { duracionesDe, esTendencia, maxFotos, minFotos, opcionesDe, type Ficha } from "./ficha.ts";
 import { Tendencia } from "./Tendencia.tsx";
@@ -14,7 +15,7 @@ export const GRUPO: Record<Formato["opciones"][number], [nombre: string, vacio: 
 export function FormFicha({ x, f, cat, errores, cambiar, alSubir, proyecto }: {
   /** El que se está editando; sin él, es uno nuevo. */
   proyecto?: string;
-  x: Ficha; f: Formato; cat: Catalogo; errores: Errores; cambiar(parte: Partial<Ficha> | ((x: Ficha) => Partial<Ficha>)): void; alSubir(que: "fotos" | "video", n: number): void;
+  x: Ficha; f: Formato; cat: Catalogo; errores: Errores; cambiar(parte: Partial<Ficha> | ((x: Ficha) => Partial<Ficha>)): void; alSubir(que: "fotos" | "video" | "cierre", n: number): void;
 }) {
   const texto = (id: keyof typeof LIMITE & keyof Ficha) =>
     ({ id, max: LIMITE[id], valor: x[id] as string, error: errores[id], alCambiar: (v: string) => cambiar({ [id]: v }) });
@@ -57,6 +58,7 @@ export function FormFicha({ x, f, cat, errores, cambiar, alSubir, proyecto }: {
         <label htmlFor="destino">A dónde lleva el anuncio</label>
         <select id="destino" value={x.destino} onChange={(e) => cambiar({ destino: e.target.value })}>{cat.destinos.map((d) => <option key={d.id} value={d.id}>{d.nombre}: «{d.descripcion}»</option>)}</select>
       </div>
+      <GrupoCierre id="cierre" c={x.cierre} sugerido={cat.destinos.find((d) => d.id === x.destino)?.descripcion ?? ""} cambiar={(g) => cambiar((a) => ({ cierre: g(a.cierre) }))} alSubir={(n) => alSubir("cierre", n)} />
       <details className="v1-extras" open={extras || !!errores.beneficios} onToggle={(e) => setExtras(e.currentTarget.open)}>
         <summary>Más detalles para un mejor guion (opcional)</summary>
         <div>

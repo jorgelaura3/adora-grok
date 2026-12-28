@@ -7,6 +7,7 @@ import { mezclar, type PistaVoz } from "./audio.ts";
 import { duracionReal, ffmpeg, sondear, type Lienzo } from "./ffmpeg.ts";
 import { ESTILO_BASE, ESTILOS } from "./styles/index.ts";
 import { agrupar, dibujarSubtitulos, repartirTexto, tiemposValidos } from "./subtitulos.ts";
+import { dibujarDiseno, dibujarPantalla, type DisenoCierre } from "./diseno.ts";
 import { dibujarTarjeta, type TextosTarjeta } from "./tarjeta.ts";
 
 export interface EscenaMontaje {
@@ -23,7 +24,16 @@ export interface EscenaMontaje {
   /** Mueve los subtítulos de esta escena, como fracción del alto. Sin ella, la franja del estilo. */
   franja?: { desde: number; hasta: number };
 }
-export interface TarjetaMontaje extends TextosTarjeta { fotoKey?: string; fondoKey?: string; vozKey?: string; /** Duración cuando no hay voz. */ seconds?: number }
+export interface TarjetaMontaje extends TextosTarjeta {
+  fotoKey?: string; fondoKey?: string; vozKey?: string;
+  /** Duración cuando no hay voz. */ seconds?: number;
+  /** Imagen que ocupa toda la pantalla final, sin textos encima. */
+  pantallaKey?: string;
+  /** Composición propia, en lugar de la del estilo. */
+  diseno?: DisenoCierre;
+  /** Los textos que la persona pidió escribir tal cual en su diseño. */
+  pedidos?: string[];
+}
 /** Es el sonido de todo el video: suena desde el inicio hasta `seconds` y se apaga en los últimos `fundido` segundos. */
 export interface CancionMontaje { key: string; seconds: number; fundido: number }
 /** Solo datos: se puede guardar como JSON y volver a montar con otro estilo. */
@@ -94,7 +104,7 @@ export function crearMontaje(storage: () => Almacen): Montaje {
         onProgress?.(0, "Preparando archivos");
         const alm = storage();
         const local = (key?: string) => (key ? alm.local(key) : undefined);
-        const [partes, vozFinal, foto, fondo, musica, cancion] = await Promise.all([
+        const [partes, vozFinal, foto, fondo, pantalla, musica, cancion] = await Promise.all([
           Promise.all(escenas.map(async (e) => {
             const [clip, voz] = await Promise.all([alm.local(e.clipKey), local(e.vozKey)]);
             const [m, v] = await Promise.all([sondear(clip, "video", signal), voz ? sondear(voz, "audio", signal) : undefined]);
@@ -103,7 +113,7 @@ export function crearMontaje(storage: () => Almacen): Montaje {
             return { e, clip, voz, m, dura, velocidad: Math.min(ACELERAR, Math.max(FRENAR, m.duracion / dura)) };
           })),
           (async () => { const r = await local(tarjeta.vozKey); return r ? { ruta: r, dura: (await sondear(r, "audio", signal)).duracion } : undefined; })(),
-          local(tarjeta.fotoKey), local(tarjeta.fondoKey), local(entrada.musicaKey), local(entrada.cancion?.key),
+          local(tarjeta.fotoKey), local(tarjeta.fondoKey), local(tarjeta.pantallaKey), local(entrada.musicaKey), local(entrada.cancion?.key),
         ]);
 
         // Los cortes se redondean sobre el tiempo acumulado para que imagen y sonido no se separen.
@@ -163,9 +173,12 @@ export function crearMontaje(storage: () => Almacen): Montaje {
         const ultima = partes.length;
         tareas.push(async () => {
           const png = join(dir, "tarjeta.png"), n = cuadros[ultima]!;
-          await dibujarTarjeta({ textos: tarjeta, foto, fondo, lienzo, estilo: estilo.tarjeta, dir, salida: png, signal });
+          if (pantalla) await dibujarPantalla({ imagen: pantalla, lienzo, dir, salida: png, signal });
+          else if (tarjeta.diseno) await dibujarDiseno({ diseno: tarjeta.diseno, pedidos: tarjeta.pedidos, textos: tarjeta, foto, fondo, lienzo, dir, salida: png, signal });
+          else await dibujarTarjeta({ textos: tarjeta, foto, fondo, lienzo, estilo: estilo.tarjeta, dir, salida: png, signal });
           // `perspective` mueve fracciones de píxel; `zoompan` avanza a saltos y tiembla.
-          const m = `0.025*min(on/${n}\\,1)`;
+          // La imagen de la persona se queda quieta: el acercamiento le cortaría los bordes.
+          const m = pantalla ? "0" : `0.025*min(on/${n}\\,1)`;
           const zoom = `perspective=x0=W*${m}:y0=H*${m}:x1=W*(1-${m}):y1=H*${m}:x2=W*${m}:y2=H*(1-${m}):x3=W*(1-${m}):y3=H*(1-${m}):interpolation=cubic:eval=frame`;
           await ffmpeg(["-i", png, "-filter_complex",
             `[0:v]scale=out_color_matrix=bt709:out_range=tv,format=yuv444p,loop=loop=-1:size=1,setpts=N/${FPS}/TB,fps=${FPS},${zoom},setsar=1,format=yuv420p,${BT709}[o]`,

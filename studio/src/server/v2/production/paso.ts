@@ -22,6 +22,7 @@ interface CargaEntrega { guionId: string; nombre: string; jobId: string; /** Man
 const activo = (t: Trabajo) => t.status === "pendiente" || t.status === "corriendo";
 const roto = (t: Trabajo) => t.status === "fallido" || t.status === "cancelado";
 const completo = (v: VideoProyecto) => v.plan.versiones.every((x) => v.versiones.some((y) => y.jobId === x.jobId));
+const suma = (ps: Previsto[], k: "minimo" | "maximo") => ps.reduce((s, x) => s + x[k], 0);
 const parteDe = (guionId: string, resto: string) => `${guionId}:${resto}`;
 const entregaDe = (v: { nombre: string; jobId: string }, guionId: string, mismoEstilo = false) => ({
   type: TIPO_ENTREGA, key: `entrega:${v.jobId}`, dependsOn: [v.jobId], payload: { guionId, ...v, ...(mismoEstilo && { mismoEstilo }) } satisfies CargaEntrega,
@@ -142,7 +143,9 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
       const { guiones } = p.leer("guiones") ?? { guiones: [] };
       if (!guiones.length) throw error(409, "Primero genera los guiones.");
       const productor = productorDe(p);
-      const pedidos: Previsto[] = [];
+      // Un solo diseño sirve a todos los videos del proyecto.
+      const pedidos: Previsto[] = ctx.services.cierres.estimar(p.datos.brief, p.motor);
+      const delCierre = { minimo: suma(pedidos, "minimo"), maximo: suma(pedidos, "maximo") };
       const videos = guiones.map((g) => {
         const e = productor.estimar?.(p, g.guion);
         if (!e) return { guionId: g.id, titulo: g.guion.titulo, estimacion: null };
@@ -150,7 +153,7 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
         const { detalleClips: _, ...estimacion } = e;
         return { guionId: g.id, titulo: g.guion.titulo, estimacion };
       });
-      const sumar = (k: "minimo" | "maximo") => videos.reduce((s, v) => s + (v.estimacion?.[k] ?? 0), 0);
+      const sumar = (k: "minimo" | "maximo") => videos.reduce((s, v) => s + (v.estimacion?.[k] ?? 0), delCierre[k]);
       return { videos, minimo: sumar("minimo"), maximo: sumar("maximo"), costo: o409(() => ctx.services.costos.calcular(pedidos)) };
     },
     comprobarPrecio(p) {
@@ -223,7 +226,7 @@ export function crearProduccion(ctx: Ctx): { servicio: ServicioProduccion; paso:
       mirar(t.state);
       if (t.type === "voz.narracion") for (const k of ctx.services.audio.archivosDe(t.id)) keys.add(k);
     }
-    for (const k of [...p.datos.brief.fotosProducto, p.datos.video]) if (k) keys.delete(k);
+    for (const k of [...p.datos.brief.fotosProducto, p.datos.video, p.datos.brief.cierre?.imagen]) if (k) keys.delete(k);
     return [...keys];
   }
 

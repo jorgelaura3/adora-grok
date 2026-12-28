@@ -55,6 +55,7 @@
 .v1-dos > .v1-check { align-self: end; min-height: 44px; font-weight: 400; }
 .v1-extras summary { cursor: pointer; font-weight: 550; padding: 6px 0; }
 .v1-extras > div { display: grid; gap: 18px; padding-top: 10px; }
+.v1-extras > div > p { margin: 0; }
 
 .v1-fotos { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 12px; }
 .v1-fotos li { display: grid; gap: 6px; width: 112px; }

@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import { z } from "zod";
-import { PedidoV1 } from "../../shared/schemas.ts";
+import { CierreMedida, PedidoV1 } from "../../shared/schemas.ts";
 import type { Modulo } from "../contracts.ts";
 import { crearVideos, FILTROS, type ServicioVideos } from "./servicio.ts";
 import { crearTabla, ESQUEMA } from "./tabla.ts";
@@ -15,6 +15,7 @@ const Pagina = z.object({
 });
 const Rehacer = z.object({ que: z.enum(["imagen", "clip", "ambos"]) });
 const Cambio = z.object({ voz: z.string().trim().min(1).max(900).optional(), queSeVe: z.string().trim().min(1).max(2000).optional() });
+const Cierre = z.object({ cierre: CierreMedida.optional(), voz: z.string().trim().max(400).optional() });
 const Numero = z.coerce.number().int().min(1);
 
 export default {
@@ -52,6 +53,11 @@ export default {
     ctx.app.patch("/api/videos/:id/escenas/:numero", async (c) => {
       const numero = Numero.parse(c.req.param("numero")), cambio = Cambio.parse(await c.req.json());
       return hacer(c, (v) => v.cambiarEscena(c.req.param("id"), numero, cambio));
+    });
+    ctx.app.patch("/api/videos/:id/cierre", async (c) => {
+      const cambio = Cierre.parse(await c.req.json());
+      await videos.comprobarCierre(cambio);
+      return hacer(c, (v) => v.cambiarCierre(c.req.param("id"), cambio));
     });
     ctx.app.delete("/api/videos/:id", async (c) => { await videos.borrar(c.req.param("id")); return c.json({ ok: true }); });
   },

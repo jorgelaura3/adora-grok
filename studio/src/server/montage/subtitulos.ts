@@ -1,7 +1,7 @@
 import { symlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { Palabra } from "../../shared/schemas.ts";
-import { ESPACIO, guardarPng, limpiar, medirTexto } from "./dibujo.ts";
+import { ESPACIO, guardarPng, limpiar, medirTexto, MONEDA } from "./dibujo.ts";
 import type { Lienzo } from "./ffmpeg.ts";
 import type { BloqueColocado, Estilo, PalabraColocada } from "./styles/base.ts";
 
@@ -47,7 +47,6 @@ function sanear(palabras: Palabra[], duracion: number): Palabra[] {
 /** Palabras que piden la siguiente: mejor no terminar un bloque en ellas. */
 const ENLACE = /^(a|al|con|de|del|el|en|es|la|las|lo|los|mi|más|muy|no|o|para|por|que|se|si|sin|su|sus|te|tu|tus|un|una|y)$/i;
 
-const MONEDA = /^[¿¡(“"]*(S\/\.?|[A-Z]{0,3}\$|Bs\.?|Q|Gs\.?|€|£|₡|₲|USD|MXN|COP|PEN|CLP|ARS|BOB|PYG|CRC|GTQ|EUR)$/;
 /** «S/» y «99» son una sola palabra: por separado no dicen nada. */
 function juntarPrecios(ps: Palabra[]): Palabra[] {
   const r: Palabra[] = [];

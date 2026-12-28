@@ -1,5 +1,6 @@
 // De un trabajo encolado a los pedidos que hará. Usa las mismas funciones con que cada trabajo arma los suyos.
 import { vaPorPartes, type PedidoNarracion, type PedidoVozEscena } from "../audio/voz.ts";
+import { TIPO_DISENO, TIPO_FONDO } from "../cierre/module.ts";
 import type { Ctx, Trabajo } from "../contracts.ts";
 import { revisaClips, revisaPiezas } from "../review/clip.ts";
 import { TIPO_CANCION } from "../music/module.ts";
@@ -92,6 +93,7 @@ export function crearPrevision(ctx: Ctx) {
         { motor, pedido: pedidoMusica(ctx, t.payload as PedidoCancion), minimo: enviado(t) ? 0 : 1, maximo: 1 },
         ...(revisaPiezas(ctx, motor) ? [{ motor, pedido: TEXTO, minimo: 0, maximo: 1 }] : []),
       ];
+      case TIPO_DISENO: case TIPO_FONDO: return ctx.services.cierres.prever(t);
       // Un guion con defectos se pide corregir una vez.
       case "v1.guion": return [{ motor, pedido: TEXTO, minimo: enviado(t) ? 0 : 1, maximo: 2 }];
       default: return [];
