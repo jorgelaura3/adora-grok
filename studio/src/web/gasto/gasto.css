@@ -10,3 +10,7 @@
 .gasto-lista li > div { min-width: 0; overflow-wrap: anywhere; }
 .gasto-lista li small { display: block; color: var(--muted); font-size: .9rem; }
 .gasto-lista li a { color: var(--accent); }
+.gasto-total { margin-bottom: 18px; }
+.gasto-total p { margin: 0; }
+.gasto-total .gasto-usd { font-size: 2.2rem; line-height: 1.2; }
+.gasto-lista h2 { margin: 0; }

@@ -10,7 +10,7 @@ import "./styles.css";
 
 const GRUPOS = ["", "Crear", "Biblioteca", "Ajustes"] as const;
 /** Cada pantalla exporta esto desde su `page.tsx` y aparece sola en el menú, en su grupo. */
-export interface Pagina { path: string; label?: string; order?: number; grupo?: (typeof GRUPOS)[number]; icono?: string; /** Un invitado no la ve. */ soloAdmin?: true; Component: ComponentType }
+export interface Pagina { path: string; label?: string; order?: number; grupo?: (typeof GRUPOS)[number]; icono?: string; /** Un invitado no la ve. */ soloAdmin?: true; /** El administrador no la ve. */ soloInvitado?: true; Component: ComponentType }
 
 const mods = import.meta.glob<{ default: Pagina | Pagina[] }>("./**/page.tsx", { eager: true });
 const todas = Object.values(mods).flatMap((m) => m.default).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
@@ -18,7 +18,7 @@ const todas = Object.values(mods).flatMap((m) => m.default).sort((a, b) => (a.or
 function Marco() {
   const { pathname } = useLocation();
   const sesion = useSesion();
-  const paginas = todas.filter((p) => !p.soloAdmin || !sesion.invitado), menu = paginas.filter((p) => p.label);
+  const paginas = todas.filter((p) => !(sesion.invitado ? p.soloAdmin : p.soloInvitado)), menu = paginas.filter((p) => p.label);
   const [abierto, setAbierto] = useState(false);
   useEffect(() => {
     setAbierto(false);

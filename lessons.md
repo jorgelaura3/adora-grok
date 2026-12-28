@@ -263,3 +263,9 @@ Empiezan en L36 porque se escribieron primero en otro repositorio; se conserva e
 - Root cause: the minimum priced every short review as a full script and every spoken clip at its assumed length, not at the shorter length real lines have.
 - Rule: the minimum uses what was measured on real orders, the maximum keeps the worst case, and every measured order becomes a test that must fall inside the range.
 - Enforced by: `studio/tests/t80-calidad.test.ts`
+
+## L79 — The studio stayed open after signing out
+- Symptom: after "Salir", opening the studio again showed the app instead of the sign-in page, and only once the build was old enough. CI failed while the same test passed locally.
+- Root cause: the HTML page was served with `Last-Modified` and no `Cache-Control`, so the browser kept its own copy for a time that grows with the age of the file. A new release could also show the previous version.
+- Rule: HTML is served with `Cache-Control: no-store`. A test that depends on browser caching ages the build first.
+- Enforced by: `studio/e2e/t32-modos.spec.ts`

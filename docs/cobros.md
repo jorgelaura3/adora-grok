@@ -78,6 +78,7 @@ Son muy pocos videos para fijar tarifas. El mínimo de la entrevista se ajustó 
 ## Lo que ya existe
 
 - Página «Gasto por invitado», solo para el administrador, con CSV. Con Runware guarda lo cobrado de verdad; con los demás motores, un estimado.
+- Página «Mi uso»: cada invitado ve lo que lleva acumulado y en qué se fue, sin modelos. Muestra el costo, sin margen, y aclara que el importe final lo confirma quien administra.
 - El gasto se conserva aunque se borre el video.
 - Precio por calidad antes de crear, y desglose por modelo solo para el administrador.
 - El borrador animado, que es el punto natural para la segunda parte del cobro. Paso a paso todavía no lo tiene.

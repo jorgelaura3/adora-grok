@@ -1,5 +1,6 @@
-// Cuánto gastó cada persona, para cobrarle después. No pone límites.
+// Cuánto gastó cada persona, para cobrarle después; cada invitado ve lo suyo. No pone límites.
 import { z } from "zod";
+import { quien } from "../access/sesion.ts";
 import type { Modulo } from "../contracts.ts";
 import type { Gasto, GastoDetalle, GastoPersona } from "./tipos.ts";
 
@@ -30,16 +31,16 @@ export default {
           SUM(u.cobrado IS NULL AND u.usd IS NULL) AS sinPrecio,
           EXISTS (SELECT 1 FROM videos WHERE id = u.grupo) OR EXISTS (SELECT 1 FROM proyectos WHERE id = u.grupo) AS existe
         FROM usos_motor u LEFT JOIN recursos r ON r.id = u.grupo
-        WHERE u.creado >= :desde AND u.creado < :hasta GROUP BY u.persona, u.grupo ORDER BY ultimo DESC`),
-      videos: ctx.db.prepare("SELECT persona, COUNT(*) AS n FROM recursos WHERE tipo IN ('video', 'proyecto') AND creado >= :desde AND creado < :hasta GROUP BY persona"),
+        WHERE u.creado >= :desde AND u.creado < :hasta AND (:persona IS NULL OR u.persona = :persona) GROUP BY u.persona, u.grupo ORDER BY ultimo DESC`),
+      videos: ctx.db.prepare("SELECT persona, COUNT(*) AS n FROM recursos WHERE tipo IN ('video', 'proyecto') AND creado >= :desde AND creado < :hasta AND (:persona IS NULL OR persona = :persona) GROUP BY persona"),
     };
 
-    ctx.app.get("/api/gasto", (c) => {
-      const { desde = "", hasta = "9" } = Periodo.parse(c.req.query());
+    /** Sin `persona`, las de todos. */
+    function cuentas({ desde = "", hasta = "9" }: z.output<typeof Periodo>, persona: string | null = null): GastoPersona[] {
       const { nombreDe } = ctx.services.recursos;
-      const videos = new Map((q.videos.all({ desde, hasta }) as { persona: string; n: number }[]).map((f) => [f.persona, f.n]));
+      const videos = new Map((q.videos.all({ desde, hasta, persona }) as { persona: string; n: number }[]).map((f) => [f.persona, f.n]));
       const porPersona = new Map<string, GastoDetalle[]>([...videos.keys()].map((p) => [p, []]));
-      for (const f of q.filas.all({ desde, hasta }) as unknown as Fila[]) {
+      for (const f of q.filas.all({ desde, hasta, persona }) as unknown as Fila[]) {
         const lista = porPersona.get(f.persona) ?? [];
         porPersona.set(f.persona, lista);
         const gasto = { usd: redondo(f.cobrado + f.estimado), cobrado: redondo(f.cobrado), estimado: redondo(f.estimado), sinPrecio: f.sinPrecio };
@@ -49,12 +50,20 @@ export default {
         else lista.push({
           id: suelto ? "" : f.grupo, tipo: f.tipo, titulo: f.titulo ?? "Otros pedidos", ultimo: f.ultimo, ...gasto,
           ...((f.tipo === "video" || f.tipo === "proyecto") && !f.existe && { borrado: true as const }),
-          ...(f.dueno !== null && f.dueno !== f.persona && { de: nombreDe(f.dueno) }),
+          ...(persona === null && f.dueno !== null && f.dueno !== f.persona && { de: nombreDe(f.dueno) }),
         });
       }
-      const personas: GastoPersona[] = [...porPersona].map(([id, detalle]) => ({ id, nombre: nombreDe(id), videos: videos.get(id) ?? 0, ...sumar(detalle), detalle }));
+      return [...porPersona].map(([id, detalle]) => ({ id, nombre: nombreDe(id), videos: videos.get(id) ?? 0, ...sumar(detalle), detalle }));
+    }
+    ctx.app.get("/api/gasto", (c) => {
+      const personas = cuentas(Periodo.parse(c.req.query()));
       // Primero los invitados: son a quienes se les cobra.
       return c.json({ personas: personas.sort((a, b) => Number(!a.id) - Number(!b.id) || b.usd - a.usd || a.nombre.localeCompare(b.nombre)) });
+    });
+    ctx.app.get("/api/mi-uso", (c) => {
+      const { id, nombre } = quien();
+      const [suya] = cuentas(Periodo.parse(c.req.query()), id);
+      return c.json(suya ?? { id, nombre, videos: 0, ...sumar([]), detalle: [] } satisfies GastoPersona);
     });
   },
 } satisfies Modulo;
