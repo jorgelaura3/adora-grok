@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import type { TipoMotor } from "../../shared/engine.ts";
 import { api } from "../api.ts";
+import { useSesion } from "../sesion.ts";
 import { enumerar } from "./costo.ts";
 import "./engines.css";
 
@@ -43,8 +44,11 @@ export interface PropsSelectorMotor {
   titulo?: string;
 }
 
+/** Un invitado usa siempre el de por defecto y no ve cuál es. */
+export const SelectorMotor = (props: PropsSelectorMotor) => (useSesion().invitado ? null : <Lista {...props} />);
+
 /** Lista de motores para elegir uno. Pide sola la lista al servidor; los que no están listos salen apagados y con el motivo. */
-export function SelectorMotor({ valor, alCambiar, titulo = "Con qué se hace" }: PropsSelectorMotor) {
+function Lista({ valor, alCambiar, titulo = "Con qué se hace" }: PropsSelectorMotor) {
   const id = useId();
   const [motores, setMotores] = useState<MotorDisponible[]>();
   const [error, setError] = useState(false);

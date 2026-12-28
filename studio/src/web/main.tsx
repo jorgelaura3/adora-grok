@@ -5,18 +5,20 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from "react-router";
 import { Guia } from "./guia/Guia.tsx";
 import { Icono, Marca } from "./marca.tsx";
+import { cargarSesion, useSesion } from "./sesion.ts";
 import "./styles.css";
 
 const GRUPOS = ["", "Crear", "Biblioteca", "Ajustes"] as const;
 /** Cada pantalla exporta esto desde su `page.tsx` y aparece sola en el menú, en su grupo. */
-export interface Pagina { path: string; label?: string; order?: number; grupo?: (typeof GRUPOS)[number]; icono?: string; Component: ComponentType }
+export interface Pagina { path: string; label?: string; order?: number; grupo?: (typeof GRUPOS)[number]; icono?: string; /** Un invitado no la ve. */ soloAdmin?: true; Component: ComponentType }
 
 const mods = import.meta.glob<{ default: Pagina | Pagina[] }>("./**/page.tsx", { eager: true });
-const paginas = Object.values(mods).flatMap((m) => m.default).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
-const menu = paginas.filter((p) => p.label);
+const todas = Object.values(mods).flatMap((m) => m.default).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
 
 function Marco() {
   const { pathname } = useLocation();
+  const sesion = useSesion();
+  const paginas = todas.filter((p) => !p.soloAdmin || !sesion.invitado), menu = paginas.filter((p) => p.label);
   const [abierto, setAbierto] = useState(false);
   useEffect(() => {
     setAbierto(false);
@@ -41,6 +43,11 @@ function Marco() {
           })}
         </nav>
         <Guia alAbrir={() => setAbierto(false)} />
+        {sesion.salir && (
+          <form className="lado-sesion" method="post" action="/salir">
+            <span>{sesion.nombre}</span><button>Salir</button>
+          </form>
+        )}
       </header>
       <main id="contenido" tabIndex={-1}>
         <Routes>
@@ -52,4 +59,4 @@ function Marco() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<StrictMode><BrowserRouter><Marco /></BrowserRouter></StrictMode>);
+void cargarSesion().then(() => createRoot(document.getElementById("root")!).render(<StrictMode><BrowserRouter><Marco /></BrowserRouter></StrictMode>));

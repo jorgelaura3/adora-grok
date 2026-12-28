@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import type { Costo, Uso } from "../../server/costs/tipos.ts";
 import { api } from "../api.ts";
+import { useSesion } from "../sesion.ts";
 import { contarPiezas, dolares, enumerar, pedidosDe, veces } from "./costo.ts";
 import "./engines.css";
 
@@ -21,6 +22,7 @@ export interface PropsCostoEstimado {
 /** Cuánto se va a gastar: dinero en los motores que cobran y número de ejecuciones en Grok Bot. */
 export function CostoEstimado({ costo, calculando, error, de }: PropsCostoEstimado) {
   const id = useId();
+  const { invitado } = useSesion();
   const varia = costo?.motores.some((m) => m.pedidos.minimo < m.pedidos.maximo);
   return (
     <section className="panel motor-costo" aria-labelledby={id}>
@@ -34,7 +36,7 @@ export function CostoEstimado({ costo, calculando, error, de }: PropsCostoEstima
                   : <Fila key={m.motor} nombre={m.nombre} principal={pedidosDe(m)} />))}
               </dl>
               {varia && <p className="muted">Lo mínimo es si todo sale a la primera; lo máximo, si hay que corregir.</p>}
-              {costo.motores.some((m) => m.usd) && <p className="muted">El precio es aproximado y lo cobra ese servicio. Si una entrega falla y se repite, puede sumar.</p>}
+              {costo.motores.some((m) => m.usd) && <p className="muted">El precio es aproximado y lo cobra {invitado ? "el estudio" : "ese servicio"}. Si una entrega falla y se repite, puede sumar.</p>}
             </>
           )}
       </div>
@@ -54,6 +56,7 @@ export interface PropsUsoMotores {
 /** Lo que de verdad se ha pedido. No muestra nada si no hay registro. */
 export function UsoMotores({ grupo, motor, refrescar }: PropsUsoMotores) {
   const id = useId();
+  const { invitado } = useSesion();
   const [uso, setUso] = useState<Uso>();
   useEffect(() => {
     const corte = new AbortController();
@@ -66,17 +69,17 @@ export function UsoMotores({ grupo, motor, refrescar }: PropsUsoMotores) {
   const hechoCon = motor?.id === "modelos" ? enumerar(uso.motores.map((m) => m.nombre)) : motor?.nombre;
   return (
     <section className="panel motor-costo" aria-labelledby={id}>
-      <h3 id={id}>Motor y gasto</h3>
+      <h3 id={id}>{invitado ? "Gasto" : "Motor y gasto"}</h3>
       {hechoCon && <p>Hecho con {hechoCon}.</p>}
       {uso.motores.length ? (
         <>
           <dl>
             {uso.motores.map((m) => {
               const n = Object.values(m.pedidos).reduce((a, b) => a + b, 0), rango = { minimo: n, maximo: n };
-              return <Fila key={m.motor} nombre={m.nombre} principal={m.usd ? dolares({ minimo: m.usd, maximo: m.usd }) : veces(rango, "ejecución", "ejecuciones")} detalle={contarPiezas(m.pedidos)} />;
+              return <Fila key={m.motor} nombre={m.nombre} principal={m.usd || invitado ? dolares({ minimo: m.usd ?? 0, maximo: m.usd ?? 0 }) : veces(rango, "ejecución", "ejecuciones")} detalle={contarPiezas(m.pedidos)} />;
             })}
           </dl>
-          <p className="muted">Cuenta todo lo pedido, también lo que falló.{uso.motores.some((m) => m.usd) && " El precio es aproximado."}{(!motor || motor.deducido) && " Falta lo anterior a que existiera esta cuenta."}</p>
+          <p className="muted">Cuenta todo lo pedido, también lo que falló.{uso.motores.some((m) => m.usd) && " El precio es aproximado."}{!invitado && (!motor || motor.deducido) && " Falta lo anterior a que existiera esta cuenta."}</p>
         </>
       ) : <p className="muted">{motor?.deducido ? "No hay gastos registrados." : "Todavía no se ha pedido nada."}</p>}
     </section>

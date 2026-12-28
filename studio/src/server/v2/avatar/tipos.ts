@@ -68,7 +68,7 @@ export interface Avatar {
   consentimientoEn: string | null;
   creadoEn: string;
 }
-export type AvatarGuardado = Pick<Avatar, "id" | "nombre" | "etiqueta" | "origen" | "descripcion" | "referencias" | "creadoEn"> & { /** La opción que muestran sus referencias. */ elegida: number };
+export type AvatarGuardado = Pick<Avatar, "id" | "nombre" | "etiqueta" | "origen" | "descripcion" | "referencias" | "creadoEn"> & { /** Solo para el administrador: el invitado que la creó. */ pedidoPor?: string; /** La opción que muestran sus referencias. */ elegida: number };
 
 /** Los errores de uso son HTTPException (400, 404 o 409) o ZodError. `jobId` sirve para `dependsOn`. */
 export interface Avatares {

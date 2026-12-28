@@ -1,8 +1,8 @@
 // Videos y muestras ya hechos. Los archivos están en el almacén con estas claves; en el repo solo va la lista.
 export interface Ejemplo {
   id: string; titulo: string; clase: "completo" | "clip" | "imagen" | "voz";
-  /** Con qué se hizo. */
-  con: string; detalle: string;
+  /** Con qué se hizo. Un invitado no lo recibe. */
+  con?: string; detalle: string;
   /** Qué modelo hizo cada parte. En las muestras el modelo es el título. */
   modelos?: Partial<Record<"Guion" | "Imágenes" | "Clips" | "Voz" | "Música", string>>;
   /** Lo medido al hacerlo, en segundos y dólares. Sin dato, no se muestra. */

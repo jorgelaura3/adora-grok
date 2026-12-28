@@ -28,7 +28,7 @@ function Proyectos({ nombre }: { nombre(formato: string): string }) {
             <p id={`estado-${p.id}`} className="vid-estado" data-estado={p.estado === "fallido" ? "fallido" : p.actual ? undefined : "completado"}>
               {p.actual && p.estado ? `${PASO[p.actual] ?? p.actual}: ${ESTADO[p.estado]}` : "Terminado"}
             </p>
-            <p className="muted vid-fecha"><time dateTime={p.actualizado}>{new Date(p.actualizado).toLocaleString("es", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</time></p>
+            <p className="muted vid-fecha"><time dateTime={p.actualizado}>{new Date(p.actualizado).toLocaleString("es", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</time>{p.pedidoPor && ` · ${p.pedidoPor}`}</p>
           </li>
         ))}
       </ul>

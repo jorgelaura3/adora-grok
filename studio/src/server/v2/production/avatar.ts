@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { VOCES } from "../../../shared/schemas.ts";
 import type { Ctx } from "../../contracts.ts";
+import { grupoDe } from "../avatar/servicio.ts";
 import type { PedidoAvatar } from "../avatar/tipos.ts";
 import { error } from "../projects/errores.ts";
 import { ORDEN, type DefinicionPaso, type Proyecto, type VistaProyecto } from "../projects/tipos.ts";
@@ -62,6 +63,8 @@ export function pasoAvatar(ctx: Ctx): DefinicionPaso<"avatar"> {
     aplica: (datos) => catalogo.formato(datos.formato).avatar,
     editar(p, antes, cambio) {
       const { personas } = Cambio.parse(cambio);
+      for (const { avatarId } of personas)
+        if (!antes?.personas.some((x) => x.avatarId === avatarId) && !ctx.services.recursos.esVisible(grupoDe(avatarId))) throw error(404, "No existe esa persona");
       const max = catalogo.formato(p.datos.formato).personas;
       if (new Set(personas.map((x) => x.etiqueta)).size < personas.length) throw error(400, "Hay dos personas con la misma letra.");
       if (max === 1 && personas.some((x) => x.etiqueta === "B")) throw error(400, "En este formato sale una sola persona.");

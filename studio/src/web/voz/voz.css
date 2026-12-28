@@ -1,0 +1,11 @@
+.voz-tono { display: grid; gap: 6px; grid-template-rows: 1fr auto; }
+.voz-tono > .v1-opcion { min-height: 56px; }
+button.voz-muestra { display: inline-flex; align-items: center; gap: 8px; justify-self: start; padding: 5px 14px 5px 11px; font-size: .92rem; }
+.voz-muestra svg { width: 14px; height: 14px; fill: currentColor; flex: none; }
+button.voz-muestra[data-activa] { border-color: var(--accent); background: var(--suave); color: var(--accent); }
+.voz-estado { font-size: .92rem; color: var(--muted); }
+.voz-estado p { margin: 8px 0 0; }
+.voz-estado p:empty { margin: 0; }
+.voz-estado .error { color: var(--danger); }
+.voz-lista { display: grid; gap: 8px 14px; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); list-style: none; margin: 0; padding: 0; }
+.voz-lista li { display: grid; gap: 4px; font-size: .94rem; }
